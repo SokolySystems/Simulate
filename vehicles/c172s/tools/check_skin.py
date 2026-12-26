@@ -539,8 +539,10 @@ def flap_slide(stage,path):
 def motion(stage, m):
     nose = np.vstack([m[n] for n in m if n.startswith("NoseBowl/")])
     blades = np.vstack([m[HUB + n] for n in ("PropellerBlades", "PropellerSafetyTips")])
-    # Rotation about Y preserves the axial separation for every propeller phase.
-    separation = blades[:, :, 1].min() - nose[:, :, 1].max()
+    # The visual shaft is local +Y. Axial clearance is invariant under spin.
+    hub = stage.GetPrimAtPath("/C172/Powerplant/PropellerHub")
+    axis = np.asarray(UsdGeom.XformCache().GetLocalToWorldTransform(hub))[1,:3]
+    separation = (blades @ axis).min() - (nose @ axis).max()
     check(separation > 0, "propeller sweep overlaps nose bowl")
     print(f"blade to bowl axial clearance at least {1000 * separation:.2f} mm")
     # Elevator rotation preserves X. Require every elevator face to lie entirely

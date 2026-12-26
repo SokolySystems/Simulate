@@ -13,7 +13,7 @@ use super::{
 
 type TestError = Box<dyn std::error::Error>;
 
-pub(super) fn check_panel(asset: &UsdAircraftAsset) {
+pub(super) fn check_panel(asset: &UsdAircraftAsset, dials: usize) {
     assert!(asset.display_atlas().is_some());
     let surfaces: Vec<_> = asset
         .parts()
@@ -25,7 +25,7 @@ pub(super) fn check_panel(asset: &UsdAircraftAsset) {
             .iter()
             .filter(|p| p.prim_path.contains("/Instruments/"))
             .count(),
-        15
+        dials
     );
     assert_eq!(
         asset
@@ -111,7 +111,7 @@ fn only_the_enclosed_cabin_receives_daytime_adaptation() -> Result<(), TestError
     for enclosed in [BuiltinAirframe::N642sp, BuiltinAirframe::DEcjb] {
         let asset = UsdAircraftAsset::builtin(enclosed)?;
         if enclosed == BuiltinAirframe::DEcjb {
-            check_panel(&asset);
+            check_panel(&asset, 15);
         } else {
             check_window(&asset);
         }
@@ -229,7 +229,7 @@ fn imported_172s_paint_keeps_the_trainer_panel() -> Result<(), TestError> {
         .ok_or("missing paint layer")?;
     let bundle = sim_pack::ExternalLiveryBundle::from_spec_and_usda_bytes(spec, overlay)?;
     let asset = UsdAircraftAsset::from_external_livery(&pack, &bundle)?;
-    check_panel(&asset);
+    check_panel(&asset, 14);
     Ok(())
 }
 

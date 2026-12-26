@@ -7,39 +7,36 @@ from surfaces import X, Y, Z, unit
 
 def sidewall(group, nose):
     """Raised mould rings and abraded shoulder on the rolling tyre. No logotype."""
-    # The nose section is cut at the same 48 meridians as the sidewall.
-    # Main shoulders are 56-sided. Shorten the marks at the tread grooves.
+    # Use the same facet pitch as the casing. Match each contact
+    # point to its own section before applying the in-flight wheel pose.
     if nose:
-        x = [51.6,55.7,58.4,59.6,58.3,58.,53.,44.,34.]
-        r = [86,99,111,121,132,139,152,164,171]
-        lands, count = (98, 125), 48
+        x = [51.6,55.7,58.4,59.65,58.7,57.8,52.6,43,33,22]
+        r = [86,99,111,121,132,139,151.8,162.6,169.6,174.9]
+        lands, count = (98, 125), 72
     else:
-        x = [66,75,75.51,78.67,75.51,70,62,55]
-        r = [89,135,141,165.4,186.5,202,212.8,216]
-        lands, count = (139, 177), 32
+        x = [66.4,75.4,79.15,74.4,69.7,61,55.2]
+        r = [89,135,165.7,186.4,201.1,211.8,216.2]
+        lands, count = (139, 177), 56
     ribs = group("MouldRubber", "Ribs/TireSidewall")
     dust = group("WheelDust", "Deposit/TireSidewall")
     for side in (-1, 1):
         for radius in lands:
             row = [(np.interp(radius+d,r,x)+h,radius+d)
-                   for d,h in ((1.1,-.25),(.54,.78),(-.43,.82),(-1.05,-.25))]
+                   for d,h in ((.72,-.13),(.27,.26),(-.23,.32),(-.68,-.13))]
             ribs.revolve(np.zeros(3), side*X, .001*np.array(row), count, True)
-        # IMG_0442, 0430. An interrupted dusting along the side of the
-        # tread. Each scuff is inset into one facet, not a floating decal.
-        n = 72 if nose else 56
-        for j in ([6,8,9,10,11,13,14,15,21,25,26,27,47,50,61] if nose
-                  else [1,2,3,4,6,7,8,11,22,26,27,35,44,47,49,54]):
-            angle = (j+np.arange(2)+(.0 if side>0 else n//2))*2*np.pi/n
-            start, end = np.outer(np.cos(angle),Y)+np.outer(np.sin(angle),Z)
-            for k in range(3):
-                base = (143 if nose else 192) + 5*k + j%5
-                rows = []
-                for t,w in ((.05,.4),(.38,1.1+.5*(j%3)),(.72+.08*(j%3),.29)):
-                    radius = base + (t-.5)*(j%8-3) + w*np.array([-1.,1.])
-                    vec = start+t*(end-start)
-                    rows.append(.001*(np.outer(np.interp(radius,r,x)+.42,side*X)
-                                      +np.outer(radius+.32,vec)))
-                grid(dust,rows,side<0)
+        # 0442 and 0430. A rubbed edge with varying breadth where
+        # road film trails off the tread. Keep the grooves clean.
+        theta = 2*np.pi*np.arange(count)/count
+        wave = np.sin(3*theta+side)+.48*np.cos(11*theta)+.28*np.sin(20*theta)
+        width = np.maximum(.0, 3.4+4.5*wave)
+        limits = (162.6 if nose else 211.8) + .85*np.sin(5*theta)
+        radial = np.outer(np.cos(theta),Y)+np.outer(np.sin(theta),side*Z)
+        rows = []
+        for f,h in ((-.16,-.4),(.05,.17),(.48,.2),(.96,.12),(1.1,-.4)):
+            radius = limits + (f-.6)*(width+.8)
+            axial = np.interp(radius,r,x)
+            rows.append(.001*(np.outer(axial+h,side*X)+(radius+h)[:,None]*radial))
+        grid(dust,rows,True,True)
 
 
 def fork_finish(fork, white, heel):

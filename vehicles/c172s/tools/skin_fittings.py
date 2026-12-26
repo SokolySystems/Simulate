@@ -53,7 +53,11 @@ def aerials(assembly):
     hw("BrakeSteel", "BeaconRing").revolve(
         p, Z, [(-.039, .034), (-.035, .0347), (-.033, .033)], 24
     )
-    assembly.group("Airframe", "beacon_light")("LensClear", "BeaconLight").revolve(
+    hw("Chrome", "BeaconSocket").revolve(
+        p, Z, [(-.036,.025),(-.031,.026),(-.029,.014)],20)
+    assembly.group("Airframe", "beacon_light")("LensClear", "BeaconCore").revolve(
+        p, Z, [(-.030,.012),(-.026,.020),(-.016,.020),(-.012,.009)],20)
+    assembly.group("Airframe", "cabin_glass")("CoverGlass", "BeaconLight").revolve(
         p, Z, [(-0.04, 0.030), (-0.032, 0.034), (-0.013, 0.034), (-0.005, 0.031), (0, 0.017)], 24
     )
 
@@ -977,7 +981,10 @@ def elevator_root(assembly, hw, moving, s):
     # The yoke below the white sleeve sits in a shadowed recess
     # between the cheeks of the cone.
     shield = ELEV + .031 * s * X - .049 * Z
-    hw("Oxide", "BearingShield").box(shield, (.016, .074, .097), .006, 3)
+    # Form the recessed bearing shield around the pivot and terminate
+    # the return inboard of the exterior side sheet at the rudder foot.
+    hw("Oxide", "BearingShield").box(shield+.010*Z, (.064, .014, .079),
+                                    .021, 4, axes=(Y,-X,Z), bevel=.002)
     for end in (.064, .092):
         moving("Enamel", "RootRing").bar(s * end * X, s * (end + .009) * X, .020, 28)
     # The exposed fork is on the fixed side, below the root bearing.

@@ -1,6 +1,7 @@
 """Analog 172S fascia and dual controls, referenced to the pilot's panel plane."""
 
 import numpy as np
+import auxiliary_panel
 import coaming
 import panel_controls
 import panel_sheet
@@ -175,22 +176,31 @@ def correction_card(assembly, part, path):
             assembly.metadata[name] = "Ivory", "display_surface", (), word
 
 
-def annunciator_panel(part, glass):
+def annunciator_panel(assembly, part, glass):
     """Early 172S caution annunciator window + test/dim toggle above the right 6-pack."""
     c = np.array([-0.106, 0.604, 0.278])
     part("AnodizedBlack").box(c, (0.116, 0.007, 0.0170), 0.0025, 3, bevel=0.0012)
     part("DisplayOff").box(c - 0.0022 * Y, (0.108, 0.003, 0.0120), 0.0015, 2)
-    # Five subtly tinted unlit caution segments (FUEL L/R, OIL, VAC, VOLTS).
-    jewels = ("AmberJewel", "AmberJewel", "RedJewel", "AmberJewel", "RedJewel")
-    for idx, mat in enumerate(jewels):
-        kx = c[0] - 0.042 + idx * 0.021
-        part(mat).box((kx, c[1] - 0.0034, c[2]), (0.0185, 0.0012, 0.0092), 0.001)
+    # Mask lettering sits beneath a single smoked window. No warning
+    # is energised by the material. Message groups follow MM 31-50-00.
+    for key, text, dx, width, resin in (
+        ("Fuel", "L LOW FUEL R", -36, 32, "AmberJewel"),
+        ("Oil", "OIL PRESS", -7, 23, "RedJewel"),
+        ("Vac", "L VAC R", 15, 18, "AmberJewel"),
+        ("Volts", "VOLTS", 35, 18, "RedJewel"),
+    ):
+        p = c + dx*.001*X - .0038*Y
+        part(resin).box(p, (.001*width, .0006, .007), .00025)
+        auxiliary_panel.ink(assembly, "Caution"+key, p-.00034*Y, .001*width, .0046, text)
     # Glossy protective acrylic window over the annunciator strip.
     glass.plate(c - 0.0042 * Y, 0.108, 0.0120)
     for side in (-1, 1):
         retaining_screw(part, c + side * 0.054 * X - 0.0032 * Y, -Y, 0.0016, seated=True)
-    # Miniature TEST/DIM spring toggle beside the annunciator.
+    # Miniature test/dim spring toggle beside the annunciator.
     tp = np.array([-0.036, 0.604, 0.278])
+    for label, height in (("TST", .005), ("BRT", 0.), ("DIM", -.005)):
+        auxiliary_panel.ink(assembly, "Test"+label, tp + .011*X - .001*Y + height*Z,
+                            .010, .0037, label)
     part("Chrome").revolve(tp, -Y, [(0, 0.0046), (0.003, 0.0046), (0.0045, 0.0038)], 6)
     part("Chrome").bar(tp - 0.003 * Y, tp - 0.013 * Y, 0.0013, 10, tip=0.0020)
 
@@ -374,7 +384,7 @@ def dial_cases(assembly, part, glass, pack, equipment):
     spec = {item["id"]: item for item in pack["instruments"]}
     for layout in pack["layout"]:
         instrument = layout["instrument"]
-        if instrument == "compass":
+        if instrument == "compass" or layout["slot"].startswith("aux_"):
             continue
         case = spec[instrument]
         dx, dz = layout["offset_m"]
@@ -411,8 +421,6 @@ def dial_cases(assembly, part, glass, pack, equipment):
                 profile_name == "pictorial-attitude" or instrument == "altimeter"
             ):
                 knob(part, screw, 0.0062, 0.021)
-            elif (u, v) == (-1, -1) and instrument == "clock":
-                knob(part, screw + 0.008 * Y, 0.0044, 0.015)
             else:
                 # Outside the insert the painted fascia sits 8 mm farther forward.
                 retaining_screw(part, screw if on_insert else screw + 0.008 * Y, seated=True)
@@ -472,13 +480,17 @@ def build(assembly, pack, equipment):
     fixed = assembly.group(FASCIA)
     glass = assembly.group(FASCIA, "cabin_glass")("CoverGlass", "CoverGlass")
     panel_sheet.build(assembly, FASCIA, {})
-    annunciator_panel(fixed, glass)
+    annunciator_panel(assembly, fixed, glass)
+    auxiliary_panel.bank(assembly, fixed, glass)
     dial_cases(assembly, fixed, glass, pack, equipment)
     panel_controls.radio_stack(assembly, fixed, FASCIA, equipment["radios"])
-    # Keep the demonstrator's five pulls with its cluster, below the fuel dial.
+    # Separate avionics breaker panel under the two rows of small cases.
     pulls = assembly.group(FASCIA + "/Breakers")
-    for i in range(5):
-        p = np.array([-.357 + i * .024, .608, -.006])
+    pulls("Charcoal", "BusPlate").box((-.384, .604, .005), (.173, .006, .040), .002)
+    auxiliary_panel.ink(assembly, "AvionicsBus", (-.384, .6007, .020), .091, .006, "AVIONICS CIRCUIT BREAKERS")
+    for i, text in enumerate(("GPS", "NAV 1", "NAV 2", "ADF", "XPDR")):
+        p = np.array([-.452 + i * .028, .601, .005])
+        auxiliary_panel.ink(assembly, f"BusPull{i}", p - .0003*Y - .012*Z, .020, .005, text)
         pulls("AnodizedBlack").revolve(p, -Y, [(0, .0084), (.0045, .0084), (.007, .0072)], 6)
         pulls("Brushed").bar(p - .005 * Y, p - .010 * Y, .0062, 14)
         pulls("Selector").bar(p - .010 * Y, p - .0145 * Y, .005, 14)

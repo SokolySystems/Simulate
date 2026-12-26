@@ -29,9 +29,9 @@ def tire(mesh, radius, width, bead):
         # 0430, millimetres from the centre plane and axle. The inner
         # two worn channels have flat bottoms. The narrow outer cuts
         # break into the shoulder, just inside the rubbed casing.
-        contour = [(53, 79), (66, 89), (75, 135), (78.2, 166),
-                   (75.6, 187), (70, 202), (62, 212.8), (55, 216),
-                   (54, 214.6), (52, 214.9), (51, 217.6), (46, 219.1),
+        contour = [(53, 79), (66, 89), (75, 135), (78.8, 165.7),
+                   (74.1, 186.4), (69.6, 201.1), (61, 211.8), (55.2, 216.2),
+                   (54, 214.6), (52, 214.9), (51, 217.6), (46, 218.5),
                    (25, 221.5), (24, 218.8), (19, 219), (18, 222)]
         profile = [(-.002*x/width, .001*r) for x, r in contour]
     closed = profile + [(0, radius)] + [(-x, r) for x, r in reversed(profile)]
@@ -44,22 +44,15 @@ def wheel(assembly, name, role, side):
     radius, width, bead = (NOSE_RADIUS, 0.127, 0.078) if nose else (MAIN_RADIUS, 0.160, 0.079)
     tire(group("Tread", "Tire"), radius, width, bead)
     # Slightly smoother satin-matte rubber cheek bands on both tire sidewalls (within outer radius).
-    if not nose:
-        width = .1564
     for facing in (-1, 1):
-        sw_profile = [
-            (facing * 0.72 * width / 2, bead + 0.004),
-            (facing * 0.86 * width / 2, bead + 0.010),
-            (facing * 0.968 * width / 2, 0.635 * radius),
-            (facing * 1.006 * width / 2, 0.745 * radius),
-            (facing * 0.968 * width / 2, 0.840 * radius),
-            (facing * 0.895 * width / 2, 0.895 * radius),
-            (facing * 0.845 * width / 2, 0.895 * radius),
-            (facing * 0.935 * width / 2, 0.745 * radius),
-        ]
+        # Follow the tyre facets at the same azimuth. A second,
+        # coarser revolution breaks the diffuse return into scallops.
+        sw_profile = [(facing*x*.001,r*.001) for x,r in (
+            (60,84), (66.4,89), (75.4,135), (79.15,165.7), (74.4,186.4),
+            (69.7,201.1), (67.8,201.1), (76.,165.7))]
         if facing > 0:
             sw_profile = list(reversed(sw_profile))
-        group("Sidewall", "TireSidewall").revolve(np.zeros(3), X, sw_profile, 32, True)
+        group("Sidewall", "TireSidewall").revolve(np.zeros(3), X, sw_profile, 56, True)
     half = 0.052 if nose else 0.065
     # An annular hub with its axle bore and dished, turned lip.
     group("Forging", "Hubcap").revolve(
@@ -385,21 +378,6 @@ def weathered_main(assembly, side):
         wheel("DryRubber", "TireSidewall").revolve(np.zeros(3), X, [
             (x-.0023, .2187), (x-.0023, .21915), (x+.0023, .21915), (x+.0023, .2187)
         ], 56, True)
-        mud = wheel("BrakeCasting", "Scuffs/TireSidewall")
-        for j, width in [(1, .8), (3, .47), (4, .7), (7, .32), (10, .6), (15, .55),
-                         (19, .34), (27, .5), (31, .25), (43, .65), (49, .28), (54, .47)]:
-            phase = (j + (7 if sign < 0 else 0) + (2 if side > 0 else 0))*np.pi/28
-            a = np.cos(phase)*Y + np.sin(phase)*Z
-            b = np.cos(phase+np.pi/28)*Y + np.sin(phase+np.pi/28)*Z
-            loops = []
-            for t, spread in ((.04, .0007), (width*.43, .002), (width, .0004)):
-                v = a + (b-a)*t
-                # The mark follows the 55 to 62 mm bevel.
-                depth = .058 + .001*(j%3-1) + .002*t
-                q = sign*depth*X + (.21625 - (depth-.055)*3.2/7)*v
-                d = spread*(sign*X - 3.2/7*v)
-                loops.append([q-d, q+d, q+d-.0004*v, q-d-.0004*v][::-sign])
-            mud.loft(loops)
     from skin_wear import sidewall
     sidewall(wheel, False)
     # Edge of the swept pad track and the narrow return under the

@@ -474,12 +474,13 @@ def survey_lamp(meshes, table):
     with table.open() as stream:
         row, = csv.DictReader(stream)
     delta = .001 * np.array([0, float(row["dy_mm"]), float(row["dz_mm"])])
-    path = "ControlSurfaces/Rudder/TailLight"
-    for suffix in ("", "Rim", "Seal", "Reflector", "Shroud", "Boot"):
-        part = meshes[path + suffix]
+    path = "ControlSurfaces/Rudder/"
+    for suffix in ("Light", "LightRim", "LightSeal", "LightReflector", "LightShroud",
+                   "LightBoot", "Socket", "Bulb", "Ferrule", "Flutes"):
+        part = meshes[path + ("LensFlutes" if suffix == "Flutes" else "Tail"+suffix)]
         points = np.vstack(part.points)
         weight = 1
-        if suffix == "Shroud":
+        if suffix == "LightShroud":
             rings = points[:120, 1].reshape(5, 24).mean(1)
             weight = np.clip((points[:, 1:2] - rings[1]) / (rings[2] - rings[1]), 0, 1)
         part.points = [points + weight * delta]

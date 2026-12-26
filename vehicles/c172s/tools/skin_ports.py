@@ -32,10 +32,13 @@ def ports(group):
             yield (0,y,z),(11,29,15)
     if group == 'Rudder':
         for s in (-1,1):
-            yield (26*s,-4834,275),(30,39,52)
-            yield (24*s,-4833,208),(24,31,27)
+            # 55-40. Twin horn cheeks at the foot, no second square above.
+            yield (24*s,-4828,208),(26,26,15)
+            yield (49*s,-4762,366),(60,74,45)
     if group == 'Elevator':
-        yield (491,-4993,348),(18,104,30)
+        yield (512,-4993,348),(18,104,30)
+        for s in (-1,1):
+            yield (79*s,-4762,361),(16,38,36)
 
 
 def returns(assembly, group, faces, origin):
@@ -52,7 +55,9 @@ def returns(assembly, group, faces, origin):
         part = assembly.group('ControlSurfaces/'+group,group.lower())
     surface = part("Seam","ControlReveals")
     edges = np.stack([faces, np.roll(faces,-1,axis=1)],axis=2).reshape(-1,2,3)
-    for centre,size in ports(group):
+    from skin_join import window_specs
+    extra = {'fixed':'fin','Rudder':'Rudder'}.get(group)
+    for centre,size in [*ports(group),*window_specs().get(extra,[])]:
         x,y,z = centre
         if group == 'wing' and abs(x)<600:
             continue
@@ -63,13 +68,34 @@ def returns(assembly, group, faces, origin):
         rim = [(a,b) for a,b in pairs if (b,a) not in pairs]
         if group == 'wing':
             direction = [0, 1, .34]
+        elif group == 'Rudder' and x==0:
+            direction = [0,-1,0]
+        elif group == 'Elevator' and z==361:
+            direction = [np.sign(x),0,0]
         elif group == 'Rudder':
             direction = [-np.sign(x),0,0]
         elif group == 'Elevator' or x==114:
             direction = [0,0,1]
         else:
             direction = [0,1,0]
+        if group == 'Rudder' and z == 366:
+            # One unbroken backing at the spindle. The clipped skin can
+            # have sub-0.08 mm edges too short for individual returns.
+            angle = np.arange(32) * np.sign(x) * (np.pi / 16)
+            ring = np.column_stack((np.full_like(angle, np.sign(x) * 24),
+                                    y + 37.4 * np.cos(angle),
+                                    z + 22.8 * np.sin(angle)))
+            part("WellShadow", "PortLining").cap(.001 * ring - origin)
         for segment in sorted(rim):
             a = np.asarray(segment)-origin
             if np.linalg.norm(a[1]-a[0]) > .00008:
-                grid(surface,[a,a+.0035*np.array(direction)])
+                inner = a+.0035*np.array(direction)
+                grid(surface,[a,inner])
+                if group == 'Rudder' and z in (208,366):
+                    # Recessed boot. The lever emerges through its centre.
+                    q = inner.copy()
+                    q[:,0] = np.sign(x)*(.014 if z==208 else .024)-origin[0]
+                    boot = part("WellShadow","PortLining")
+                    grid(boot,[inner,q])
+                    if z == 208:
+                        boot.add([*q,[q[0,0],.001*y-origin[1],.001*z-origin[2]]],[(0,1,2)])

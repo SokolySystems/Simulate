@@ -252,7 +252,15 @@ def boxes(group):
         faces.extend(((a,b,c),(a,c,d)))
     for mid,size in ports(group):
         centre = np.array(mid)+[.071,.047,.039]
-        yield (centre+corners[faces]*size*.5)/1000
+        if group in ('Rudder','Elevator') and mid[2] in (366,361):
+            # Transverse spindle. Elliptical relief includes the sweep in yaw.
+            from surfaces import Mesh
+            tool = Mesh()
+            tool.revolve(np.zeros(3),[1,0,0],[(-1,1),(1,1)],16)
+            rings = np.vstack(tool.points)[np.vstack(tool.faces)]
+            yield (centre+rings*size*.5)/1000
+        else:
+            yield (centre+corners[faces]*size*.5)/1000
     for centre,size in window_specs()[group]:
         for side in ((-1,1) if centre[0] else (1,)):
             mid = (np.array(centre)+[.071,.047,.039])*[side,1,1]

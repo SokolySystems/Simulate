@@ -291,7 +291,9 @@ def bowl_split(points):
         u = np.clip(a, 0, 1)
         return u*u*(3-2*u)
 
-    weight = ramp((abs(x)-.365)/.042) * ramp((y-1.72)/.16)
+    # Start the 20.5 mm correction far enough aft for a continuous
+    # tangent through the 0457 highlight. Preserve both lip stations.
+    weight = ramp((abs(x)-.365)/.042) * ramp((y-1.49)/.39)
     weight *= np.exp(-((z-.032)/.101)**2)
     reach = ramp((1.966-y)/.080)
     scale = ramp((1.926-y)/.031)

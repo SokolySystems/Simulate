@@ -66,7 +66,7 @@ def transport(assembly, glass, base):
     for name, mesh in assembly.meshes.items():
         if not mesh.points or name.startswith("LandingGear/"):
             continue
-        if name.startswith("Powerplant/") and not name.endswith("/Spinner"):
+        if name.startswith("Powerplant/"):
             continue
         parent = "/".join(name.split("/")[:2])
         origin = np.asarray(assembly.origins.get(name, mounts.get(parent, np.zeros(3))))

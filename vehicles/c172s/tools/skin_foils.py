@@ -852,11 +852,16 @@ def rudder(assembly):
         q = lamp+.0075*Y+.019*n
         part("OldZinc", "TailFerrule").bar(q,q+.002*n,.0014,7)
     for t, radius in ((.006,.0139),(.009,.0139),(.012,.0128)):
-        part("LensClear", "LensFlutes").revolve(lamp,-Y,
-            [(t-.0007,radius-.00035),(t,radius+.00042),(t+.0006,radius-.00035)],20)
+        part("CoverGlass", "LensFlutes").revolve(lamp,-Y,
+            [(t-.0007,radius-.00035),(t,radius+.00042),(t+.0006,radius-.00035)],20,closed=True)
     part("DoorSeal", "TailLightSeal").bar(lamp + 0.001 * Y, lamp - 0.002 * Y, 0.0155, 24)
     part("Chrome", "TailLightReflector").bar(lamp - 0.0018 * Y, lamp - 0.004 * Y, 0.014, 24)
-    part("LensClear", "TailLight").revolve(
+    # Clear dome over a short socket and a separate pearl bulb.
+    part("Brushed", "TailSocket").revolve(
+        lamp,-Y,[(.0036,.007),(.006,.007),(.007,.005)],14)
+    part("LensClear", "TailBulb").revolve(
+        lamp,-Y,[(.0068,.003),(.011,.0052),(.014,.0045),(.016,.002)],16)
+    part("CoverGlass", "TailLight").revolve(
         lamp, -Y, [(0.003, 0.013), (0.008, 0.014), (0.014, 0.012),
                    (0.018, 0.008), (0.020, 0.003)], 24
     )

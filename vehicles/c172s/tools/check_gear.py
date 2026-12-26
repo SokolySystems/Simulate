@@ -72,7 +72,10 @@ def check_suspension(stage, package):
     beacon = world(stage, "Airframe/BeaconLight")
     height = ((beacon - pivot) @ vertical).max()
     check(height <= 107*INCH, "parked beacon above POH maximum")
-    disc = np.array([0., FIREWALL_Y+38.4*INCH, THRUST_Z-38*INCH])
+    # Lowest point on the installed 76 in disc, in the tilted visual frame.
+    mount = stage.GetPrimAtPath("/C172/Powerplant/PropellerDiscMount")
+    xf = np.asarray(UsdGeom.XformCache().GetLocalToWorldTransform(mount))
+    disc = xf[3,:3] - 38*INCH*xf[2,:3]
     # Fig 1-1 note 6 shows approximately 2 in exposed strut. Isolate
     # this change by holding both mains and all three tyre loads fixed.
     reference = np.arctan2(.0855 - (.067 - 2*INCH), 1.651)
