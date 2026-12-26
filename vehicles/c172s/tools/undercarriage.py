@@ -2,7 +2,7 @@
 
 import numpy as np
 from stations import MAIN_RADIUS, NOSE_AXLE, NOSE_RADIUS, main_axle
-from surfaces import X, Y, Z, catmull_rom, rounded
+from surfaces import X, Y, Z, catmull_rom, circle, frame, rounded
 
 
 def tire(mesh, radius, width, bead):
@@ -26,12 +26,16 @@ def tire(mesh, radius, width, bead):
         (-0.187, 0.999 * radius),
     ]
     if radius == MAIN_RADIUS:
-        # The two channels in 0430 are about 0.29 tyre widths apart.
-        # At the bottom of the worn groove the remaining step is under 1 mm.
-        profile = [(x - .04, .997 * radius + .54 * (r - .997 * radius))
-                   if x >= -.35 else (x, r) for x, r in profile]
+        # 0430, millimetres from the centre plane and axle. The inner
+        # two worn channels have flat bottoms. The narrow outer cuts
+        # break into the shoulder, just inside the rubbed casing.
+        contour = [(53, 79), (66, 89), (75, 135), (78.2, 166),
+                   (75.6, 187), (70, 202), (62, 212.8), (55, 216),
+                   (54, 214.6), (52, 214.9), (51, 217.6), (46, 219.1),
+                   (25, 221.5), (24, 218.8), (19, 219), (18, 222)]
+        profile = [(-.002*x/width, .001*r) for x, r in contour]
     closed = profile + [(0, radius)] + [(-x, r) for x, r in reversed(profile)]
-    mesh.revolve(np.zeros(3), X, [(x * width / 2, r) for x, r in closed], 64, True)
+    mesh.revolve(np.zeros(3), X, [(x * width / 2, r) for x, r in closed], 56 if radius == MAIN_RADIUS else 64, True)
 
 
 def wheel(assembly, name, role, side):
@@ -40,6 +44,8 @@ def wheel(assembly, name, role, side):
     radius, width, bead = (NOSE_RADIUS, 0.127, 0.078) if nose else (MAIN_RADIUS, 0.160, 0.079)
     tire(group("Tread", "Tire"), radius, width, bead)
     # Slightly smoother satin-matte rubber cheek bands on both tire sidewalls (within outer radius).
+    if not nose:
+        width = .1564
     for facing in (-1, 1):
         sw_profile = [
             (facing * 0.72 * width / 2, bead + 0.004),
@@ -370,6 +376,30 @@ def weathered_main(assembly, side):
     axis = -side * X
     wheel = assembly.group(root, "wheel_" + hand.lower())
     fixed = assembly.group(root + "/Carrier", "brake_" + hand.lower())
+    # The darker line in each channel is rubber below the abraded
+    # tread. Shoulder deposits are short tapered patches on the same
+    # facets and rotate with the rim. All films must share the
+    # TireSidewall suffix for the loaded tread plane in gear.rs.
+    for sign in (-1, 1):
+        x = sign*.0215
+        wheel("DryRubber", "TireSidewall").revolve(np.zeros(3), X, [
+            (x-.0023, .2187), (x-.0023, .21915), (x+.0023, .21915), (x+.0023, .2187)
+        ], 56, True)
+        mud = wheel("BrakeCasting", "Scuffs/TireSidewall")
+        for j, width in [(1, .8), (3, .47), (4, .7), (7, .32), (10, .6), (15, .55),
+                         (19, .34), (27, .5), (31, .25), (43, .65), (49, .28), (54, .47)]:
+            phase = (j + (7 if sign < 0 else 0) + (2 if side > 0 else 0))*np.pi/28
+            a = np.cos(phase)*Y + np.sin(phase)*Z
+            b = np.cos(phase+np.pi/28)*Y + np.sin(phase+np.pi/28)*Z
+            loops = []
+            for t, spread in ((.04, .0007), (width*.43, .002), (width, .0004)):
+                v = a + (b-a)*t
+                # The mark follows the 55 to 62 mm bevel.
+                depth = .058 + .001*(j%3-1) + .002*t
+                q = sign*depth*X + (.21625 - (depth-.055)*3.2/7)*v
+                d = spread*(sign*X - 3.2/7*v)
+                loops.append([q-d, q+d, q+d-.0004*v, q-d-.0004*v][::-sign])
+            mud.loft(loops)
     # Thin circumferential wear step and the contrasting retaining collar.
     wheel("BrakeCasting", "WearBands").revolve(
         np.zeros(3), axis, [(.090, .095), (.090, .0962), (.091, .0962), (.091, .095)], 72, True)
@@ -381,9 +411,14 @@ def weathered_main(assembly, side):
 
 def caliper(fixed, axis):
     """Inboard splash shield, two pad carriers, cylinder and exposed pipe in 0430."""
-    fixed("BrakeSteel").revolve(np.zeros(3), axis, [
-        (0.103, 0.031), (0.103, 0.115), (0.104, 0.116), (0.105, 0.115),
-        (0.105, 0.031)], 72, True)
+    # The heat shield projects ahead of the disc in 0430. Its rolled edge is
+    # eccentric, the axle hole stays concentric. Offsets and radii in metres.
+    u, v, _ = frame(axis)
+    c, s = circle(72)
+    rim = np.outer(c, u) + np.outer(s, v)
+    section = ((.107, .031, 0.), (.107, .139, .0155), (.108, .140, .0155),
+               (.109, .139, .0155), (.109, .031, 0.))
+    fixed("BrakeSteel").loft([x*axis + r*rim + y*Y for x, r, y in section], closed=True)
     for x in (0.080, 0.100):
         fixed("Oxide").box(x * axis + 0.074 * Y, (0.009, 0.036, 0.058), 0.004)
     fixed("Forging").box(0.099 * axis + 0.103 * Y, (0.047, 0.018, 0.071), 0.006, 4)
@@ -397,6 +432,10 @@ def caliper(fixed, axis):
     banjo = 0.124 * axis + 0.063 * Y + 0.028 * Z
     fixed("Brushed").bar(banjo - 0.004 * Z, banjo + 0.012 * Z, 0.0065, 10)
     fixed("Forging").bar(banjo - 0.002 * Y, banjo + 0.019 * Y, 0.006, 6)
+    # Short ferrules and a saddle clamp on the elbow in 0430.
+    fixed("Brushed").bar(banjo-.009*Y, banjo+.003*Y, .0067, 6)
+    fixed("Oxide").bar(banjo-.014*Y, banjo-.009*Y, .0055, 8)
+    fixed("Oxide").box(.156*axis-.045*Y+.026*Z, (.009,.012,.013), .002, 2)
     fixed("Oxide").sweep(catmull_rom([
         banjo, 0.126 * axis + 0.028 * Y + 0.030 * Z,
         0.138 * axis + 0.024 * Y + 0.009 * Z,
@@ -404,7 +443,7 @@ def caliper(fixed, axis):
     fixed("Brushed").sweep(catmull_rom([
         0.129 * axis, 0.121 * axis - 0.029 * Y,
         0.128 * axis - 0.039 * Y + 0.005 * Z,
-        0.162 * axis - 0.047 * Y + 0.028 * Z,
+        0.162 * axis - 0.043 * Y + 0.028 * Z,
         0.183 * axis - 0.054 * Y + 0.044 * Z], samples_per_seg=4), 0.0025, Z, 10)
 
 

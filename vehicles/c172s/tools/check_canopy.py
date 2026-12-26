@@ -439,7 +439,7 @@ def check_antennas(stage):
         metrics.append(
             f"{comm} offset {error:.1f} px, visible {visible[0]:.1f} × {visible[1]:.1f} px"
         )
-        foot = np.array([0, -5.148, 1.787])
+        foot = np.array([0, -5.140, 1.783])
         anchor = check_mount(
             stage,
             fin,
@@ -453,12 +453,13 @@ def check_antennas(stage):
         check_joint(stage, whisker, "AntennaHardware/Fasteners")
         spread = (whisker - anchor) * np.array([side, -1, 1])
         check(
-            spread[:, 0].max() > 0.45 and spread[:, 1].max() > 0.26, f"reversed NAV element {label}"
+            spread[:, 0].max() > 0.40 and spread[:, 1].max() > 0.42, f"reversed NAV element {label}"
         )
         # IMG_0448 and IMG_0452 place each tip below its side boot.
-        tip = np.array([side * 0.4949, -5.552, 1.753])
+        tip = np.array([side*.444, -5.589 if side < 0 else -5.569,
+                        1.767 if side < 0 else 1.766])
         check(np.linalg.norm(whisker - tip, axis=1).min() < 0.004, f"NAV tip {label}")
-        base = np.array([side * 0.053, -5.169, 1.788])
+        base = np.array([side*.066, -5.184, 1.782])
         direction = (tip - base) / np.linalg.norm(tip - base)
         off_axis = np.linalg.norm(np.cross(whisker - base, direction), axis=1)
         check(off_axis.max() < 0.009, f"bent NAV element {label}")

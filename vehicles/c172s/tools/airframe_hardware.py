@@ -808,6 +808,14 @@ def static_wick(group, base_pt, prefix, length=0.105):
         group("Fasteners", prefix + "Rivets").bar(
             p + dy * Y - 0.0038 * Z, p + dy * Y + 0.0038 * Z, 0.0014, 6
         )
+    if prefix == "LowerWick":
+        # Port view 0448. Straight through the ferrule, then a small
+        # set downwards near the end of the flexible section.
+        elbow = p - .090*Y
+        end = p - .152*Y - .003*Z
+        group("HardRubber", prefix).sweep([p, elbow, end], [.0023, .0018, .0013], X, 8)
+        group("Brushed", prefix + "Tip").bar(end, end - .012*Y - .003*Z, .0014, 8, tip=.0009)
+        return
     group("BrakeSteel", prefix).bar(p - 0.004 * Y, p - (length + 0.004) * Y, 0.0024, 10, tip=0.0014)
     group("Chrome", prefix + "Tip").bar(
         p - (length + 0.002) * Y, p - (length + 0.014) * Y, 0.0016, 8, tip=0.0007

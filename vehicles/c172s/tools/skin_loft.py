@@ -124,6 +124,11 @@ def _develop(points, mapped):
     # The cone continues the resulting straight generators to the spar.
     lift = .024*_smooth((s-47)/45)*np.clip((205.812-s)/98,0.,1.)
     bz += lift*np.clip(1-(bz-keel(s))/.041,0.,1.)
+    # Opposed views of the starboard letters (0451/0453/0475) put
+    # the flank 9-10 mm outboard near FS 166. Preserve both frames
+    # and the centreline. Carry the fasteners with the sheet.
+    fraction = np.clip((s-120)/(205.812-120), 0., 1.)
+    bx += .009*np.sin(np.pi*fraction)**2*_smooth((bx-.018)/.110)
     return mapped
 
 

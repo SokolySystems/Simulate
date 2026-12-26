@@ -106,6 +106,12 @@ def arch(fork):
         lathe(fork("Forging"), tow, ax, [(29, 13), (36, 12), (39, 9), (58, 8.5)], 16)
         rod(fork("Brushed"), tow+57*ax, tow+62*ax, 7, 6)
         beam(white, HEEL + 15*ax, HEEL + 40*Y + 15*ax + 6*Z, 9, 24)
+    # Oil line at the lip, cast tow bosses and grease-darkened nuts.
+    lathe(fork("BrakeSteel"), CROWN, axis, [(-2, 35.7), (0, 35.5), (0, 24)], 20)
+    for s in (-1, 1):
+        ax = X*s
+        lathe(white, tow, ax, [(25, 19), (32, 18), (37, 13)], 12)
+        lathe(fork("Oxide"), tow, ax, [(36, 11), (39, 10)], 10)
     pivot(fork, HEEL, 23.5)
 
 
@@ -131,26 +137,57 @@ def scissors(lower, upper):
     k, a = knee(0)
     for part, start, width in ((lower, HEEL, 22), (upper, a, 15)):
         v = unit(k - start)
-        beam(part("WhitePaint"), start, k, width, 8)
+        w = np.cross(v, X)
+        # Tapered channel with deeper shoulders around the two pins.
+        beam(part("WhitePaint"), start, k, width, 5)
         for s in (-1, 1):
             offset = (width/2-1.7)*s*X
-            beam(part("WhitePaint"), start+offset, k+offset, 3.6, 16)
+            section = np.array([start+t*(k-start)+offset for t in (.0, .18, .68, .94, 1.)])
+            loops = [p+np.outer(u, X)+np.outer(h, w)
+                     for p, depth in zip(section, [19, 15, 12, 16, 17])
+                     for u, h in [rounded(3.4, depth, 1, 1).T]]
+            part("WhitePaint").loft([p*.001 for p in loops])
+            rod(part("BrakeSteel"), start+offset+6*w, k+offset+6*w, 1, 6)
         rod(part("WhitePaint"), start-10*X, start+10*X, 11, 16)
     pivot(lower, k, 16)
     pivot(upper, a, 23.5)
     rod(upper("WhitePaint"), k-7*X, k+7*X, 9, 14)
 
 
-def steering(part):
+def steering_rod(assembly, ball, side):
+    """IPC 32-20. Shafts pivot on the casting, sleeves swivel at the rubber guides."""
+    path = CARRIER + "/Slider/Pushrod" + ("Right" if side > 0 else "Left")
+    shaft = assembly.group(path, "nose_fork")
+    sleeve = assembly.group(path + "/Sleeve", "nose_fork")
+    # The 73 mm station is at the cowl opening under static load.
+    # See joints/nose_links.rs for the two local frames.
+    v = unit(11*side*X - 122*Y + 58*Z)
+    lathe(shaft("Brushed"), ball, v, [(5, 7), (31, 7), (32, 5), (174, 5)], 10)
+    lathe(shaft("BrakeSteel"), ball, v, [(6, 8), (31, 9)], 6)
+    lathe(shaft("Oxide"), ball, v, [(31, 8), (35, 8)], 6)
+    lathe(sleeve("HardRubber", "Bellows"), ball, v,
+          [(89, 6), (99, 7)] + [(108+3*i, 9+3*(i%2)) for i in range(10)], 10)
+    lathe(sleeve("WhitePaint"), ball, v, [(132, 10), (139, 12), (219, 12)], 10)
+    a = unit(np.cross(v, Z))
+    b = np.cross(v, a)
+    phase = np.arange(41)*np.pi/4
+    helix = ball + np.outer(145+2*phase, v) + 13.5*(np.outer(np.cos(phase), a)+np.outer(np.sin(phase), b))
+    sleeve("BrakeSteel").sweep(helix*.001, .0016, v, 5)
+
+
+def steering(assembly, part):
     """Steering arms, spring tubes and shimmy unit surveyed in 0442 and 0457."""
     slide = PARK*(Z-RAKE*Y)
     white = part("WhitePaint")
     t = TOP + slide
     axis = unit(Z - RAKE*Y)
-    lathe(white, t, axis, [(0, 24.2), (0, 38), (3, 40), (24, 40), (25, 34),
+    # At the 53 mm parked stroke the two rim centres are 67.1 mm
+    # apart. Expose another 2.2 mm of barrel at the wiper, matching
+    # the 0442 tangents without changing either pin or static height.
+    lathe(white, t, axis, [(2.2, 24.2), (2.2, 38), (5, 40), (24, 40), (25, 34),
                             (29, 34), (30, 38), (48, 38), (51, 32), (205, 32),
                             (205, 24.2)], 28, True)
-    lathe(part("Oxide"), t, axis, [(-1, 24), (-1, 32), (2, 32), (2, 24)], 20, True)
+    lathe(part("Oxide"), t, axis, [(2.2, 24), (2.2, 32), (5, 32), (5, 24)], 20, True)
     for s in (-1, 1):
         ax = s*X
         beam(white, CAP+slide+15*ax, t+14*Z+15*ax-18*Y, 10, 23)
@@ -158,11 +195,7 @@ def steering(part):
         beam(white, t+17*Z+28*ax, ball, 23, 19, Y)
         rod(part("BrakeSteel"), ball-10*Z, ball+10*Z, 9)
         rod(part("Brushed"), ball+9*Z, ball+13*Z, 6, 6)
-        v = unit(11*ax - 108*Y + 112*Z)
-        lathe(part("Brushed"), ball, v, [(6, 7), (31, 7), (32, 5), (156, 5)])
-        lathe(part("BrakeSteel"), ball, v, [(6, 8), (31, 9)], 6)
-        lathe(white, ball, v, [(80, 11), (85, 13), (160, 13)])
-        lathe(part("Boot"), ball, v, [(54, 6)] + [(57+3*i, 10+3*(i%2)) for i in range(11)])
+        steering_rod(assembly, ball, s)
     pin = 63*X - 37*Y + 331*Z + slide
     direction = unit(195*Y + 47*Z)
     beam(white, t+24*X+7*Z, pin+7*Z, 18, 12, Y)
@@ -189,9 +222,10 @@ def install(assembly):
     moving = [assembly.group(CARRIER + "/" + leaf, "nose_fork")
               for leaf in ("LowerLink", "UpperLink", "Slider")]
     scissors(*moving[:2])
-    steering(lambda mat: moving[2]("HardRubber", "Bellows") if mat == "Boot" else moving[2](mat))
-    # The narrow cheek bands follow the tyre under spin. Use the rubber
-    # carcass for ambient probes, retaining the bands as shadow casters.
+    steering(assembly, moving[2])
+    # Sidewall film, channel paint and shoulder deposits lie on the same
+    # rotating rubber facets. Probe the tread and the actual grooves once,
+    # retaining the thin surface treatments as shadow casters.
     from pxr import Sdf
     for path in assembly.meshes:
         if path.startswith("LandingGear/") and path.endswith("/TireSidewall"):
