@@ -196,10 +196,13 @@ def channel(part, side):
     """Aluminium screw strip against the rolled shoulder and the fixed B post."""
     y = np.linspace(-.496,.187,24)
     x,z = rail(y)
+    # The port extrusion has a deeper lower lip by the forward
+    # screw (0399/0403). Return to the common land at the joint.
+    drop = .0075*np.exp(-((y-.052)/.108)**4) if side < 0 else 0.
     rings = []
     for a,b in [(-.004,-.008),(-.004,.009),(-.002,.011),(.005,.011),
                 (.012,.008),(.048,.008),(.048,-.010),(-.002,-.010)]:
-        rings.append(np.column_stack((side*(x+a),y,z+b)))
+        rings.append(np.column_stack((side*(x+a),y,z+b-(drop if b<0 else 0.))))
     section(part("RailPaint","Rail"),np.stack(rings,axis=1))
     # Return over the quarter apron and the joint at the aft end
     # of the door rail. The folded lip sits behind the headliner land.
@@ -219,9 +222,11 @@ def channel(part, side):
     section(part("RailPaint","QuarterHeader"),np.stack(loops,axis=1))
     for index in (6,14,21):
         screw(part,[side*(x[index]-.79*width[index]),y[index],z[index]-.004],-Z,.0021)
-    for y in ((.1714,-.0052,-.270,-.4847) if side > 0 else (.1714,.0574,-.270,-.4847)):
+    for y in ((.1714,-.0052,-.270,-.4847) if side > 0 else (.1714,.054,-.270,-.4847)):
         x,z = rail(y)
-        if y < .1:
+        if side < 0 and 0 < y < .1:
+            screw(part, np.array([side*(x-.004),y,z-.0083]),-side*X,.0025)
+        elif y < .1:
             screw(part, np.array([side*(x-.004),y,z]),-side*X,.00295)
     # Turn the inner face behind the quarter light reveal.
     loops = []

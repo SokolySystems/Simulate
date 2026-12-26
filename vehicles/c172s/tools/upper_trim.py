@@ -37,10 +37,10 @@ def lap_joint(assembly, part, datum):
     # named strap here so there is no second run buried inside the foam.
     key = "Cabin/RearBench/Webbing"
     assembly.meshes[key] = Mesh()
-    arch = bezier([(.159,-.868,-.230),(.140,-.868,-.207),
-                   (.084,-.854,-.201),(.006,-.854,-.201)], 11)
-    end = bezier([arch[-1],(-.065,-.854,-.201),(-.166,-.859,-.209),
-                  (-.196,-.853,-.242)], 12)
+    arch = bezier([(.164,-.861,-.218),(.148,-.862,-.201),
+                   (.084,-.847,-.197),(.006,-.841,-.191)], 11)
+    end = bezier([arch[-1],(-.065,-.839,-.190),(-.166,-.846,-.209),
+                  (-.189,-.847,-.240)], 12)
     path = np.vstack((arch, end[1:]))
     part("Webbing").sweep(path, 1., Y, section=rounded(.044,.0012,.00045,2))
     for side, index in ((1,0), (-1,-1)):

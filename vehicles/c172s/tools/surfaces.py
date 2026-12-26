@@ -49,7 +49,7 @@ RELIEF = {
 }
 
 FINISHES = {
-    "Headlining": ((.370, .366, .397), 0., .31),
+    "Headlining": ((.370, .366, .397), 0., .76),
     "PaintedIvory": ((.765, .761, .748), 0., .43),
     "RailPaint": ((.655, .649, .616), .025, .41),
     "WeltGrey": ((.242, .224, .218), 0., .68),
@@ -57,7 +57,7 @@ FINISHES = {
     "ConsoleIvory": ((.405, .398, .395), .0, .34),
     "Pile": ((.266, .236, .219), 0., .93),
     "PostVinyl": ((.633, .631, .572), 0., .30),
-    "Leather": ((.193, .174, .153), 0.0, 0.47),
+    "Leather": ((.193, .174, .153), 0.0, .273),
     "PearlHide": ((.435, .417, .402), 0., .44),
     "Piping": ((0.24, 0.224, 0.205), 0.0, 0.72),
     "DoorTrim": ((.324, .310, .299), 0.0, 0.65),
@@ -70,8 +70,8 @@ FINISHES = {
     "Runner": ((.46, .441, .404), .63, .39),
     "FurBinding": ((0.007, 0.006, 0.008), 0.0, 0.96),
     "InlayYarn": ((0.104, 0.075, 0.063), 0.0, 0.90),
-    "Sheepskin": ((0.505, 0.485, 0.522), 0.0, 0.93),
-    "SeatPile": ((0.346, 0.334, 0.334), 0.0, 0.93),
+    "Sheepskin": ((0.489, 0.416, 0.408), 0.0, 0.93),
+    "SeatPile": ((0.489, 0.416, 0.408), 0.0, 0.93),
     "Liner": ((.191, .187, .201), 0.0, 0.63),
     "WindowTaupe": ((0.264, 0.229, 0.215), 0.0, 0.52),
     "Pocket": ((.107, .118, .140), 0.0, 0.58),
@@ -613,8 +613,8 @@ CABIN_COLOURS = {
     ("HardRubber", "Breakers/LabelStrips"): (.00439, .00439, .00439),
     ("HardRubber", "Trim/HardRubber"): (.008, .010, .011),
     ("HardRubber", "Lining/HardRubber"): (.010, .010, .009),
-    ("Leather", "Headrests"): (.405, .376, .366),
-    ("Leather", "Leather"): (.368, .331, .322),
+    ("Leather", "Headrests"): (.466, .428, .425),
+    ("Leather", "Leather"): (.714, .642, .625),
     ("Liner", "Console"): (.202, .202, .228),
     ("Liner", "Liner"): (.148, .149, .151),
 }
@@ -720,7 +720,14 @@ class Assembly:
             detail = ("/Knurls", "/Fasteners", "/Washer", "/Weave", "/TrackHoles")
             if role in ("cabin_interior", "cockpit_control") and name.endswith(detail):
                 prim.CreateAttribute("sim:omitCabinLight", Sdf.ValueTypeNames.Bool).Set(True)
-            # Only individual wool fibres are transparent to the shadow pass.
+            # The smooth liner receives the window and bounce trace.
+            # Skip the separate short-ray estimate on this receiver.
+            # It mottles the broad pressed fields in the preview, while
+            # the traced cabin shader already uses its own shelter term.
+            # The shell still casts shadows and contributes to bounces.
+            if name == "Cabin/Lining/Headliner":
+                prim.CreateAttribute("sim:omitOcclusion", Sdf.ValueTypeNames.Bool).Set(True)
+            # Fine wool tips use the illumination of the cushion.
             if name.endswith(("/BackNap", "/ApronNap")):
                 prim.CreateAttribute("sim:omitCabinLight", Sdf.ValueTypeNames.Bool).Set(True)
                 prim.CreateAttribute("sim:omitOcclusion", Sdf.ValueTypeNames.Bool).Set(True)

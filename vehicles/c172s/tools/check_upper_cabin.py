@@ -13,8 +13,8 @@ from check_detail import check, verify_mesh, verify_solid
 from headliner import fascia, rail, TAIL, NOSE
 
 ROOT = Path(__file__).resolve().parents[1]
-# N172SP carries 5,387 additional positions on the instrument panel.
-LIMITS = {"n642sp": 281_000, "n172sp": 285_500}
+# Composed tails differ in their instrument and control layers.
+LIMITS = {"n642sp": 281_500, "n172sp": 279_500}
 
 
 def turns(points, faces):
