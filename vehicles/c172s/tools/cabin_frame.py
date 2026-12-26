@@ -176,11 +176,12 @@ def entry(part, side, flange):
         front+u*out+v*Y for u,v in [(-.029,.007),(-.029,.002),(.014,.002),(.014,.007)]],axis=1))
     for p in front[1:-1:3]:
         rivet(p-.012*out+.002*Y,-Y)
-    strike = .519*out+(end+.008)*Y+.165*Z
+    # The outside edge stops inside the jamb skin at the latch.
+    strike = .515*out+(end+.008)*Y+.165*Z
     plate = part("Brushed","StrikePlate")
     plate.box(strike,(.064,.005,.111),.004,2)
     throat = strike-.020*Z+.003*Y
-    part("HardRubber","LatchThroat").box(throat+.010*out,(.047,.003,.016),.007,3)
+    part("HardRubber","LatchThroat").box(throat+.007*out,(.047,.003,.016),.007,3)
     plate.bar(throat+.004*Y-.003*out,throat+.017*Y-.003*out,.004,10)
     plate.bar(throat+.017*Y-.003*out,throat+.017*Y+.023*out,.0042,10)
     for u in (-.023,.023):

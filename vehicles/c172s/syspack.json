@@ -16,7 +16,7 @@
     "performance/poh_benchmarks.json": { "sha256": "769ea9e9e99975b4c4d3cbdf6d70aa7d44c18f8c0ee408bd7da3b4d06bc746af", "size_bytes": 10836 },
     "usd/c172.usdc": { "sha256": "f5904a4344cc7db3154861c291656384f277644c807c91535f703ea485a32b68", "size_bytes": 295715 },
     "usd/c172s_airframe.usda": { "sha256": "7476c0dbcf07e3bfa54c99f44099200a1bc68de3faefeb82a641ec6f2b6ba58c", "size_bytes": 9425 },
-    "usd/c172s_detail.usdc": { "sha256": "5724a4f75966bc78820054ccc8f6b21f09fef51b146ad141c92551cde5b213d0", "size_bytes": 12558791 },
+    "usd/c172s_detail.usdc": { "sha256": "abfa37b0130975fcaab6993132ca3a4d4834cb767fcc8cf6fc89307c1060ad82", "size_bytes": 12588500 },
     "usd/c172s_skin.usdc": { "sha256": "cc7dddb4ad3f2e0199127b6e785d9e11ccef3e4f8adcbd543a4700c71c98d3c7", "size_bytes": 10343640 },
     "usd/n172sp.usda": { "sha256": "37fa3d2cbd2cee3eb7f5ac8e46266e9efdfd7c631082ddb84f463efe992dd6c3", "size_bytes": 665 },
     "usd/n172sp_livery.json": { "sha256": "064e8507c496176917a4dc7f29579f587b7f4cff76322ef8a220e38da6317536", "size_bytes": 4733 },
@@ -25,7 +25,7 @@
     "usd/n642sp.usda": { "sha256": "74ceb6f4f2d85431a7e826d65ca55c62bd600eee24cacaf0387e5aafd3efa89f", "size_bytes": 662 },
     "usd/n642sp_livery.json": { "sha256": "60b93e9ed7578c054e8d3037acc6c393a8a4d5a4854221349e918ae4fdb8cdbf", "size_bytes": 12499 },
     "usd/n642sp_livery.usda": { "sha256": "39abf9717f96602838b68c01e3a439aef04cfb29ce546a4ddf42f73f6c2832da", "size_bytes": 2011158 },
-    "usd/n642sp_panel.usdc": { "sha256": "e3315f9a4243712036a8399e2062dd6f8881230a63accfc8021fa5ea6c80c37a", "size_bytes": 1144437 },
+    "usd/n642sp_panel.usdc": { "sha256": "dfb87061d49d1ee53a6e96d292e199eb80faf71792dfa76d9b02a22384e5f44e", "size_bytes": 1144547 },
     "views/cameras.json": { "sha256": "8dba4c35601a6f19e2482f0f2263331c65e35f0a79ecde56374b77eaa0d77cf2", "size_bytes": 3969 }
   },
   "components": [

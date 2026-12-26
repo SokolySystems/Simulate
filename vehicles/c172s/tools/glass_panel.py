@@ -383,8 +383,8 @@ def sheet_breakers(assembly):
             # In 0408 the digits are recessed in a rounded lip. The narrow
             # moving plunger ends where it enters the larger fixed barrel.
             reach = c[1] - face[1]
-            part("HardRubber").revolve(face, Y, [
-                (.00012, .00349), (-.00024, .00383), (-.00032, .00417), (.00009, .00469),
+            part("BreakerCap", "HardRubber").revolve(face, Y, [
+                (.00012, .00335), (-.00038, .00380), (-.00046, .00430), (.00009, .00483),
                 (.00076, .00497), (.00152, .00494), (.00214, .00441),
                 (reach - .0051, .00441)], 20)
             collar.revolve(c, -Y, [(.0044, .00567), (.00546, .00563),

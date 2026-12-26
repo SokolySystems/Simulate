@@ -322,8 +322,8 @@ def switches(assembly, part):
                                         (.004, .00525), (.0033, .00525)], 16, True)
         length = p[1] - face - .00016
         part("Yoke" if i == 6 else "Ivory").revolve(p, -Y, [
-            (.002, .00485), (.0036, .00485), (length - .0012, .00475),
-            (length - .00031, .00475), (length, .0044), (length, .00419),
+            (.002, .00478), (.0036, .00478), (length - .0012, .00476),
+            (length - .00031, .00471), (length, .00442), (length, .00391),
             (length - .00026, .00398)], 16)
         key = PATH + f"Breaker{i}"
         assembly.display(key, p - (length + .0002) * Y, .006, .005, amps)
@@ -342,8 +342,13 @@ def switches(assembly, part):
         # The beacon alone is thrown upwards in 0408 and 0410.
         tip = .001 * np.array(tips[i])
         axis = tip - centre
-        part("SatinNickel", "Toggle").bar(centre, tip - .10 * axis, .0021, 16, tip=.00324)
-        part("SatinNickel", "Toggle").bar(tip - .10 * axis, tip, .00323, 16, tip=.00288)
+        # Continuous meridian across the rolled tip. An end cap at
+        # the start of the taper showed through the chrome at grazing angles.
+        length = np.linalg.norm(axis)
+        part("SwitchChrome", "Levers").revolve(centre, axis, [
+            (0.,.00205),(.89*length,.00320),(.95*length,.00319),
+            (.99*length,.00291),(length,.00252)
+        ], 16)
         paired = i in (0, 6)
         bank_text(assembly, f"Light{i}", text, *(.001 * np.array(legends[i])),
                   .018, .0108 if paired else .0058)
@@ -521,8 +526,10 @@ def glovebox(part, angle=0.):
     shell.box((.372, .675, -.071), (.148, .003, .075), .004)
     for x in (.298, .446):
         shell.box((x, .635, -.071), (.003, .080, .075))
-    for z in (-.035, -.106):
+    for z in (-.0335, -.106):
         shell.box((.372, .635, z), (.148, .080, .003))
+    # Folded ivory lip just proud of the liner in the open box (0398).
+    shell.box((.372, .595, -.0342), (.149, .003, .004), .0012, 1)
     for x in (.301, .443):
         part("Retainer").box((x, .604, -.073), (.006, .018, .064), .002)
         for z in (-.051, -.091):

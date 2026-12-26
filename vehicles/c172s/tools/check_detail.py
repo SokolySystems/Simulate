@@ -13,6 +13,7 @@ from pathlib import Path
 
 import numpy as np
 from cabin_probes import receivers as light_counts
+from cabin_stations import PANEL_FRAME
 from pxr import Gf, Usd, UsdGeom, UsdShade
 
 # The eye in sim-scenario's C172S contract, expressed in the USD frame.
@@ -230,7 +231,7 @@ def verify_unit(stage, name, spec):
     root = stage.GetPrimAtPath(AVIONICS + name)
     check(root and root.IsA(UsdGeom.Xform), f"missing {name} mount")
     pose = np.asarray(UsdGeom.Xformable(root).ComputeLocalToWorldTransform(0))
-    check(np.allclose(pose[3, :3], spec["centre_m"]), f"{name} position")
+    check(np.allclose(pose[3, :3], PANEL_FRAME + spec["centre_m"]), f"{name} position")
     angle = np.degrees(np.arctan2(pose[1, 2], pose[1, 1]))
     check(abs(angle - spec["tilt_deg"]) < 1e-5, f"{name} tilt")
     solids, controls = [], {}
@@ -243,7 +244,14 @@ def verify_unit(stage, name, spec):
         solids.append(points @ local[:3, :3] + local[3, :3])
         if prim.GetName() == "Bezel":
             size = np.ptp(points, axis=0)[[0, 2]] * 1000
-            check(np.allclose(size, spec["size_mm"]), f"{name} bezel dimensions")
+            expected = np.array(spec["size_mm"], float)
+            if name == "MainDisplay":
+                # Only the lower left cheek projects past the nominal rack width.
+                upper = points[points[:, 2] >= 0, 0]
+                check(np.allclose([upper.min(), upper.max()], .0005*expected[0]*np.array([-1, 1])),
+                      "main display upper edge")
+                expected[0] += 1.4
+            check(np.allclose(size, expected), f"{name} bezel dimensions {size}")
         if prim.GetName() == "Screen":
             verify_screen(prim, spec)
         if prim.GetAttribute("xformOp:translate"):
@@ -320,7 +328,7 @@ def verify_cabin(stage, triangles, labels):
     for seat in ("Pilot", "Copilot"):
         shaft = stage.GetPrimAtPath(cabin + f"Controls/{seat}/Chrome")
         material = UsdShade.MaterialBindingAPI(shaft).ComputeBoundMaterial()[0]
-        check(material.GetPath().name == "MatBluedSteel", f"{seat} shaft shares switch metal")
+        check(material.GetPath().name == "MatBrownSteel", f"{seat} shaft shares switch metal")
     for group, channels in (
         ("Pilot/ControlWheel", ("pitch", "roll")), ("Copilot/ControlWheel", ("pitch", "roll")),
         ("LeftPedals/Charcoal", ("yaw",)), ("RightPedals/Charcoal", ("yaw",)),
@@ -336,7 +344,13 @@ def verify_cabin(stage, triangles, labels):
     # Both ends must be visible. A plate extruded along Z can hide the
     # pointer while leaving its tip, or even its boss, in the clear.
     surround = PANEL + "Surround/"
-    for point in ((-.002, .536, -.441), (-.002, .489, -.447)):
+    # Probe the lever centreline near each end on the 8.5 degree pedestal.
+    axis = PANEL_FRAME + [-.0037, .509, -.4602]
+    slope = np.radians(8.5)
+    along = np.array([0., np.cos(slope), np.sin(slope)])
+    normal = np.array([0., -along[2], along[1]])
+    for reach in (-.018, .034):
+        point = axis + reach * along + .015 * normal
         hit = first_hit(triangles, labels, point - EYE)
         check(hit == surround + "FuelPointer", f"{hit} masks the fuel pointer at {point}")
     plate = UsdGeom.Mesh(stage.GetPrimAtPath(surround + "SelectorPlate"))
