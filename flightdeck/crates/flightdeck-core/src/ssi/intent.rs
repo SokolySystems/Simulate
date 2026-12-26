@@ -5,7 +5,7 @@ use super::state::{
     SSI_ROTATE_DEADZONE_DEG, SSI_TILT_DEADZONE_DEG, SsiClipShape, SsiMode, SsiOrientationMode,
     SsiState,
 };
-use great_circle::EARTH_MEAN_RADIUS_M;
+use great_circle::{LatLon, Sphere};
 use serde::{Deserialize, Serialize};
 
 /// Platform-agnostic interaction intent accepted by [`SsiState::apply_intent`].
@@ -256,11 +256,10 @@ impl SsiState {
         if !delta_east_m.is_finite() || !delta_north_m.is_finite() {
             return;
         }
-        let cos_lat = self.center_lat_deg.to_radians().cos().abs().max(0.05);
-        let dlat = (delta_north_m / EARTH_MEAN_RADIUS_M).to_degrees();
-        let dlon = (delta_east_m / (EARTH_MEAN_RADIUS_M * cos_lat)).to_degrees();
-        self.center_lat_deg = (self.center_lat_deg + dlat).clamp(-89.999, 89.999);
-        self.center_lon_deg = (self.center_lon_deg + dlon + 180.0).rem_euclid(360.0) - 180.0;
+        let centre = LatLon::new(self.center_lat_deg, self.center_lon_deg);
+        let moved = Sphere::EARTH.moved(centre, delta_north_m, delta_east_m);
+        self.center_lat_deg = moved.lat_deg.clamp(-89.999, 89.999);
+        self.center_lon_deg = moved.lon_deg;
         self.follow_ownship = false;
         self.focus_lost_sec = 0.0;
     }
@@ -288,3 +287,6 @@ fn validate_plate_corners(corners: [[f64; 2]; 4]) -> Option<[(f64, f64); 4]> {
         (c3[0], c3[1]),
     ])
 }
+
+#[cfg(test)]
+mod tests;
