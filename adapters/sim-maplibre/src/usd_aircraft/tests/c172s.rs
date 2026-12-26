@@ -384,9 +384,9 @@ fn struts_and_brakes_follow_their_wheel_centres_without_spinning() -> Result<(),
         ..art
     };
     for (wheel, finish, travel) in [
-        ("NoseWheel", "WhitePaint", 0.043),
-        ("WheelLeft", "Forging", 0.027),
-        ("WheelRight", "Forging", 0.033),
+        ("NoseWheel", "WhitePaint", 0.043 * 53.0 / 75.0),
+        ("WheelLeft", "Forging", 0.027 * 0.6),
+        ("WheelRight", "Forging", 0.033 * 0.6),
     ] {
         let carrier = format!("/{wheel}/Carrier/{finish}");
         let tire = format!("/{wheel}/Tire");

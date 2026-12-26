@@ -6,6 +6,23 @@ import wing_data as wd
 import wing_survey as foil
 
 
+def pressing_grid(mesh, rows, entries, reverse):
+    """At the foot of a bead use the tangent of the adjoining flat sheet."""
+    from skin_mesh import grid
+    from surfaces import weighted_normals
+    grid(mesh, rows, reverse)
+    flat = np.array([height == 0 for _, height in entries])
+    # Only use faces between unraised stations for the web. Keep the
+    # shoulder normals on the crown, and the existing nose and hem rolls.
+    land = np.repeat(flat, rows.shape[1])
+    points = mesh.points[-1]
+    faces = mesh.faces[-1] - (mesh.count - len(points))
+    faces = faces[land[faces].all(axis=1)]
+    ids, local = np.unique(faces.ravel(), return_inverse=True)
+    if len(ids):
+        mesh.normals[-1][ids] = weighted_normals(points[ids],local.reshape(-1,3))
+
+
 def sections(part,name,samples,side,origin):
     """Cap every open bay and bridge only the hem behind each bracket."""
     from skin_mesh import grid
@@ -21,36 +38,64 @@ def sections(part,name,samples,side,origin):
     rows = np.array([foil.moving(side*x,flap,h)-origin for x,h in entries])
     slots = [entries.index((x-width,0)) for x in centers]
     reverse = side<0
-    # The flap slot opens only on the nose. Double back inside the
-    # pressing to form a blind pocket for the two guide ways (IPC 57-50).
-    stop = 8 if flap else 3
-    grid(mesh,rows[:,:stop+1],reverse)
-    grid(mesh,rows[:,-stop-1:],reverse)
+    if flap:
+        return flap_wells(part,mesh,rows,slots,entries,side)
+    pressing_grid(mesh,rows[:,:4],entries,reverse)
+    pressing_grid(mesh,rows[:,-4:],entries,reverse)
     grid(mesh,rows[:,[-1,0]],reverse)
-
-    def turn(row):
-        return np.vstack((row[8:3:-1]+.0016*Z,row[-5:-10:-1]-.0016*Z))
-
     for i in slots:
-        if flap:
-            loop = [np.vstack((r[8],turn(r),r[-9])) for r in rows[i:i+2]]
-            grid(part("Enamel","WellLids"),loop,reverse)
-        else:
-            grid(mesh,rows[i:i+2, [3,-4]],reverse)
+        grid(mesh,rows[i:i+2,[3,-4]],reverse)
+    from surfaces import triangles
     for a,b in zip([0]+[i+1 for i in slots],slots+[len(rows)-1]):
-        grid(mesh,rows[a:b+1,stop:-stop],reverse)
+        pressing_grid(mesh,rows[a:b+1,3:-3],entries[a:b+1],reverse)
         for i,flip in ((a,reverse),(b,not reverse)):
-            if flap and i not in (0,len(rows)-1):
-                from skin_mesh import patch
-                patch(mesh,np.vstack((rows[i,8:-8],turn(rows[i])[::-1])),axes=(1,2),flip=not flip)
-                continue
             row = rows[i] if i in (0,len(rows)-1) else rows[i,3:-3]
             n = len(row)
             j = np.arange(n//2)
-            from surfaces import triangles
             f = triangles(j[:-1],n-1-j[:-1],n-2-j[:-1],j[1:])
             f = np.vstack((f,[j[-1],n-1-j[-1],j[-1]+1]))
             mesh.add(row,f[:,::-1] if flip else f)
+
+
+def flap_wells(part,mesh,rows,slots,entries,side):
+    """Nose cutouts. The roller tracks enter below, the drive above the bend."""
+    from skin_mesh import patch,grid
+    reverse = side<0
+    lids = part("Enamel","WellLids")
+    width = wd.fixtures["flap_track"]["rim_half_mm"]*.001
+    grid(mesh,rows[:,[-1,0]],reverse)
+    for i in slots:
+        u = .5*(entries[i][0]+entries[i+1][0])
+        drive = abs(u-wd.flap.push_ws*wd.INCH)<1e-6
+        start = 16 if drive else 8
+        wall = []
+        for j,sign in ((i,-1),(i+1,1)):
+            row = rows[j]
+            if not drive:
+                # Round the two aft corners. Open out to full roller clearance
+                # above the visible turn at the mouth of the track.
+                inset = wd.flap.slot_half_width-width
+                # The nose kicks forward locally around the flange in
+                # 0478, then returns to the unbroken lower pressing.
+                row[13:17,1] += [.00035,.00155,.00185,.00055]
+                row[13:17,2] -= [.00025,.00135,.00155,.0005]
+                row[8:17,0] += side*wd.fixtures["flap_track"]["rim_offset_mm"]*.001
+                row[8:17,0] -= side*sign*(inset+np.array([.0032,.00095,0,0,0,0,0,0,0]))
+            low = row[start:3:-1]+.00165*Z
+            low[:,0] = row[0,0]
+            if drive:
+                low[0,1] -= .0015
+            inner = np.vstack((low,row[-5:-10:-1]-.00165*Z))
+            wall.append(np.vstack((row[start],inner,row[-9])))
+            patch(lids,np.vstack((row[start:-8],inner[::-1])),axes=(1,2),
+                  flip=(sign<0)==reverse)
+        grid(lids,wall,reverse)
+        grid(mesh,rows[i:i+2,:start+1],reverse)
+        grid(mesh,rows[i:i+2,-9:],reverse)
+    for a,b in zip([0]+[i+1 for i in slots],slots+[len(rows)-1]):
+        pressing_grid(mesh,rows[a:b+1],entries[a:b+1],reverse)
+    patch(mesh,rows[0],axes=(1,2),flip=not reverse)
+    patch(mesh,rows[-1],axes=(1,2),flip=reverse)
 
 
 def roller(x,j):
@@ -170,60 +215,31 @@ def passages():
             yield (1000*p[0],1000*y,1000*p[2]-(24 if flap else 30)),(24,30,39)
 
 
-def lower_apron(hw,s):
-    """Fixed lower lip with short open-ended rebates for the guide tongues."""
-    from skin_mesh import patch,grid,Fasteners
-    bed = wd.fixtures["guide_bed"]
-    span,y = np.array(bed["xy_mm"])*.001
-    delta = span-wd.HINGES["Flap"][0]
-    # The lower sheet continues the last generator of the wing to the
-    # tangent under the retracted nose. Carry the dihedral to both cuts.
-    def point(u,v):
-        x = s*u
-        root = foil.bank(x,foil.lower_depth(x,True),-1)
-        z = root[2] + (root[1]-v)*.0541
-        return np.array([x,v,z])
-    # Keep the exposed fold at the surveyed lower station (GLLCH
-    # and N345B). Only the two shoes and the shorter actuator guard
-    # project aft. The return over each bearing hides the mouth of
-    # the nose slot from below with the flap retracted.
-    apron = hw("Enamel","LowerApron")
-    def guard(uv):
-        ring = foil.jig(np.array([point(a,b) for a,b in uv]))
-        patch(apron,ring,flip=True)
-        patch(apron,ring+.0012*Z)
-        grid(apron,[ring,ring+.0012*Z],s<0,True)
-
-    def fold(u):
-        return foil.bank(s*u,foil.lower_depth(u,True),-1)[1]
-
-    rod = wd.flap.push_ws*wd.INCH
-    guard([(rod-.019,fold(rod-.019)),(rod-.017,-.710),
-           (rod+.017,-.710),(rod+.019,fold(rod+.019))])
-    for x in wd.HINGES["Flap"]:
-        u = x+delta
-        a,b = x-.019,u+.017
-        guard([(a,fold(a)),(a,-.705),(u-.017,-.778),
-               (u-.016,-.811),(u-.007,-.811),(u-.007,-.765),
-               (u+.007,-.765),(u+.007,-.811),(u+.016,-.811),
-               (b,-.705),(b,fold(b))])
-        # Axes are in the fitting jig. Transport adds 0.0232 slope
-        # along the shoe and 0.028 across it at the first station.
-        along = unit(Y-.01944*Z)
-        across = unit(X+s*.0049*Z)
-        n = unit(np.cross(across,along))
-        axes = (np.cross(along,n),along,n)
-        center = point(u,y)-.0019982*Z
-        w,h = bed["width_mm"]*.001,bed["length_mm"]*.001
-        hw("Enamel","GuideBed").box(foil.jig(center),(w,h,.0028),.001,3,axes)
-        for sign in (-1,1):
-            foot = center+sign*(w-.0014)*.5*axes[0]-.00025*Z
-            hw("PaintLap","GuideLips").box(foil.jig(foot),(.0014,h,.004),0,1,axes)
-        hw("Enamel","SlotReturn").box(foil.jig(center+.022*along+.001*n),
-                                      (.012,.007,.004),0,1,axes)
-    heads = Fasteners(hw("Enamel","GuideRivets"))
-    for x,v in .001*np.array(wd.fixtures["guide_right"]["xy_mm"]):
-        heads.head(foil.jig(point(x,v)),unit([s*.037,-.0541,-1]))
+def tongue(hw,x):
+    """Flat track extension and angled backing cheek inside the short mouth."""
+    side = np.sign(x)
+    ref = foil.pin(x,True)
+    # Coordinates relative to the roller datum. Bend beneath the nose
+    # into the two track cheeks, leaving the pressed lips free to move.
+    def pt(y,z,u=0.):
+        return foil.jig(ref + np.array([side*u,y,z])*.001)
+    arm = hw("PaintLap","GuideBlade")
+    # Lower flange, angled cheek and return up to the guide channel.
+    def plate(mesh,points,w):
+        from skin_mesh import grid,patch
+        loop = [np.array([pt(y,z,u+edge*w/2) for y,z,u in points]) for edge in (-1,1)]
+        grid(mesh,loop,side<0,True)
+        patch(mesh,loop[0],axes=(1,2),flip=side>0)
+        patch(mesh,loop[1],axes=(1,2),flip=side<0)
+    # The pale folded lip and the exposed edge of the inclined flange are
+    # distinct in the reverse view. Both are part of the stationary guide.
+    plate(arm,[(57,-47,-.7),(101,-42.5,-.7),(101,-41,-.7),(57,-45.5,-.7)],11.6)
+    plate(hw("Forging","GuideCheek"),[(57.5,-46,4.9),(98,-41.5,4.9),
+                                      (96,8,4.9),(69,8,4.9)],1.45)
+    flange = hw("Rivet","GuideFlange")
+    plate(flange,[(57.2,-48,2),(98,-43.6,5),(98,-42.35,5),(57.2,-46.75,2)],4.)
+    plate(flange,[(57.2,-47.35,-6.1),(98,-43,-6.1),
+                  (98,-37,-6.1),(65,-43,-6.1)],1.)
 
 
 def tracks(hw,x):
@@ -255,10 +271,10 @@ def tracks(hw,x):
 
 def linkage(hw,s):
     """Attach the two guides and the aileron clevises to their respective spar faces."""
-    lower_apron(hw,s)
     drive_guide(hw,s*wd.flap.push_ws*wd.INCH)
     for x in wd.HINGES['Flap']:
         tracks(hw,s*x)
+        tongue(hw,s*x)
     for x in wd.HINGES['Aileron']:
         p = foil.pin(s*x,False)
         q = foil.bank(s*x,wd.aileron.web_depth-.00415,1)

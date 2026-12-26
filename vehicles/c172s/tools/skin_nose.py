@@ -282,6 +282,12 @@ def inlet(part, side):
         row[:, 2] -= .009 * (j/6)**2 * np.exp(-((arc-54)/3.8)**2)
         # Open the bottom of the throat up to the rolled lower edge.
         row[:, 2] -= .001 * min(j*1.45, 6) * np.exp(-((d+15)/8)**2)
+        if side > 0:
+            # 0440. Broaden the upper outboard bend of the return.
+            # Retain the bottom, split and back wall of the duct.
+            lift = np.exp(-((arc-20)/4.1)**2) * (1-(j/6)**2)
+            row[:, 0] += .0031 * lift
+            row[:, 2] += .0042 * lift
     grid(part("WhitePaint"), rings, side < 0, True)
     # Continue the split below the three screws along the inner return.
     # Including the diagonals keeps the bead on both triangles of each fold.

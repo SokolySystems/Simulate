@@ -12,7 +12,7 @@ const KEWR_RUNWAY_M: f64 = -28.7;
 /// Denver's field elevation, far above the ellipsoid.
 const KDEN_RUNWAY_M: f64 = 1_650.0;
 /// The C172's CG height above the ground resting on its compressed gear.
-const PARKED_CG_AGL_M: f64 = 1.324;
+const PARKED_CG_AGL_M: f64 = 1.20556; // 172S, 75/55 mm loaded contact deflection
 
 fn c172_resolver() -> MemoryResolver {
     let mut files = MemoryResolver::new();
@@ -29,7 +29,7 @@ fn parked_config(files: &MemoryResolver, runway_m: f64) -> JsbsimFdmConfig<'_> {
         initial: Geodetic::from_degrees(40.6925, -74.1687, runway_m + PARKED_CG_AGL_M),
         heading_rad: 0.0,
         speed_m_s: 0.0,
-        alpha_rad: 0.0,
+        alpha_rad: 0.051740575,
         engine_start: EngineStartMode::ColdAndDark,
     }
 }

@@ -276,7 +276,7 @@ def map_point(part, point):
         forward = .078 if part == 'strut' else .014
         by = np.where(sel,y+_mix(-.122,forward,t),by)
         bz = np.where(sel,z+_mix(.022,.083,t),bz)
-    if 'BoardingTread' in part or 'MainGearLeg' in part or 'Cuff' in part or part=='leg':
+    if 'InflationLeft' in part or 'BoardingTread' in part or 'MainGearLeg' in part or 'Cuff' in part or part=='leg':
         t = np.clip((a-.46)/.594,0,1)
         bx,by,bz = x+.012*np.sign(x)*(1-t),y-.023*(1-t),z+_mix(.022,.170,t)
     if 'NoseStrut' in part:

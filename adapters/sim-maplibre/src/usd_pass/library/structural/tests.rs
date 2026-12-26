@@ -3,10 +3,11 @@ use sim_pack::{builtin_c172p_package, builtin_c172s_package, builtin_p38g_packag
 use super::StructuralDatum;
 use crate::UsdAircraftAsset;
 
-/// Both C172S and C172P anchor all three POH axle and propeller-disc stations
-/// directly from the wing leading edge datum.
+/// The C172P mesh is built on its stations.
 const C172P_RESIDUAL_BOUND_IN: f64 = 0.001;
-const C172S_RESIDUAL_BOUND_IN: f64 = 0.001;
+/// The C172S wing is surveyed from photographs. Its inner leading edge stands
+/// 0.13 in ahead of the station the handbook's mean chord implies.
+const C172S_RESIDUAL_BOUND_IN: f64 = 0.12;
 
 fn fit_c172s() -> StructuralDatum {
     let package = builtin_c172s_package().unwrap();

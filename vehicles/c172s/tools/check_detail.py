@@ -59,7 +59,20 @@ def verify_stations(package, tires, wing, disc):
         band = wing[(x >= n * 0.1) & (x < (n + 1) * 0.1), 1]
         if len(band):
             edges.append(float(band.max()))
-    datum = sorted(edges)[len(edges) // 2] + stations["wing leading edge"] * 0.0254
+    # Keep the aerodynamic landmark check independent. A change to the
+    # leading-edge radius must not move the firewall, wheels and propeller.
+    from stations import FIREWALL_Y as datum
+    leading = sorted(edges)[len(edges) // 2]
+    # FS 25.90 locates LEMAC. Integrate the setback times local chord
+    # across the tapered panel, dividing by the complete half-wing area.
+    from wing_survey import surface
+    inner, outer, root, tip = 100.5, 208-100.5, 64.2, 45.4
+    area = inner*root + outer*(root+tip)/2
+    setback = 4.7*outer*(root+2*tip)/(6*area)
+    nominal = stations["wing leading edge"]
+    check(abs(nominal + setback - 25.90) < .005, "straight wing landmark off planform")
+    check(abs(leading - surface(.9906, 0.)[1]) < 1e-5, "wing edge off surveyed section")
+    print(f"Inner leading edge FS {(datum-leading)/.0254:.3f}, planform FS {nominal:.2f}")
     centre = (disc.max(axis=0) + disc.min(axis=0)) * 0.5
     check(
         abs(centre[1] - datum + stations["propeller disc"] * 0.0254) < 1e-5, "disc off POH station"

@@ -22,8 +22,7 @@ fn feature(model: &UsdAircraftAsset, suffix: &str) -> Result<DVec3, AppSimError>
                 p.rest_to_aircraft
                     .transform_point3(Vec3::from(v.position).as_dvec3())
             })
-        })
-        .filter(|p| suffix != "/Doors/Brushed" || p.x > 0.);
+        });
     let (low, high) = points.fold(
         (DVec3::splat(f64::INFINITY), DVec3::splat(f64::NEG_INFINITY)),
         |(lo, hi), p| (lo.min(p), hi.max(p)),
@@ -86,7 +85,7 @@ fn check_landmarks(
     tail: &str,
 ) -> Result<(Resection, String), AppSimError> {
     let solution = exterior(model)?;
-    let lever = feature(model, "/Doors/Brushed")?;
+    let lever = feature(model, "/Airframe/Doors/Right/Chrome")?;
     let projected = solution
         .pose
         .project(lever)

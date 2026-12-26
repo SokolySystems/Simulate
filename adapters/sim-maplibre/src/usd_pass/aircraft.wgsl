@@ -85,10 +85,19 @@ fn strand_radius(depth: f32) -> f32 {
     return max(draw.display.x, STRAND_HALF_LINES * 2.0 * depth / (max(focal, 0.01) * STRAND_LINES));
 }
 
+// A wheel has no display UV rectangle. Negative w gives the local plane
+// offset, xyz its normal. Clip the rolling tread to the road in every pass.
+fn tread_position(p: vec3<f32>) -> vec3<f32> {
+    if (draw.display.w < 0.0) {
+        return p + draw.display.xyz * max(0.0, draw.display.w - dot(p, draw.display.xyz));
+    }
+    return p;
+}
+
 fn aircraft_vertex(in: VertexIn) -> VertexOut {
     var out: VertexOut;
-    out.clip = draw.clip_from_part * vec4<f32>(in.position, 1.0);
-    var position = in.position;
+    var position = tread_position(in.position);
+    out.clip = draw.clip_from_part * vec4<f32>(position, 1.0);
     out.uv = in.uv;
     if (draw.params.w > 7.5) {
         let drawn = strand_radius(max(out.clip.w, 0.0));

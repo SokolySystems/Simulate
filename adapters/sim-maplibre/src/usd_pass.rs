@@ -314,6 +314,7 @@ fn pack_instance(
             role,
             SlotCameraRole::CockpitInterior | SlotCameraRole::PilotEye
         );
+    let vertical = enu_from_aircraft.row(2).truncate();
     for part_draw in asset.evaluate_draws_exposed(&instance.articulation, role, view.shutter_s) {
         let Some(part) = asset.parts().get(part_draw.part_index) else {
             continue;
@@ -349,9 +350,7 @@ fn pack_instance(
             },
             view,
         );
-        draw.casts_shadow = instance.ownship && !draw.translucent;
-        draw.exterior_windshield = gpu::is_exterior_windshield(instance.ownship, part);
-        draw.post_weather = instance.ownship && draw.translucent;
+        draw.apply_instance(instance, part, vertical, part_draw.part_to_aircraft);
         packed.push((distance, draw));
     }
 }

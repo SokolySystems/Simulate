@@ -238,6 +238,13 @@ def flight(assembly, base):
             part_role = assembly.metadata[path + "/Surface"][1]
             buttons = Fasteners(assembly.group(path, part_role)("Enamel", "Pressings"))
             host = Cast(meshes[path + "/Surface"], 2)
+            if name == "Flap":
+                from wing_survey import jig
+                for station in wd.HINGES["Flap"]:
+                    for dx, y in wd.fixtures["flap_track"]["head_xy_mm"]:
+                        x = station-wd.HINGES["Flap"][0]+dx*.001
+                        uv = jig([s*x,y*.001,0])[:2]-origin[:2]
+                        buttons.head(*host.seat(uv,-1))
             for x in stamps(a, b, count):
                 uv = [x * s, wing_edges(x)[1] + 0.03] - origin[:2]
                 for sign in (-1, 1):

@@ -309,3 +309,53 @@ def details(wall,edge,heads,lap):
         [(584,-277),(877,-293),(1134,-301),(1183,-302)],
     ):
         lap(edge,heads,wall,-1,run,[])
+
+
+# The starboard skin carries no hatch. On the uninterrupted panel in
+# 0453 the reflected band runs directly into the straight cone. Remove
+# the port pressing's local crown at h=.72 and reverse curvature at .43.
+# Fit a shallow quadratic vertically, with natural cubic waterlines.
+_FAIR = basis(STATIONS[4:])
+# Half breadth at h=.5, slope and curvature coefficient in mm.
+_FORMERS = np.array([[510, 22, -76], [481, 12, -49], [448.6, 6, -31],
+                     [424.25, 2, -10], [411.84, 0, 0], [401.51, 0, 0]])
+
+
+def fairing_offset(s, z):
+    """Starboard correction in mm. Fade into the rolled belly and window land."""
+    def ease(t):
+        u = np.clip(t, 0., 1.)
+        return u*u*(3-2*u)
+
+    low = keel(s)
+    t = (z-low)/(504.-low) - .5
+    a, b, c = (_FAIR(s) @ _FORMERS).T
+    blend = ease((s-1210)/315) * ease((1940-s)/80)
+    blend *= ease((t+.33)/.19) * ease((.48-t)/.19)
+    # Keep the quarter light and rear glazing on the surveyed cutouts.
+    # Use a broad fade under the sill, following its rising lower edge.
+    blend *= ease((301+.30*(s-1200)-z)/135)
+    return blend * (a + b*t + c*t*t - _wall(s, z))
+
+
+def fair_starboard(assembly):
+    """Carry the joined skin, lap strips and heads together before projecting paint."""
+    for path, mesh in assembly.meshes.items():
+        if not path.startswith("Airframe/"):
+            continue
+        for points, normals in zip(mesh.points, mesh.normals):
+            x, y, h = points.T
+            active = ((x > .37) & (x < .54) & (y < -1.21) & (y > -1.94)
+                      & (h > -.24) & (h < .50))
+            if not np.any(active):
+                continue
+            s, z = -1000*y[active], 1000*h[active]
+            offset = fairing_offset(s, z)
+            ds = fairing_offset(s+.5,z) - fairing_offset(s-.5,z)
+            dz = fairing_offset(s,z+.5) - fairing_offset(s,z-.5)
+            # Inverse transpose of the shear X' = X + f(-Y, Z).
+            n = normals[active]
+            n[:, 1] += ds*n[:, 0]
+            n[:, 2] -= dz*n[:, 0]
+            normals[active] = unit(n)
+            x[active] += .001*offset

@@ -128,8 +128,13 @@ def reach(flap,x=None):
     a,b,_ = wd.CONTROLS['Flap' if flap else 'Aileron']
     g = gear(flap)
     cut = len(slots(flap))*(2*g.slot_half_width)
+    if flap:
+        # Net projected area of the two exterior pressings, averaged over
+        # upper and lower cuts. The drive enters through the upright nose.
+        lost = (cut+4*wd.fixtures['flap_track']['rim_half_mm']*.001)/2
+        return (g.pair_area_m2/2-lost*g.slot_stop)/(b-a-lost)
     average = (g.pair_area_m2/2-cut*g.slot_stop)/(b-a-cut)
-    if flap or x is None:
+    if x is None:
         return average
     # Linear taper, integrated over the span remaining after slot removal.
     center = (.5*(b*b-a*a)-2*g.slot_half_width*sum(slots(flap)))/(b-a-cut)
@@ -220,6 +225,11 @@ def fixed(x,name):
         row[24,2] -= .00025
     if x < wd.plan.panel_start:
         row[:,0] -= (wd.plan.panel_start-x)*np.clip((wd.root.inset_y-row[:,1])/wd.root.inset_length,0,1)
+    if flap and x >= wd.plan.panel_start+.002:
+        ref,y,z = np.array(wd.flap.lower_lip_mm)*.001
+        dx = x-ref
+        row[0,1] = y-.007*np.clip(dx,-.16,.16)
+        row[0,2] = z+spec.inboard_rise_per_m*dx+.0015*np.clip(dx,-.16,.16)
     return jig(row)
 
 
@@ -255,8 +265,11 @@ def moving(x,flap,bead):
     fold = depth(x,flap)
     d = reach(flap,x)
     if flap:
-        line = [0,.018,.115,.226,fold-.035,fold,.5*(fold+g.pivot_depth),g.pivot_depth,g.slot_stop,d-.017,d-.004,d]
-        low = [0,0,0,0,.001,.006,.022,.038,.044,.052,.062,.071]
+        # The lower pressing rolls up behind the fixed lip. The short return
+        # and the two head rows are measurable from both ends of the wing.
+        line = [0,.018,.115,.226,fold-.035,fold,.5*(fold+g.pivot_depth),
+                g.pivot_depth,g.slot_stop,d-.017,d-.004,d]
+        low = np.zeros(12)
         high = [0,0,0,0,.001,.005,.007,.010,.014,.021,.030,.045]
     else:
         line = [0,.016,.083,g.slot_stop,fold-.045,fold-.019,fold-.006,fold+.010,d-.032,d-.015,d-.004,d]
@@ -271,8 +284,34 @@ def moving(x,flap,bead):
     hi[:,2] -= k*high
     lo[1:5,2] -= bead
     hi[1:5,2] += bead
-    lo[-1,2] = (lo[-1,2]+hi[-1,2])/2
+    if flap:
+        base = lo[0]
+        # Smooth underside up to the nose. Three points on the 3.2 mm
+        # die radius at the aft end of the track mouth, then the nose bend.
+        offsets = np.array([0,.00095,.0032,.012,.025,.032,.036,.039,d-g.slot_stop])
+        nose = bank(x,offsets+g.slot_stop,-1)
+        nose[-1,1] -= .001
+        nose[:,2] = base[2]+.001*np.array(
+            [-22.25,-22.24,-22.15,-21.65,-20.07,-18.22,-16.6,-13.46,-5.5])
+        lo[4:8,2] = base[2]+.001*np.array([-13.9,-15.8,-18.1,-20.4])
+        lo = np.vstack((lo[:8],nose, [x,base[1]+d,base[2]+.039]))
+    else:
+        lo[-1,2] = (lo[-1,2]+hi[-1,2])/2
     return jig(np.vstack([lo,hi[-2::-1]]))
+
+
+def lower_band(mesh, rows, reverse):
+    """Slightly hollow run from the spar seam to the rolled lower edge."""
+    from skin_mesh import grid
+    # Keep the end-rib diagonals unsplit at both junctions.
+    mid = .46*rows[:,0]+.54*rows[:,1]+[0,0,.00085]
+    shoulder = .92*rows[:,0]+.08*rows[:,1]-[0,0,.00035]
+    panel = np.stack([rows[:,0],shoulder,mid,rows[:,1]],axis=1)
+    grid(mesh,panel[1:-1],reverse)
+    for j,k,flip in ((0,1,reverse),(-1,-2,not reverse)):
+        p = np.vstack([panel[j,[0,3]],panel[k]])
+        faces = np.array([[0,1,4],[0,4,3],[0,3,2],[1,5,4]])
+        mesh.add(p,faces[:,::-1] if flip else faces)
 
 
 def cove(mesh, rows, flap, reverse):
@@ -285,16 +324,25 @@ def cove(mesh, rows, flap, reverse):
         u = np.array([.5*(d+depth(x,flap)),d])
         top = jig(bank(x,u,1))
         bottom = jig(bank(x,d,-1))
-        ribs.append([row[-1],row[-1]-[0,0,.0024],top[0]-[0,0,.004],
-                     top[1]-[0,0,.005],bottom+[0,0,.005],row[0]+[0,0,.003],row[0]])
+        hem = [row[0]+[0,0,.003]]
+        if flap:
+            hem = [row[0]+v for v in ([0,.007,.002],[0,.0014,.00145],
+                                       [0,.00032,.00087])]
+        fold = row[-1]+[0,.007 if flap else 0.,-.0024]
+        ribs.append([row[-1],fold,top[0]-[0,0,.004],
+                     top[1]-[0,0,.005],bottom+[0,0,.005],*hem,row[0]])
     ribs = np.array(ribs)
-    for j in range(6):
+    for j in range(ribs.shape[1]-1):
         grid(mesh,ribs[:,j:j+2],reverse)
     # The end rib shares the diagonal from the upper fold to the lower cut.
     for rib,flip in ((ribs[0],reverse),(ribs[-1],not reverse)):
-        center = (rib[2]+rib[4]+rib[5])/3
-        ring = rib if flip else rib[::-1]
-        mesh.add(np.vstack((ring,center)),[(i,(i+1)%7,7) for i in range(7)])
+        from skin_mesh import patch
+        if flap:
+            patch(mesh,rib,axes=(1,2),flip=flip)
+        else:
+            center = (rib[2]+rib[4]+rib[5])/3
+            ring = rib if flip else rib[::-1]
+            mesh.add(np.vstack((ring,center)),[(i,(i+1)%7,7) for i in range(7)])
 
 
 def lip(assembly,side,rows):

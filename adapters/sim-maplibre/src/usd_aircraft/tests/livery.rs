@@ -3,7 +3,25 @@ use sim_pack::{
 };
 
 use super::rest_extremes;
-use crate::UsdAircraftAsset;
+use crate::{UsdAircraftAsset, UsdMeshPart};
+
+/// The letters follow the falling stripes, so their height is the smallest
+/// extent over the slopes a baseline along the tail cone can have.
+pub(super) fn cap_height(part: &UsdMeshPart) -> f32 {
+    (-100..=0)
+        .map(|step| {
+            let slope = step as f32 * 0.002;
+            let (lo, hi) = part
+                .vertices
+                .iter()
+                .map(|v| v.position[2] - slope * v.position[1])
+                .fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), h| {
+                    (lo.min(h), hi.max(h))
+                });
+            hi - lo
+        })
+        .fold(f32::INFINITY, f32::min)
+}
 
 #[test]
 fn c172s_selectable_n172sp_wears_sapphire_swoosh_and_12_inch_registration() {
@@ -28,13 +46,8 @@ fn c172s_selectable_n172sp_wears_sapphire_swoosh_and_12_inch_registration() {
                 .iter()
                 .all(|v| (0.04..0.6).contains(&(v.position[0] * side)))
         );
-        let (lo, hi) = reg
-            .vertices
-            .iter()
-            .fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), v| {
-                (lo.min(v.position[2]), hi.max(v.position[2]))
-            });
-        assert!(((hi - lo) - 0.3048).abs() < 0.01, "{suffix}: {}", hi - lo);
+        let height = cap_height(reg);
+        assert!((height - 0.3048).abs() < 0.01, "{suffix}: {height}");
     }
     for stripe in [
         "/LiverySwooshSapphirePort",

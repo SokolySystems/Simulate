@@ -108,7 +108,10 @@ fn wheel_contact_points(
     let state = h.flight.display_vehicle_state();
     let origin = state.position_ecef + state.attitude * h.flight.model_origin_from_cg_frd_m();
     let up = LocalFrame::at(&ecef_to_geodetic(origin)).up();
-    let draws = asset.evaluate_draws(&h.flight.display_articulation(), SlotCameraRole::External);
+    let vertical = state.attitude.inverse() * up;
+    let aircraft_up = glam::DVec3::new(vertical.y, vertical.x, -vertical.z);
+    let art = h.flight.display_articulation();
+    let draws = asset.evaluate_draws(&art, SlotCameraRole::External);
     let mut points = Vec::new();
     for role in [
         PartRole::NoseWheel,
@@ -124,10 +127,14 @@ fn wheel_contact_points(
             if part.role != role {
                 continue;
             }
+            let plane = part.tread_plane(&art, aircraft_up, draw.part_to_aircraft);
             for vertex in &part.vertices {
-                let v = draw
-                    .part_to_aircraft
-                    .transform_point3(glam::Vec3::from_array(vertex.position).as_dvec3());
+                let mut p = glam::Vec3::from_array(vertex.position).as_dvec3();
+                if let Some(surface) = plane {
+                    let n = surface.truncate();
+                    p += n * (surface.w - p.dot(n)).max(0.);
+                }
+                let v = draw.part_to_aircraft.transform_point3(p);
                 let offset = state.attitude * glam::DVec3::new(v.y, v.x, -v.z);
                 if lowest.is_none_or(|p: glam::DVec3| offset.dot(up) < p.dot(up)) {
                     lowest = Some(offset);

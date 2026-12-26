@@ -116,34 +116,12 @@
       ]
     ]
   },
-  "guide_right": {
-    "source": "0478 fixed lower lip, aircraft mm",
-    "xy_mm": [
-      [
-        997.98,
-        -795.17
-      ],
-      [
-        997.53,
-        -765
-      ],
-      [
-        999.64,
-        -737.45
-      ],
-      [
-        1018.78,
-        -794.67
-      ],
-      [
-        1017.54,
-        -763.84
-      ],
-      [
-        1017.43,
-        -736.17
-      ]
-    ]
+  "flap_track": {
+    "source": "0431 and 0478 port, WS 39. Outboard station and opposite wing repeat the same pressing.",
+    "rim_half_mm": 9.45,
+    "rim_offset_mm": 1.25,
+    "head_xy_mm": [[976.04, -656.78], [1005.32, -656.70], [977.51, -694.02], [1006.83, -693.94],
+                   [978.7, -732], [1008.1, -731]]
   },
   "drain": {
     "source": "0431",
@@ -162,15 +140,15 @@
   "lap_start": {
     "source": "0431 wing5",
     "xy_mm": [
-      -698.3,
-      -553.0
+      -677.0,
+      -552.49
     ]
   },
   "lap_end": {
     "source": "0431 wing5",
     "xy_mm": [
-      -1059.5,
-      -551.7
+      -1106.0,
+      -552.01
     ]
   },
   "drain_a": {
@@ -378,15 +356,6 @@
         -449.924
       ]
     ]
-  },
-  "guide_bed": {
-    "source": "0478 fixed pocket, aircraft mm",
-    "xy_mm": [
-      1008.37,
-      -788.699
-    ],
-    "width_mm": 11.29,
-    "length_mm": 40.0
   },
   "quarter_lap": {
     "source": "port3/0435+0445+0446",

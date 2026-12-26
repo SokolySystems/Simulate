@@ -90,7 +90,8 @@ pub struct AirframeArticulation {
     pub gear_wow: [bool; 3],
     /// Normalized landing-gear deployment (`1.0` fully extended, `0.0` fully retracted).
     pub gear_pos_norm: f64,
-    /// Landing-gear strut compression `[nose, left_main, right_main]` in metres.
+    /// BOGEY compression `[nose, left_main, right_main]` in metres. On the
+    /// 172S this includes tyre deflection as well as suspension travel.
     pub gear_compression_m: [f64; 3],
     /// Integrated rolling wheel angles `[nose, left_main, right_main]` in `[0, 2π)` radians.
     pub wheel_phase_rad: [f64; 3],
