@@ -421,9 +421,17 @@ def stall_warning(assembly, base, station=2.40, *, z=.722):
     up = unit(wing.point((z + .008, x), 1) - wing.point((z - .008, x), 1))
     fwd = unit(np.cross(up, span))
     hw = assembly.group("Airframe/WingHardware", "cabin_exterior")
-    hw("InletDark", "StallWarningInlet").box(
-        p - .0003 * fwd, (.020, .002, .008), .001, 2, (span, fwd, np.cross(span, fwd))
-    )
+    # Form the painted return on the actual nose radius. The aft bank
+    # is slightly proud, leaving a dark horizontal slot behind the lip.
+    from skin_mesh import grid
+    rings = []
+    for w, h, r, lift in [(.026,.012,.003,-.00025),(.023,.010,.002,.0012),
+                          (.020,.007,.0018,.0018),(.019,.006,.0015,.0003)]:
+        rings.append(np.array([wing.point((z+dz,x+dx),1)+fwd*(lift-.07*dz)
+                               for dx,dz in rounded(w,h,r,4)]))
+    grid(hw("Enamel","StallWarningLip"),rings,True,True)
+    inlet = hw("InletDark","StallWarningInlet")
+    inlet.cap(rings[-1][::-1])
     for dx in (-.016, .016):
         for dz in (-.009, .009):
             q = wing.point((z + dz, x + dx), 1)
@@ -525,32 +533,38 @@ def pitot_probe(assembly, base, mount=(-1.6488, 0.3142), *, surveyed=False):
     hw("HardRubber").bar(bend + 0.152 * forward, bend + 0.155 * forward, 0.0021, 24)
 
 
-def fuel_vent_tube(assembly, base):
-    """Curved left-wing ram-air fuel tank vent tube tucked cleanly behind left strut upper cuff."""
-    wing_z = Skin(base, ["HighWingTrim"], 2)
+def fuel_vent_tube(assembly, base, *, mounted=None):
+    """MM 28-20-00 Fig 207. The port ram opening faces forward behind the strut."""
     hw = assembly.group("Airframe/WingHardware", "cabin_exterior")
-    from stations import STRUT_X, STRUT_Y
-    vx, vy = -STRUT_X + .023, STRUT_Y - .175
-    root = wing_z.point((vx, vy), -1)
-    hw("DoorSeal").bar(root + 0.004 * Z, root - 0.004 * Z, 0.011, 16)
-    hw("Brushed").bar(root + 0.002 * Z, root - 0.006 * Z, 0.0075, 14)
-    for dy in (-0.011, 0.011):
-        fp = wing_z.point((vx, vy + dy), -1, 0.002)
-        hw("Fasteners").bar(fp + 0.002 * Z, fp - 0.0022 * Z, 0.0018, 6)
-    # Curved aluminum/stainless ram-air vent tube dropping ~52 mm and bending forward ~44 mm.
-    vent_path = catmull_rom(
-        [
-            root + np.array([0.0, 0.0, 0.004]),
-            root + np.array([0.0, 0.0, -0.026]),
-            root + np.array([0.0, 0.008, -0.046]),
-            root + np.array([0.0, 0.028, -0.053]),
-            root + np.array([0.0, 0.052, -0.055]),
-        ],
-        samples_per_seg=5,
-    )
-    hw("Chrome", "FuelVentTube").sweep(vent_path, 0.0043, X, 12)
-    tip = vent_path[-1]
-    hw("HardRubber").bar(tip - 0.005 * Y, tip + 0.0012 * Y, 0.0031, 12)
+    if mounted is None:
+        from stations import STRUT_X, STRUT_Y
+        root = Skin(base, ["HighWingTrim"], 2).point((-STRUT_X+.023, STRUT_Y-.175), -1)
+    else:
+        # Follow the raked strut to the height of the mouth. Measure the
+        # longitudinal setback from the trailing edge there, not at the roof.
+        foot = np.array([-.536,.434,-.434])
+        end = mounted.point((-2.535,.231),-1)
+        root = end
+        for _ in range(4):
+            station = (root[2]-.09525-foot[2])/(end[2]-foot[2])
+            x, y, _ = foot+station*(end-foot)
+            root = mounted.point((x,y-.05784-.030226-.045),-1)
+    hw("DoorSeal","VentGrommet").revolve(root,-Z,[
+        (-.002,.011),(.0015,.011),(.003,.008),(.003,.0045),(-.002,.0045)
+    ],16,True)
+    # A quarter bend leads into the straight ram tube.
+    path = [root+.002*Z, root-.07325*Z]
+    for a in np.linspace(0,np.pi/2,9)[1:]:
+        path.append(root+.022*(1-np.cos(a))*Y-(.07325+.022*np.sin(a))*Z)
+    tip = root+.045*Y-.09525*Z
+    tube = hw("TurnedAluminium","FuelVentTube")
+    line = np.array(path+[tip])
+    direction = unit(np.gradient(line, axis=0))
+    a,b = circle(12)
+    tube.loft([p+.0043*(np.outer(a,X)+np.outer(b,np.cross(d,X)))
+               for p,d in zip(line,direction)],caps=False)
+    tube.revolve(tip,Y,[(0,.0043),(.00035,.0039),(0,.0032),(-.006,.0032)],12,True)
+    hw("InletDark","VentBore").bar(tip-.006*Y,tip-.003*Y,.0033,12)
 
 
 def clip_polygon(poly, fn):

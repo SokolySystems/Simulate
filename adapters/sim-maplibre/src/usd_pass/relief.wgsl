@@ -56,10 +56,10 @@ fn pile_plane(uv: vec2<f32>, pixel: f32, pressure: f32) -> vec3<f32> {
     let bend = value_noise(vec3<f32>(lay / vec2<f32>(4.1, 6.5), 1.0)) - 0.5;
     let curl = value_noise(vec3<f32>(lay / vec2<f32>(2.3, 2.9), 2.0)) - 0.5;
     let p = lay + vec2<f32>(3.1 * bend + 1.2 * curl, 2.4 * curl - 1.1 * bend);
-    let pitch = vec2<f32>(6.9, 8.4);
+    let pitch = vec2<f32>(4.8, 5.8);
     let row = floor(p.y / pitch.y);
     var high = -100.0;
-    var next = -100.0;
+    var overlap = 0.0;
     var slope = vec2<f32>(0.0);
     for (var j = -1; j <= 1; j++) {
         let y = row + f32(j);
@@ -73,19 +73,20 @@ fn pile_plane(uv: vec2<f32>, pixel: f32, pressure: f32) -> vec3<f32> {
             let centre = (key + vec2<f32>(0.5 + stagger, 0.5) + 0.84 * r.xy) * pitch;
             let q = p - centre;
             // Some neighbouring crowns are combed out together.
-            let length_mm = 16.5 + 17.0 * r.z + 15.0 * smoothstep(0.02, 0.48, sweep + 0.5 * roll);
+            let length_mm = 9.8 + 8.9 * r.z + 1.2 * mat;
             let k = q.y * (2.0 / length_mm);
             let lean = 0.87 * r.w + 0.37 * r.x * k + 0.73 * sweep;
-            let x = (q.x - lean * q.y) / (5.9 + 3.3 * r.y + 1.3 * mat);
+            let x = (q.x - lean * q.y) / (4.4 + 2.4 * r.y + 0.95 * mat);
             let tip = max(0.0, k - 0.33);
-            let h = 0.54 * r.w + 0.28 * k - (x * x + k * k + 1.9 * tip * tip);
-            if (h > high) {
-                slope = vec2<f32>(x, (k + 1.9 * tip - 0.14) * 0.68 - x * lean);
-                next = high;
-                high = h;
-            } else {
-                next = max(next, h);
-            }
+            let h = 0.28 * r.w + 0.28 * k - (x * x + k * k + 1.9 * tip * tip);
+            // Smooth union of locks. The soft maximum's derivative
+            // blends their normals through the parting as well.
+            let d = vec2<f32>(x, (k + 1.9 * tip - 0.14) * 0.82 - x * lean);
+            let a = clamp(0.5 + (h - high) * 0.9, 0.0, 1.0);
+            let crossfade = a * (1.0 - a);
+            slope = mix(slope, d, a);
+            overlap = overlap * (1.0 - a) + crossfade;
+            high = mix(high, h, a) + crossfade * (0.5 / 0.9);
         }
     }
     // Only a low meeting of crowns exposes roots. Sub-lock fibres
@@ -99,17 +100,14 @@ fn pile_plane(uv: vec2<f32>, pixel: f32, pressure: f32) -> vec3<f32> {
     let spray = p + vec2<f32>(curl, bend) + near * 1.3 * fibre;
     let fork = value_noise(vec3<f32>(spray / vec2<f32>(1.55, 3.2), 8.0)) - 0.5;
     let lip = value_noise(vec3<f32>(spray / vec2<f32>(2.5, 1.38), 9.0)) - 0.5;
-    let depth = 1.0 - smoothstep(-0.92, 0.05, high + tufts * (fork + 0.55 * lip));
-    let seam = 1.0 - smoothstep(0.0, 0.55, high - next);
-    let split = smoothstep(0.11, 0.45, abs(fork + 0.52 * lip + near * 0.42 * fibre.x));
-    // Keep the wider hollows when the fine forks fall below a pixel.
-    let valley = 1.0 - smoothstep(-0.64, 0.12, high);
-    let parting = depth * (0.46 + 0.35 * seam + 0.19 * split);
-    let roots = mix(valley, parting, 0.72 * tufts);
-    let gap = mix(roots, split, 0.41 * tufts) * (1.0 - 0.29 * mat);
-    let fan = vec2<f32>(fork + 0.38 * bend, lip + 0.50 * curl);
-    let nap = (0.203 * slope + 0.35 * fan) * tufts + 0.52 * near * fibre;
-    let comb = (1.0 - 0.53 * mat) * nap + vec2<f32>(sweep, roll) * (0.055 + 0.13 * mat);
+    let depth = 1.0 - smoothstep(-0.89, 0.15, high + tufts * (0.52 * fork + 0.32 * lip));
+    let parting = depth * (0.71 + 0.66 * overlap);
+    let gap = parting * (1.0 - 0.28 * mat);
+    // Follow the curl of the fibres around the soft centre of each tuft.
+    let fan = vec2<f32>(fork + 0.32 * bend, lip + 0.32 * curl);
+    let twist = vec2<f32>(-slope.y, slope.x) * (curl + 0.44 * bend);
+    let nap = (0.276 * slope + 0.28 * twist + 0.33 * fan) * tufts + 0.46 * near * fibre;
+    let comb = (1.0 - 0.53 * mat) * nap + vec2<f32>(sweep, roll) * (0.030 + 0.075 * mat);
     return vec3<f32>(comb * inverseSqrt(1.0 + 9.0 * dot(comb, comb)), gap);
 }
 
@@ -134,25 +132,25 @@ fn shearling(finish: Finish, local: vec3<f32>, n: vec3<f32>, footprint: f32) -> 
     if (w.x > 0.03) { x = w.x * pile_plane(vec2<f32>(mm.y, -mm.z), pixel, pressure); }
     if (w.y > 0.03) { y = w.y * pile_plane(vec2<f32>(mm.x, -mm.z), pixel, pressure); }
     if (w.z > 0.03) { z = w.z * pile_plane(mm.xy, pixel, pressure); }
-    let gap = clamp(1.16 * (x.z + y.z + z.z) - 0.026, 0.0, 1.0);
-    // The finish is the area mean. Even a fully open parting retains
-    // 68.5% of the tip reflectance. Filter to that mean before minification.
+    let gap = x.z + y.z + z.z;
+    // The same cream wool extends into the gaps. Limit root shading
+    // in diffuse light and filter back to the area mean at distance.
     let resolve = 1.0 - smoothstep(1.37, 3.25, pixel);
-    out.albedo *= mix(1.0, 1.089 * (1.0 - 0.315 * gap), resolve);
-    out.roughness = mix(finish.roughness, 0.84 + 0.13 * gap, resolve);
+    out.albedo *= mix(1.0, 1.028 * (1.0 - 0.138 * gap), resolve);
+    out.roughness = mix(finish.roughness, 0.89 + 0.060 * gap, resolve);
     let v = vec3<f32>(y.x + z.x, x.x + z.y, -x.y - y.y);
     // The unsupported apron hangs in longer, less compressed locks.
     // Tilt the tips down along the return. In raking light their normals
     // turn away from the beam, while diffuse fill still reaches them.
     let loose = (1.0 - smoothstep(-325.0, -263.0, mm.z)) * (1.0 - pan);
     let down = n.z * n - vec3<f32>(0.0, 0.0, 1.0);
-    let nap = (1.04 + loose * 0.79) * (v - dot(v, n) * n) + (0.18 + 0.41 * gap) * loose * down;
+    let nap = (1.08 + loose * 0.28) * (v - dot(v, n) * n) + (0.14 + 0.16 * gap) * loose * down;
     let tilt = (draw.enu_from_part * vec4<f32>(nap, 0.0)).xyz;
     // Viewed edge-on, the near tips screen those turning away. Soften
     // the slope before a grazing lock can present a back face to the eye.
     let facing = max(0.0001, dot(out.normal, eye));
     let away = max(0.0, -dot(tilt, eye));
-    let visible = facing * inverseSqrt(facing * facing + 4.0 * away * away);
+    let visible = facing * inverseSqrt(facing * facing + 4.0 * away * away + 0.040 * range * range);
     out.normal = normalize(out.normal + (1.0 - smoothstep(1.7, 3.6, pixel)) * visible * tilt);
     return out;
 }

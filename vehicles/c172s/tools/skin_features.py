@@ -169,6 +169,12 @@ def hinge_leaf(part, door, side, pin, marks, name):
             bulge = max(.08,1-(t/.86)**3)
             rib.append(center + np.outer(.0055*bulge*np.cos(phi),n)
                        + np.outer(.0068*np.sqrt(bulge)*np.sin(phi),Z))
+    # The hinge pin leaves a short oxide trace on the moving leaf.
+    from skin_mesh import grid
+    trace = [[surface(d)+.00055*n+(.0015-.083*d+sign*w)*Z
+              for d,w in ((.008,.0015),(.014,.0011),(.022,.00065),(.031,.00025))]
+             for sign in (-1,1)]
+    grid(part("OxidisedClamp","PinTrace"),trace,side>0)
     part("WhitePaint","HingeLeaf").loft(leaf)
     part("Enamel","PressingsRib").loft(np.asarray(rib)[:,::side])
     for y,z in seats:

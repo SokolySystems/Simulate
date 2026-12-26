@@ -55,7 +55,7 @@ def bead_shoulders(mesh, section, dies):
                 normals[j, raised] = flank[raised] * np.sign(align[raised, None])
 
 
-def foil(mesh, rows, reverse=False, breaks=(), open_tip=False, coves=(), pressings=None):
+def foil(mesh, rows, reverse=False, breaks=(), open_tip=False, coves=(), pressings=None, lining=None):
     """Bridge opposite sides at the ends. Keep the thin trailing face flat shaded."""
     rows = np.asarray(rows)
     start = 0
@@ -71,7 +71,7 @@ def foil(mesh, rows, reverse=False, breaks=(), open_tip=False, coves=(), pressin
         else:
             grid(mesh, section, reverse)
         if (start,end) in coves:
-            survey.cove(mesh, section, (start,end)==coves[0], reverse)
+            survey.cove(mesh, section, (start,end)==coves[0], reverse, lining)
         elif open_tip and end == len(rows) - 1:
             tip_return(mesh, section, reverse)
         else:
@@ -267,7 +267,9 @@ def flight_surfaces(assembly, base):
                     static_wick(
                         part, np.array([s * x, wing_edges(x)[1], wing_control(x, False)[3]]) - origin, "StaticWick" + label
                     )
-        foil(wing, panels, s < 0, np.ravel(coves), coves=coves)
+        liner = assembly.group("Airframe/WingServices", "wing_structure")
+        foil(wing, panels, s < 0, np.ravel(coves), coves=coves,
+             lining=liner("InletDark", "CoveReturn"))
 
 
 # Open clevis pockets across the rolled nose. IMG_0474, 0476, 0477.
@@ -659,6 +661,13 @@ def dorsal_turn(assembly):
     # The end vertices are shared with the unscaled closing strip.
     x *= 1 + (fade((level-.64)/.09) * fade((1.81-level)/.082)
               * fade((run.max(axis=1, keepdims=True)-run)/.090) * (gain-1))
+    # Port points on the lettering and leading stripe tips triangulate
+    # at 78–82 mm from the centre (0448, 0449, 0473). Widen the two
+    # cheeks together, leaving the folded spar, dorsal bolts and cap.
+    rise = fade((level-.63)/.32) * fade((1.677-level)/.57)
+    shoulder = fade((-y-4.285)/.221) * fade(run/.142)
+    aft = run.max(axis=1, keepdims=True)-run
+    x += np.sign(x)*rise*shoulder*fade((aft-.012)/.168)*(.024+.015*run)
     # The near silhouette in 0473 crosses the radius before the seam.
     z -= .017*weight*fade((.190-run)/.160)
     n = np.cross(np.gradient(rings,axis=1),np.gradient(rings,axis=0))
@@ -666,6 +675,26 @@ def dorsal_turn(assembly):
     n /= np.maximum(1.e-12,np.linalg.norm(n,axis=2,keepdims=True))
     active = ((level>.64) & (level<1.82)) | (roll>0) | (weight>0) | np.any(np.abs(np.gradient(weight))>0,axis=0)
     normals[active] = n[active]
+    _fin_heads(assembly, mesh)
+
+
+def _fin_heads(assembly, mesh):
+    """Seat the pre-mapped rows on the formed cheeks before the survey inserts."""
+    from skin_mesh import Fasteners
+    from surfaces import Mesh
+    host = Cast(mesh)
+    row = assembly.meshes["Airframe/Rivets/Tail"]
+    points = np.vstack(row.points).reshape(-1, 25, 3)
+    normals = np.vstack(row.normals).reshape(points.shape)
+    new = Mesh()
+    heads = Fasteners(new)
+    for p, n in zip(points, normals):
+        x, y, z = p[24] - .00012*n[24]
+        if .63 < z < 1.677 and y < -4.285:
+            heads.head(*host.seat((y,z), np.sign(x)))
+            p[:], n[:] = new.points[-1], new.normals[-1]
+    row.points[:] = [points.reshape(-1, 3)]
+    row.normals[:] = [normals.reshape(-1, 3)]
 
 
 def vertical_tail(assembly):
