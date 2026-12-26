@@ -21,7 +21,8 @@ def glazing(assembly, openings):
     canopy.windscreen(assembly.group(group), openings)
     # The two eyeball outlets were drawn in the instrument frame.
     from cabin_stations import PANEL_FRAME
-    for name in ("DoorTrim", "Yoke", "AnodizedBlack", "HardRubber", "Alloy", "Retainer", "Brushed"):
+    for name in ("DoorTrim", "Yoke", "AnodizedBlack", "HardRubber", "Alloy", "Retainer", "Brushed",
+                 "ValvePearl"):
         path = group + "/" + name
         if path in assembly.meshes:
             assembly.origins[path] = PANEL_FRAME - .006*Y

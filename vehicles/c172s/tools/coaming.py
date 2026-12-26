@@ -191,7 +191,7 @@ def nozzle(part):
         return mid, axis, np.cross(axis, Z), np.hypot(a-u, b-v)
 
     def point(p):
-        return .001*(p + [1., 5., -1.7])
+        return .001*(p + [4.6, .3, -1.2])
 
     for material, levels, rise, depth in (
             ("Carrier", [r[0] for r in rows], 0., 5.),

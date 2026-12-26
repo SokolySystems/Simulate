@@ -161,8 +161,8 @@ def fittings(assembly, part):
     for x, z in ((.18168, -.01992), (.22814, -.02113), (.24206, -.02060),
                  (.32825, -.01911), (.41552, -.01905)):
         washer(part, x, z)
-    for x in (-.328, -.229, -.113, .0, .180, .288, .377):
-        washer(part, x, .291 if abs(x) < .32 else .283, .004)
+    for x in (-.328, -.229, -.113, .0, .177, .288, .377):
+        washer(part, x, .292 if x == .177 else .291 if abs(x) < .32 else .283, .004)
     for x, z in ((-.464, .081), (-.0065, .180),
                  (-.0017, .085), (.181, .181), (.18122, .06013), (.18156, .04434)):
         washer(part, x, z)
@@ -587,8 +587,13 @@ def glovebox(assembly, part):
         shell.box((x, .635, -.071), (.003, .080, .075))
     for z in (-.0335, -.106):
         shell.box((.372, .635, z), (.148, .080, .003))
-    # Folded ivory lip just proud of the liner in the open box (0398).
-    shell.box((.372, .595, -.0342), (.149, .003, .004), .0012, 1)
+    # The pale fold is inside the fascia return, behind the dark rebate.
+    # At rest the lid top is at -35.1 mm. Overlap it by 1.4 mm in projection.
+    shell.box((.372, .601, -.0342), (.147, .003, .004), .0012, 1)
+    rebate = part("Crackle", "BoxRebate")
+    rebate.box((.372, .594, -.0345), (.151, .003, .004), .0007, 2)
+    for x in (.298, .446):
+        rebate.box((x, .5945, -.070), (.004, .0025, .070), .0007, 2)
     for x in (.301, .443):
         part("Retainer").box((x, .604, -.073), (.006, .018, .064), .002)
         for z in (-.051, -.091):
@@ -661,8 +666,10 @@ def lower_panel(assembly, part):
         (96, 587.5, -124, -145, 7),
         (79, 597, -124.5, -145, 7),
     )
+    # 0395, 0396 and 0398 locate the turned passenger end at the pale wall.
+    # Raise the last section with its rolled edge, bracket and fastener.
     passenger = (
-        (466, 573.8, -126.5, -149, 6.2),
+        (463, 574.6, -124.9, -147.4, 6.2),
         (420, 574.1, -126.3, -148.4, 6.2),
         (345, 579.3, -125, -148.8, 7.2),
         (260, 578.8, -124.6, -147, 7.5),
@@ -683,11 +690,11 @@ def lower_panel(assembly, part):
             p = a + start * (b-a)
             part("Alloy", "LipScuffs").bar(p, p + length * (b-a), .0004, 5, tip=.00014)
     part("Crackle", "EdgeStrip").sweep(
-        [(.4615, .599, .036), (.462, .594, -.107), (.466, .587, -.127),
-         (.468, .580, -.140), (.467, .5805, -.146), (.464, .581, -.150), (.457, .585, -.151)],
+        [(.4615, .599, .036), (.461, .594, -.107), (.463, .5878, -.1254),
+         (.465, .5808, -.1384), (.464, .5813, -.1444), (.461, .5818, -.1484), (.454, .5858, -.1494)],
         1., Y, section=rounded(.026, .010, .004, 3))
-    part("BluedSteel", "ReturnBracket").box((.464, .592, -.136), (.022, .024, .020), .006, 3, bevel=.003)
-    retaining_screw(part, np.array([.465, .5742, -.1385]), radius=.00355, seated=True)
+    part("BluedSteel", "ReturnBracket").box((.461, .5928, -.1344), (.022, .024, .020), .006, 3, bevel=.003)
+    retaining_screw(part, np.array([.462, .575, -.1369]), radius=.00355, seated=True)
     parking_brake(part)
     for x, z in ((-468, -34), (-468, -113), (-424.15, -33.53), (-423.85, -110.49),
                  (-230.35, -35.92), (-230.38, -113.22), (-135.56, -35.5), (-135, -114)):

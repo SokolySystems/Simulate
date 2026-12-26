@@ -116,7 +116,7 @@ def bank(assembly, part, glass):
             paired(assembly, part, c, name == "flow")
     hands(assembly)
     # Over the blank sector between the zero and full scale marks, below the needle.
-    window(assembly, "Auxiliary/Tach", face(-.137, .021)-.0002*Y, .023, .006, "tach")
+    window(assembly, "Auxiliary/Tach", face(-.137, .0165)-.0002*Y, .020, .0052, "tach")
     # Tach scale law in the shared pack. The green band extends to
     # 2700 at 10,000 feet. Two shorter index marks show SL and 5,000.
     for rpm, r in ((2500, .0297), (2600, .031)):

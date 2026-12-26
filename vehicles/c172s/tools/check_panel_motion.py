@@ -20,7 +20,7 @@ HANDS = (
 WINDOWS = (
     ("Environment", "environment", -401, 597.70, 210.8, 38, 7),
     ("Time", "time", -401, 597.70, 201, 38, 11),
-    ("Auxiliary/Tach", "tach", -137, 598.80, 21, 23, 6),
+    ("Auxiliary/Tach", "tach", -137, 598.80, 16.5, 20, 5.2),
     ("Hours", "hours", 364, 600., 126, 39, 9),
     ("Placards/CautionFuel", "fuel", -142, 599.86, 278, 32, 4.6),
     ("Placards/CautionOil", "oil", -113, 599.86, 278, 23, 4.6),

@@ -292,6 +292,29 @@ fn relieved(finish: Finish, kind: i32, pitch: f32, local: vec3<f32>, local_norma
     let dx = dpdx(p);
     let dy = dpdy(p);
     let pixel = max(length(dx), length(dy));
+    // The floor's 2.4 mm loop yarn carries dye variation even where the
+    // smaller normal detail averages away. Sample in metres on the installed
+    // fabric, including the rolled edges. Each frequency fades independently.
+    if (kind == RELIEF_FLEECE && pitch > 0.002) {
+        let footprint = sqrt(0.5 * (dot(dx, dx) + dot(dy, dy)));
+        let drift = value_noise(p * 0.19) - 0.5;
+        let yarn = p + vec3<f32>(0.45 * drift, 0.63 * drift, 0.0);
+        let wool = value_noise(yarn * 2.14);
+        let tuft = smoothstep(0.28, 0.73, wool) - 0.5;
+        let tips = value_noise(yarn.yzx * 3.62 + vec3<f32>(9.5)) - 0.5;
+        let fine = 1.0 - smoothstep(0.10, 0.36, footprint);
+        let coarse = 1.0 - smoothstep(0.24, 0.72, footprint);
+        let ground = 1.0 - smoothstep(0.94, 2.8, footprint);
+        let heel = (abs(local.xy) - vec2<f32>(0.247, 0.572)) / vec2<f32>(0.132, 0.096);
+        let wear = (1.0 - smoothstep(0.25, 1.45, length(heel))) * step(0.0, local.y);
+        let shade = (0.52 * tuft * coarse + 0.93 * tips * fine) * (1.0 - 0.38 * wear);
+        out.albedo *= 1.0 + 0.12 * drift * ground + shade + wear * 0.13;
+        out.roughness -= wear * 0.096;
+        let grain = vec3<f32>(tips, tuft, drift);
+        let lift = (draw.enu_from_part * vec4<f32>(grain, 0.0)).xyz;
+        out.normal = normalize(out.normal + (lift - dot(lift, out.normal) * out.normal) * 0.21 * fine);
+        return out;
+    }
     if (kind == RELIEF_HANDLED) {
         // Broad painted panels show the slight waviness of the substrate
         // between supports. Filter the fine slope before it can sparkle.
