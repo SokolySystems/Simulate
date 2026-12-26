@@ -454,23 +454,23 @@ def pitot_probe(assembly, base, mount=(-1.6488, 0.3142), *, surveyed=False):
             stud(hw("Fasteners", "PitotBolts"), foot + recess * Z, unit(np.cross(slope, X)), 0.0055)
     # Clock the drives on the elliptical sleeve. The aft drive sits higher in
     # 0434. Only the outboard pair is resolved. Mirror it across the mast.
-    for angle, drop in ((2.50, 0.0171), (3.92, 0.0135), (-.7784, .0135), (.6416, .0171)):
+    for angle, drop in ((2.51, .0147), (3.92, .0135), (-.7784, .0135), (.6416, .0138)):
         n = unit(np.cos(angle) * X + 0.57 * np.sin(angle) * Y)
         rim_point = 0.0151 * np.cos(angle) * X + 0.0265 * np.sin(angle) * Y
         p = root + rim_point + 0.0009 * Y - drop * Z
         stud(hw("Fasteners", "PitotCollar"), p - 0.0009 * n, n, 0.0041)
     # Oval stem gives way to a circular tube with a rounded turn and open bore.
-    tube = hw("ProbeSteel", "PitotTube")
+    tube = hw("PitotAlloy" if surveyed else "ProbeSteel", "PitotTube")
     if surveyed:
         # 0432–34. Fit vectors from the flange, not absolute ray heights:
         # the observed foot itself is above the surveyed underside. The
         # broad oval rolls under at the heel before the round probe exits.
         pole = root + .0009*Y
         a, b = a[::-1], b[::-1]
-        heel = pole - .0027*X - .0745*Z
+        heel = pole - .0038*X - .0822*Z
         rings = []
         for depth in (.0245, .036, .045):
-            c = pole - depth*Z - .0027*(depth-.0245)/.0316*X
+            c = pole - depth*Z - .0038*(depth-.0245)/.0316*X
             rings.append(c + .0151*np.outer(a, X) + .0265*np.outer(b, Y))
         for t in np.linspace(0., np.pi/2, 17):
             # Each generator turns on its own radius. The inside corner
@@ -485,10 +485,10 @@ def pitot_probe(assembly, base, mount=(-1.6488, 0.3142), *, surveyed=False):
         rings.append(heel + .032*Y + .0094*(np.outer(a,X) + np.outer(b,Z)))
         tube.loft(rings)
         # The wing station transform contributes the rest of the rake.
-        forward = unit(Y - .030*Z)
+        forward = unit(Y + .032*Z)
         # The last 33 mm form the turned end. Keep the bore open.
-        bend = heel + .032*Y - .0459*forward
-        tip = hw("Brushed", "PitotNose")
+        bend = heel + .032*Y - .04665*forward
+        tip = hw("TurnedAluminium", "PitotNose")
         up = np.cross(X, forward)
         tip.loft([rings[-1]] + [bend + d*forward + .0094*(np.outer(a, X) + np.outer(b, up))
                                 for d in (.056, .094, .127)])
@@ -518,6 +518,9 @@ def pitot_probe(assembly, base, mount=(-1.6488, 0.3142), *, surveyed=False):
     ]
     if surveyed:
         nose = [(d, max(.0021, r*.80)) for d, r in nose]
+        drive = unit(-X+.65*up)
+        stud(hw("ProbeSteel","PitotDrive"), bend+.130*forward+.009*drive,
+             drive,.00155,recessed=True)
     tip.revolve(bend, forward, nose, 32)
     hw("HardRubber").bar(bend + 0.152 * forward, bend + 0.155 * forward, 0.0021, 24)
 
@@ -808,6 +811,14 @@ def static_wick(group, base_pt, prefix, length=0.105):
         group("Fasteners", prefix + "Rivets").bar(
             p + dy * Y - 0.0038 * Z, p + dy * Y + 0.0038 * Z, 0.0014, 6
         )
+    if prefix == "LowerWick":
+        # Port view 0448. Straight through the ferrule, then a small
+        # set downwards near the end of the flexible section.
+        elbow = p - .090*Y
+        end = p - .152*Y - .003*Z
+        group("HardRubber", prefix).sweep([p, elbow, end], [.0023, .0018, .0013], X, 8)
+        group("Brushed", prefix + "Tip").bar(end, end - .012*Y - .003*Z, .0014, 8, tip=.0009)
+        return
     group("BrakeSteel", prefix).bar(p - 0.004 * Y, p - (length + 0.004) * Y, 0.0024, 10, tip=0.0014)
     group("Chrome", prefix + "Tip").bar(
         p - (length + 0.002) * Y, p - (length + 0.014) * Y, 0.0016, 8, tip=0.0007

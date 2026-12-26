@@ -1305,7 +1305,10 @@ the return. The port guide is mirrored. Keep the slotted guide and the drain gro
 when fitting their mounting stations. The oil hatch uses a flat inboard hinge edge and
 an asymmetric outer arc, with a recessed slotted latch. The eight
 flush rim marks use 0459 and the fitted cowl depth. The tail lamp lens
-defines the aft limit and projects beyond the folded rudder edge.
+defines the rigid aft limit and the parked ground projection. In level
+body axes the flexible rudder wick projects about 22 mm aft of the glass
+(0448 and 0452). It sits about 433 mm lower, so the 2.96° parked pitch
+brings its tip just forward of the lamp in the ground plane.
 
 Count the complete aircraft again after loading. The USD counts omit
 runtime instrument geometry. The limits are 1,500,000 triangles and

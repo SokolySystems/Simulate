@@ -68,18 +68,27 @@ error and 5 px error per visible component. The tip fit and visibility
 test use the same photograph. They measure agreement with that view.
 
 The parked views keep the COMM feet at FS 61.2 and X ±0.543 m.
-Measure aft reach, rise and outboard offset from the flange centre.
+Measure aft reach, rise and outboard offset to the nominal end of the
+shaft from the flange centre. The rounded end adds 1 mm along the axis.
 
-| View | Side | Reach, rise, offset in mm | Fitted tip residual in px |
+| View | Side | Reach, rise, offset in mm | Tip error (u, v) in px |
 |---|---|---|---|
-| 0445 | Port | 397.8, 450.7, 23.5 | +0.67, −0.98 |
-| 0454 | Starboard | 456.5, 362.4, 13.0 | +0.37, −1.96 |
+| 0445 | Port | 392.45, 437.5, 1.4 | −0.17, −2.52 |
+| 0454 | Starboard | 457.1, 347.7, 4.55 | +0.02, +1.05 |
 
-The shoulder on the starboard rod is visible 38% along the shaft.
-The port boot ends just above its foot. The fit constrains element
-lengths near the previous dimensions. Pose error can affect the
-inferred splay and rake. Each tip has only one close view. The
-FDK exposure comparison is still pending.
+The starboard shoulder is 38% along the shaft. The port boot ends
+just above its foot. Fit the slight bow above each ferrule against
+the shaft centres. The two close views constrain rake well, but splay
+depends on the more distant 0452 tip. Its radial error is 14.68 px.
+
+Pass the installed exterior survey to `check_canopy.py` with
+`--outside <path-to-cameras_outside.json>` to check both parked tips
+and 0452 within 15 px and each of the 18 shaft samples within 5 px.
+The default FDK test remains unresolved. In that projection the wing
+hides the starboard rod near row 508, about 20 px above the observed
+intersection. Within the 15 px tip disk and 5 px horizontal component
+limit the largest possible vertical exposure is 5.84 px. The FDK test
+requires more than 6 px. Retain the original limits for comparison.
 
 In 0448 and 0452 the NAV tips project from approximately
 (±0.4949, −5.7791, 1.2890) m with boot centres 21 mm aft of the
@@ -182,8 +191,8 @@ left door hidden. A dark line behind the glass may belong to the
 interior reveal. Identify it by its mesh path before changing the rim.
 
 The communication and VOR rods have two intermediate rings along each
-long taper. Keep the same axis and interpolate the radius between the
-shoulder and tip. The whip and VOR rod limit is 400 and the tapered
+long taper. Interpolate radii along the centreline, including the small
+bow in each stainless COMM shaft. The whip and VOR rod limit is 400 and the tapered
 swoosh limit is 512. The ordinary sheet limit stays at 225.
 
 Under `/C172/Airframe/Doors`, hide `Left` for 0399 and `Oil` for 0460.
