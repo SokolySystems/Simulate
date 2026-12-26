@@ -130,7 +130,10 @@ def door_frame(part, side, flange):
     welt *= np.clip((.24-path[:,1:2])/.10, 0., 1.)
 
     # Carry the hinge-side flange out to the back of the rubber.
-    flare = .020*hinge_fillet(path) if side > 0 else 0.
+    # End the flat on the binding. Below the shoulder the first
+    # gasket flute is visible almost to the bottom of the window.
+    foot = np.clip((.435-path[:,2:3])/.050, 0., 1.)
+    flare = (.003+.017*foot)*hinge_fillet(path) if side > 0 else 0.
 
     def trim(mesh, profile, inset=0., facing=None):
         rings = np.stack([path + ((u+inset)*(1-.51*aft))*radial + v*out for u,v in profile],axis=1)
@@ -470,8 +473,11 @@ def quarter_lip(path, side):
     nose = np.exp(-((path[:,1]+.628)/.19)**2)
     # Return the welt further inboard at the aft pillar. At the B post
     # the sill rolls into the reveal in one broad round above the insert.
-    bead = .006 + .008*foot*nose
-    depth = .020 + .010*np.exp(-((path[:,1]+1.19)/.175)**2)
+    # Narrow lip at the upper forward radius, where the quarter
+    # reveal meets the post. Leave the outside glass and seal alone.
+    head = np.clip((path[:,2]-.405)/.164, 0., 1.)
+    bead = .006 + .008*foot*nose - .0045*head
+    depth = .020 - .006*head*nose + .010*np.exp(-((path[:,1]+1.19)/.175)**2)
     lip = path-depth[:,None]*side*X + bead[:,None]*inside
     # Fair the projected junctions of the four runs on the forming die.
     for _ in range(2):
