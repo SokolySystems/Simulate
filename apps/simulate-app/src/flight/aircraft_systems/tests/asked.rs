@@ -1,10 +1,10 @@
 //! What avionics installed in an aircraft ask of its systems.
 
-use sim_avionics_bay::{ServoReport, ServoState};
+use sim_avionics_bay::{ServoReport, ServoState, Signal};
 
 use super::*;
 use crate::tests::one_bus::steady::{ASKED_PITCH_DEG, Steady, SteadyMaker};
-use crate::tests::one_bus::{DAMPING, FULL_PITCH_DEG, LAMP_ASK};
+use crate::tests::one_bus::{DAMPING, DISCONNECT, FULL_PITCH_DEG, LAMP_ASK};
 
 /// A flight in the air on the aircraft of `package`, whose systems step with the flight
 /// model, 120 times a second, beside avionics that step 20 times a second. They ask for
@@ -72,6 +72,45 @@ fn what_is_asked_without_power_does_nothing() {
         ..ServoReport::default()
     };
     assert_eq!(flight.servo_report(), Some(without_power));
+}
+
+/// What the avionics find at their last step: whether the pitch servo is ready, the volts of
+/// its bus, and the button that takes it.
+fn found(flight: &Flight) -> (bool, Vec<Option<f64>>) {
+    let kept = &Steady::of(flight.avionics().unwrap()).kept;
+    (kept.servos.pitch.unwrap().ready, kept.read.clone())
+}
+
+#[test]
+fn servos_taken_by_hand_are_told_apart_from_servos_without_power() {
+    let package = Package::new("asked_by_hand");
+    let mut flight = package.simulator(OneBusMaker::of(&package.id));
+    let step_s = 0.05;
+    let avionics = SteadyMaker::every(&package.id, model_steps(6)).asking(1.0);
+    let avionics = avionics.wanting(vec![
+        Signal::quantity(BUS_VOLTS, "V"),
+        Signal::state(DISCONNECT, &["released", "pressed"]),
+    ]);
+    flight.equip(vec![Rc::new(avionics)]).unwrap();
+    package.fly_in(&mut flight).unwrap();
+    fly(&mut flight, 0.75, 0.25);
+    let as_ever = (true, vec![Some(BUS_V), Some(0.0)]);
+    assert_eq!(found(&flight), as_ever);
+
+    // However short the press, the button reads pressed for as long as the servos are gone,
+    // and that is until the avionics ask nothing more of them.
+    work(&mut flight, DISCONNECT, ControlWork::ToDetent(1));
+    work(&mut flight, DISCONNECT, ControlWork::Release);
+    for _ in 0..5 {
+        fly(&mut flight, step_s, step_s);
+        assert_eq!(found(&flight), (false, vec![Some(BUS_V), Some(1.0)]));
+    }
+    fly(&mut flight, step_s, step_s);
+    assert_eq!(found(&flight), as_ever);
+
+    assert!(flight.switch_systems_fault(DEAD_BATTERY, true));
+    fly(&mut flight, step_s, step_s);
+    assert_eq!(found(&flight), (false, vec![None, Some(0.0)]));
 }
 
 #[test]

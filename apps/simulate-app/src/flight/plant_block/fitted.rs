@@ -7,13 +7,13 @@
 mod asked;
 mod crew;
 mod refusal;
+mod saved;
 mod told;
 
-use std::fmt;
 use std::sync::Arc;
 
 use sim_aircraft_systems::{
-    AirAround, Checklist, Cockpit, Effects, Installation, InstalledSystems, Positions, SystemsInput,
+    AirAround, Checklist, Cockpit, Effects, Installation, Positions, SystemsInput,
 };
 use sim_atmosphere::AtmosphereSample;
 use sim_avionics_bay::{Fault, Signal};
@@ -29,72 +29,8 @@ use asked::Asking;
 use crew::Unseen;
 pub use refusal::SystemsError;
 use refusal::model_refused;
-
-/// A fault to break or mend, from the instant it is switched at.
-#[derive(Debug, Clone, PartialEq)]
-struct FaultSwitch {
-    at: SimInstant,
-    id: String,
-    active: bool,
-}
-
-/// What of an aircraft's systems goes back with the plant when a flight is taken back.
-pub(super) struct SavedSystems {
-    systems: Box<dyn InstalledSystems>,
-    positions: Positions,
-    port: CrewStationPort,
-    /// Faults that wait for their instant.
-    faults: Vec<FaultSwitch>,
-    /// The controls a hand has put at another detent that a step has yet to find there.
-    unseen: Unseen,
-    /// What the crew did with such a control since: it waits for that step, so that a press
-    /// shorter than a period is not lost.
-    waiting: Vec<CrewAction>,
-    /// Mirror of actions queued in `port`, used to project upcoming positions before the
-    /// next physics tick without mutating `port`.
-    queued_preview: Vec<(SimInstant, CrewAction)>,
-    /// The instant the flight model's next step begins at.
-    at: SimInstant,
-    /// Steps of the flight model before the systems' next step.
-    until_step: u64,
-    /// What the systems' last step keeps free of ice.
-    protection: AntiIceControls,
-    /// What installed avionics asked at their last step.
-    asked: Asking,
-}
-
-impl Clone for SavedSystems {
-    fn clone(&self) -> Self {
-        Self {
-            systems: self.systems.copy(),
-            positions: self.positions.clone(),
-            port: self.port.clone(),
-            faults: self.faults.clone(),
-            unseen: self.unseen.clone(),
-            waiting: self.waiting.clone(),
-            queued_preview: self.queued_preview.clone(),
-            at: self.at,
-            until_step: self.until_step,
-            protection: self.protection,
-            asked: self.asked.clone(),
-        }
-    }
-}
-
-impl fmt::Debug for SavedSystems {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("SavedSystems")
-            .field("positions", &self.positions)
-            .field("port", &self.port)
-            .field("faults", &self.faults)
-            .field("waiting", &self.waiting)
-            .field("at", &self.at)
-            .field("until_step", &self.until_step)
-            .field("protection", &self.protection)
-            .field("asked", &self.asked)
-            .finish_non_exhaustive()
-    }
-}
+use saved::FaultSwitch;
+pub(super) use saved::SavedSystems;
 
 /// The systems of the aircraft flown, with the cockpit they are worked from.
 pub struct Fitted {
@@ -245,6 +181,7 @@ impl Fitted {
             let read = self.live.asked.by_avionics();
             self.live.unseen.systems_stepped(read);
             self.live.until_step = self.every.saturating_sub(1);
+            self.live.stepped_at = self.live.at;
         } else {
             self.live.until_step = self.live.until_step.saturating_sub(1);
         }
@@ -325,6 +262,7 @@ impl PlantBlock {
                 queued_preview: Vec::new(),
                 at: now,
                 until_step: 0,
+                stepped_at: now,
                 protection: AntiIceControls::default(),
                 asked,
             },

@@ -158,3 +158,45 @@ fn static_port_goes_silent_in_near_space() {
 fn test_utc() -> UtcTime {
     UtcTime::from_unix_seconds(1_782_864_000.0)
 }
+
+/// The aircraft at `height_m`, heading north at `mach` over the Atlantic, and the still
+/// standard air around it.
+fn fast(height_m: f64, mach: f64) -> (VehicleState, sim_atmosphere::AtmosphereSample) {
+    let place = Geodetic::from_degrees(39.1, -70.0, height_m);
+    let air = GeoidStandardAtmosphere::new();
+    let around = air.sample(&place, test_utc()).unwrap();
+    let speed_m_s = mach * speed_of_sound_m_s(around.temperature_k);
+    let truth = VehicleState::level_flight(&place, 0.0, speed_m_s);
+    (truth, around)
+}
+
+#[test]
+fn the_pressures_of_a_fast_aircraft_give_its_mach_number_and_airspeed() {
+    let bus = OnboardSensorBus::new(SensorRealism::Ideal);
+    let none = SensorErrors::default();
+    let (truth, _) = fast(11_277.6, 0.75);
+    let air = GeoidStandardAtmosphere::new();
+    let ports = bus.ports_in(test_utc(), &truth, &none, &air);
+    let ports = ports.unwrap();
+    let (impact_pa, static_pa) = (ports.impact_pa.unwrap(), ports.static_pa.unwrap());
+    let mach = mbd_airdata::mach_from_impact_pressure(impact_pa, static_pa);
+    assert!((mach - 0.75).abs() < 0.001, "Mach {mach}");
+    let cas_kt = mbd_airdata::cas_from_impact_pressure_m_s(impact_pa) / 0.514_444;
+    assert!((cas_kt - 242.0).abs() < 1.0, "{cas_kt} kt at 37,000 ft");
+}
+
+#[test]
+fn a_blocked_static_port_leaves_the_temperature_alone() {
+    let none = SensorErrors::default();
+    let ([low, high], air) = (
+        [3_000.0, 5_000.0].map(|height_m| fast(height_m, 0.2)),
+        GeoidStandardAtmosphere::new(),
+    );
+    let mut bus = OnboardSensorBus::new(SensorRealism::Ideal);
+    bus.seed_icing_blockage(low.1.pressure_pa, 60.0, 0.0, 1.0);
+    let ports = bus.ports_in(test_utc(), &high.0, &none, &air);
+    let ports = ports.unwrap();
+    assert_eq!(ports.static_pa, Some(low.1.pressure_pa), "it is blocked");
+    let off_k = ports.temperature_k.unwrap() - high.1.temperature_k;
+    assert!(off_k.abs() < 1e-6, "{off_k} K off");
+}

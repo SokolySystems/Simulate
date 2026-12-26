@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use sim_avionics_bay::Signal;
+use sim_core::SimInstant;
 
 use super::{Fitted, SystemsError};
 
@@ -19,6 +20,13 @@ impl Fitted {
     #[must_use]
     pub fn told(&self) -> &[Option<f64>] {
         self.live.systems.signals()
+    }
+
+    /// The instant [`told`](Self::told) is of: that of the systems' last step, or of the
+    /// flight's beginning before they made one.
+    #[must_use]
+    pub const fn told_at(&self) -> SimInstant {
+        self.live.stepped_at
     }
 
     /// What the systems tell under `name`, as their last step left it. `None` for a name

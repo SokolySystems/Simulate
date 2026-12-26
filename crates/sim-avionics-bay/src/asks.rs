@@ -6,10 +6,11 @@ use crate::{Signal, Untold, Wanted};
 /// aircraft takes.
 ///
 /// A set builds one when it is switched on, from [`PowerOn::takes`](crate::PowerOn), sets
-/// what it asks by number, and answers [`InstalledAvionics::asks`](crate::InstalledAvionics)
-/// with [`values`](Self::values). What it asks stands until it asks for something else:
-/// a test is asked for as long as it is to run, and a height once set stands until another
-/// is. So nothing is lost between a step of the avionics and one of the aircraft.
+/// what it asks by number, and gives it with
+/// [`InstalledAvionics::asks`](crate::InstalledAvionics::asks). What it asks stands until
+/// it asks for something else: a test is asked for as long as it is to run, and a height
+/// once set stands until another is. So nothing is lost between a step of the avionics and
+/// one of the aircraft.
 ///
 /// What the aircraft does not take as the set gives it, under that name, in that unit and
 /// with those states, is never asked; [`untaken`](Self::untaken) names it and says why.

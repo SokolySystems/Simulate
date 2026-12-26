@@ -13,7 +13,7 @@ use std::fmt;
 use std::rc::Rc;
 
 use sim_avionics_bay::{
-    Ground, HeardTraffic, InstalledAvionics, PowerOn, ServoDemand, Tail, Untold, Wanted,
+    Ground, HeardTraffic, InstalledAvionics, PowerOn, ServoDemand, Tail, Units, Untold,
 };
 use sim_core::{SimInstant, TickSpan};
 use sim_navaids::RunwayInUse;
@@ -23,6 +23,7 @@ use super::Flight;
 use super::mode::Mode;
 use crate::equipment::Makers;
 use crate::error::AppSimError;
+use crate::sensor_bus::{SensorRealism, UnitErrors};
 use readings::Heard;
 
 /// How long the avionics have been on when a flight begins in the air, seconds.
@@ -49,20 +50,34 @@ pub(crate) struct UnitId {
     pub(crate) number: u32,
 }
 
+/// A startup request belongs to the powered set, including when restoring a checkpoint.
+#[derive(Clone, Copy)]
+enum Handover {
+    Starting,
+    Requested,
+    Answer(bool),
+    Ready,
+}
+
 /// A set of avionics in its aircraft. A clone goes on from the same moment as the set
 /// itself.
 pub(super) struct Fitted {
     id: UnitId,
+    handover: Handover,
     livery: String,
     avionics: Box<dyn InstalledAvionics>,
+    /// What their second and further units of each sensor err by.
+    further: Vec<UnitErrors>,
 }
 
 impl Clone for Fitted {
     fn clone(&self) -> Self {
         Self {
             id: self.id,
+            handover: self.handover,
             livery: self.livery.clone(),
             avionics: self.avionics.copy(),
+            further: self.further.clone(),
         }
     }
 }
@@ -127,27 +142,36 @@ impl Flight {
     /// aircraft without systems tells none of them.
     #[must_use]
     pub(crate) fn untold_signals(&self) -> Vec<Untold> {
-        let Some(avionics) = self.avionics() else {
-            return Vec::new();
-        };
-        let wanted = Wanted::among(&self.told_names(), avionics.wanted_signals());
-        wanted.untold().to_vec()
+        let wanted = self.avionics().and_then(InstalledAvionics::wanted);
+        wanted.map_or_else(Vec::new, |wanted| wanted.untold().to_vec())
     }
 
     /// What the avionics installed ask of the aircraft's systems by name that the aircraft
     /// does not take as they give it, each with the reason. None of it is ever asked.
     #[must_use]
     pub(crate) fn untaken_asks(&self) -> Vec<Untold> {
-        let Some(avionics) = self.avionics() else {
-            return Vec::new();
-        };
-        let wanted = Wanted::among(&self.taken_names(), avionics.wanted_takes());
-        wanted.untold().to_vec()
+        let asks = self.avionics().and_then(InstalledAvionics::asks);
+        asks.map_or_else(Vec::new, |asks| asks.untaken().to_vec())
     }
 
     /// The avionics of the aircraft flown, to work them.
     pub(crate) fn avionics_mut(&mut self) -> Option<&mut dyn InstalledAvionics> {
         Some(self.bay.fitted.as_mut()?.avionics.as_mut())
+    }
+
+    /// Requests engagement or collects the answer to a startup request once available.
+    pub(crate) fn panel_autopilot(&mut self, request: bool) -> Option<bool> {
+        let fitted = self.bay.fitted.as_mut()?;
+        match fitted.handover {
+            Handover::Starting if request => fitted.handover = Handover::Requested,
+            Handover::Answer(engaged) => {
+                fitted.handover = Handover::Ready;
+                return Some(engaged);
+            }
+            Handover::Ready if request => return Some(fitted.avionics.take_autopilot()),
+            _ => {}
+        }
+        None
     }
 
     /// Whether the avionics installed have servos to fly the aircraft by.
@@ -246,10 +270,13 @@ impl Flight {
             livery,
             number, "switched on the avionics installed in the aircraft"
         );
+        let realism = self.sensors.realism();
         self.bay.count = number;
         self.bay.fitted = Some(Fitted {
             id,
             livery,
+            handover: Handover::Starting,
+            further: further_units(&avionics.units(), realism),
             avionics,
         });
         for untold in self.untold_signals() {
@@ -285,18 +312,18 @@ impl Flight {
         let Some(mut fitted) = self.bay.fitted.take() else {
             return self.step_world(ticks, step_s);
         };
-        let stepped = self.step_beside(fitted.avionics.as_mut(), ticks, step_s);
+        let stepped = self.step_beside(&mut fitted, ticks, step_s);
         self.bay.fitted = Some(fitted);
         stepped
     }
 
     fn step_beside(
         &mut self,
-        avionics: &mut dyn InstalledAvionics,
+        fitted: &mut Fitted,
         ticks: TickSpan,
         step_s: f64,
     ) -> Result<u64, AppSimError> {
-        let period = avionics.period();
+        let period = fitted.avionics.period();
         let until = self.master_now().advanced(ticks);
         let mut steps: u64 = 0;
         loop {
@@ -306,7 +333,7 @@ impl Flight {
                 return Ok(steps + self.step_world(until.duration_since(now), step_s)?);
             }
             steps += self.step_world(due.duration_since(now), step_s)?;
-            self.step_avionics(avionics, period);
+            self.step_avionics(fitted, period);
         }
     }
 
@@ -338,6 +365,15 @@ impl Flight {
             session.block().queue_servos(asked, span);
         }
     }
+}
+
+/// The errors of every unit after the first of a set that has `units`: the first ones have
+/// those of the aircraft's own sensors.
+fn further_units(units: &Units, realism: SensorRealism) -> Vec<UnitErrors> {
+    let most = units.receivers.max(units.attitudes).max(units.air);
+    (1..most)
+        .map(|number| UnitErrors::of_unit(number, realism))
+        .collect()
 }
 
 /// The next step after `now` of avionics that step every `period`. They keep to the

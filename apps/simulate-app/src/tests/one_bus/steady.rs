@@ -3,8 +3,8 @@
 //! nothing of the aircraft unless a test has them ask.
 
 use sim_avionics_bay::{
-    Asks, AvionicsMaker, AxisDemand, InstalledAvionics, PanelKey, PowerOn, Readings, RoutePoint,
-    ServoDemand, ServoReport, Signal, Tail, Wanted,
+    Asks, AvionicsMaker, AxisDemand, InstalledAvionics, PanelKey, PowerOn, Readings, ServoDemand,
+    ServoReport, Signal, Tail, Wanted,
 };
 use sim_core::{TICKS_PER_SECOND, TickSpan, VehicleState};
 
@@ -135,7 +135,8 @@ impl InstalledAvionics for Steady {
     }
 
     fn step(&mut self, readings: &Readings<'_>) -> ServoDemand {
-        let motion = readings.standby.motion;
+        let standby = readings.standby.first().copied().flatten();
+        let motion = standby.unwrap().value.motion;
         let place = motion.position_ecef.to_array().map(f64::to_bits);
         let kept = &mut self.kept;
         kept.steps += 1;
@@ -166,33 +167,21 @@ impl InstalledAvionics for Steady {
         }
     }
 
-    fn asks(&self) -> &[Option<f64>] {
-        self.asks.values()
+    fn asks(&self) -> Option<&Asks> {
+        Some(&self.asks)
     }
 
-    fn wanted_takes(&self) -> Vec<Signal> {
-        self.asks.signals().to_vec()
-    }
-
-    fn wanted_signals(&self) -> Vec<Signal> {
-        self.wanted.signals().to_vec()
+    fn wanted(&self) -> Option<&Wanted> {
+        Some(&self.wanted)
     }
 
     fn copy(&self) -> Box<dyn InstalledAvionics> {
         Box::new(self.clone())
     }
 
-    fn route(&self) -> Vec<RoutePoint> {
-        Vec::new()
+    fn take_autopilot(&mut self) -> bool {
+        false
     }
-
-    fn offer_route(&mut self, _points: &[RoutePoint]) {}
-
-    fn active_point(&self) -> Option<usize> {
-        None
-    }
-
-    fn take_autopilot(&mut self) {}
 
     fn press(&mut self, _key: PanelKey) {}
 }

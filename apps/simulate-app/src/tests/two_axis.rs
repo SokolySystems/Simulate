@@ -8,6 +8,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use glam::DVec3;
+use mbd_airdata::cas_from_impact_pressure_m_s;
 use sim_avionics_bay::{
     AvionicsMaker, AxisDemand, Fault, Ground, InstalledAvionics, PanelKey, PowerOn, Readings,
     RoutePoint, ServoDemand, Tail,
@@ -61,12 +62,18 @@ pub(crate) struct State {
     pub(crate) selected_deg: f64,
     pub(crate) follows_route: bool,
     pub(crate) route: Vec<RoutePoint>,
+    /// It knows what a route is.
+    has_routes: bool,
     /// The crew is asked before a route that is offered comes into use.
     pub(crate) asks_first: bool,
     pub(crate) offered: Vec<RoutePoint>,
     pub(crate) active: usize,
     pub(crate) keys: Vec<PanelKey>,
     pub(crate) gyro_failed: bool,
+    /// It tests itself and does not engage until it is done.
+    pub(crate) testing: bool,
+    /// How often it was asked to fly on for another autopilot.
+    pub(crate) handed_over: u32,
     held_m: f64,
     pitch_deg: f64,
 }
@@ -92,6 +99,7 @@ pub(crate) struct Shelf {
 /// Equips the aircraft that wear one livery.
 pub(crate) struct TwoAxisMaker {
     livery: &'static str,
+    has_routes: bool,
     pub(crate) shelf: Rc<Shelf>,
 }
 
@@ -99,8 +107,15 @@ impl TwoAxisMaker {
     pub(crate) fn for_livery(livery: &'static str) -> Self {
         Self {
             livery,
+            has_routes: true,
             shelf: Rc::default(),
         }
+    }
+
+    /// The same maker of sets that have no routes.
+    pub(crate) fn without_routes(mut self) -> Self {
+        self.has_routes = false;
+        self
     }
 }
 
@@ -129,11 +144,14 @@ impl AvionicsMaker for TwoAxisMaker {
                 selected_deg: 0.0,
                 follows_route: false,
                 route: self.shelf.route.borrow().clone(),
+                has_routes: self.has_routes,
                 asks_first: false,
                 offered: Vec::new(),
                 active: 0,
                 keys: Vec::new(),
                 gyro_failed: false,
+                testing: false,
+                handed_over: 0,
                 held_m: 0.0,
                 pitch_deg: 0.0,
             },
@@ -177,6 +195,9 @@ impl TwoAxis {
     }
 
     fn engage(&mut self) {
+        if self.state.testing {
+            return;
+        }
         self.state.flying = true;
         self.state.pitch_deg = 0.0;
         self.state.held_m = self.state.seen.as_ref().map_or(0.0, |s| s.altitude_m);
@@ -192,7 +213,9 @@ impl TwoAxis {
             .count();
         let fix = receiver.and_then(|set| set.fix);
         let last = self.state.seen.as_ref();
-        let nose = readings.attitude * DVec3::X;
+        let attitude = readings.attitudes.first().copied().flatten().unwrap();
+        let nose = attitude.value.body_to_level * DVec3::X;
+        let air = readings.air.first().copied().flatten().map(|air| air.value);
         let (altitude_m, climb_m_s, ground_m, place, heading_deg) = match fix {
             Some(fix) => {
                 let place = fix.position;
@@ -239,8 +262,10 @@ impl TwoAxis {
             heading_deg,
             altitude_m,
             climb_m_s,
-            airspeed_m_s: readings.air.map(|air| air.indicated_m_s),
-            temperature_k: readings.air.and_then(|air| air.temperature_k),
+            airspeed_m_s: air
+                .and_then(|air| air.impact_pa)
+                .map(cas_from_impact_pressure_m_s),
+            temperature_k: air.and_then(|air| air.temperature_k),
             above_ground_m: ground_m.map(|ground_m| altitude_m - ground_m),
             traffic: readings
                 .traffic
@@ -322,8 +347,8 @@ impl InstalledAvionics for TwoAxis {
         self.shelf.log.borrow_mut().push(off);
     }
 
-    fn route(&self) -> Vec<RoutePoint> {
-        self.state.route.clone()
+    fn route(&self) -> Option<Vec<RoutePoint>> {
+        self.state.has_routes.then(|| self.state.route.clone())
     }
 
     fn offer_route(&mut self, points: &[RoutePoint]) {
@@ -337,9 +362,14 @@ impl InstalledAvionics for TwoAxis {
         (!self.state.route.is_empty()).then_some(self.state.active)
     }
 
-    fn take_autopilot(&mut self) {
+    fn take_autopilot(&mut self) -> bool {
+        self.state.handed_over = self.state.handed_over.wrapping_add(1);
+        if self.state.seen.is_none() {
+            return false;
+        }
         self.engage();
-        self.state.follows_route = true;
+        self.state.follows_route = self.state.flying;
+        self.state.flying
     }
 
     fn press(&mut self, key: PanelKey) {

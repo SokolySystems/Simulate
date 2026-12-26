@@ -94,26 +94,30 @@ impl PanelDesk {
         self.route.share(flight, tablet, catalog)
     }
 
-    /// Hands over from the tablet's autopilot to the avionics', which flies the route in use
-    /// there; a surface has one autopilot at a time. Returns whether the route on the tablet changed.
+    /// Hands over from the tablet's autopilot to the avionics' once they have sensor readings. Returns whether the route on the tablet
+    /// changed.
+    ///
+    /// The tablet lets go whatever the avionics answer. An autopilot of the simulator's own
+    /// would fly past the clutches and breakers of an aircraft that has servos.
     pub(crate) fn hand_autopilot_over(
         &mut self,
         flight: &mut Flight,
         (tablet, catalog): (&mut EfbWorkspace, &HubCatalog),
     ) -> bool {
-        if !tablet.autopilot.is_engaged() || !flight.avionics_can_fly() {
-            return false;
-        }
-        tablet.autopilot.disengage();
-        let changed = self.share_route(flight, (tablet, catalog));
-        let told = if route::is_in_use(flight, tablet) {
-            "AUTOPILOT ON THE PANEL FLIES THE ROUTE"
-        } else {
-            "AUTOPILOT IS ON THE PANEL: ACCEPT THE ROUTE THERE"
+        let request = tablet.autopilot.is_engaged() && flight.avionics_can_fly();
+        let changed = request && {
+            tablet.autopilot.disengage();
+            self.share_route(flight, (tablet, catalog))
         };
-        tablet.status_banner = told.to_owned();
-        if let Some(avionics) = flight.avionics_mut() {
-            avionics.take_autopilot();
+        if let Some(engaged) = flight.panel_autopilot(request) {
+            tablet.status_banner = if engaged {
+                route::flown_on(flight, tablet)
+            } else {
+                "AUTOPILOT DID NOT ENGAGE ON THE PANEL: YOU FLY"
+            }
+            .to_owned();
+        } else if request {
+            tablet.status_banner = "PANEL STARTING: YOU FLY".to_owned();
         }
         changed
     }
@@ -157,7 +161,8 @@ impl PanelDesk {
 /// Shows the route on the `tablet` flown to the point the avionics of `flight` fly to.
 pub(crate) fn follow_active_point(flight: &Flight, tablet: &mut EfbWorkspace) {
     if let Some(avionics) = flight.avionics()
-        && avionics.route().len() == tablet.tokens.len()
+        && let Some(route) = avionics.route()
+        && route.len() == tablet.tokens.len()
     {
         tablet.progress.to_fix = avionics.active_point();
     }

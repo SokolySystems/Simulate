@@ -3,23 +3,20 @@
 use glam::DQuat;
 use sim_atmosphere::{AtmosphereError, AtmosphereField, AtmosphereSample};
 use sim_avionics_bay::{
-    AirData, HeardTraffic, InstalledAvionics, Readings, SatelliteFix, SatelliteReceiver,
-    ServoReport, StandbyReadings,
+    AirData, Asks, Attitude, HeardTraffic, Readings, SatelliteFix, SatelliteReceiver, ServoReport,
+    StandbyReadings, Units,
 };
-use sim_core::{SimInstant, TickSpan, VehicleState};
+use sim_core::{SimInstant, SourceValidity, StampedReading, TickSpan, VehicleState};
 use sim_geo::{Geodetic, LocalFrame, UtcTime, ecef_to_geodetic, geodetic_to_ecef};
 use sim_rf::{RadarSurface, RfScene, SceneryTerrain, SurfacePatch};
 use sim_scenery::SceneryError;
 use tracing::warn;
 
-use super::{Flight, Mode};
+use super::{Fitted, Flight, Mode};
 use crate::flight::position_fix::PositionFix;
-use crate::sensor_bus::{SensorErrors, sensed_specific_force};
+use crate::sensor_bus::{SensorErrors, UnitErrors, sensed_specific_force};
 use crate::weather_rig::SharedWeatherField;
 use crate::world_surface::WorldSurfaceHandle;
-
-/// Gas constant of dry air, J/(kg·K).
-const AIR_GAS_J_KG_K: f64 = 287.052_87;
 
 /// The simulated weather as ground stations observe it, at the hour it is held at.
 struct Observed {
@@ -46,10 +43,18 @@ impl RadarSurface for Terrain<'_> {
     }
 }
 
+/// What the units of each kind measure at one moment, the first unit first.
+struct Measured<'a> {
+    receivers: Vec<SatelliteReceiver<'a>>,
+    attitudes: Vec<Option<StampedReading<Attitude>>>,
+    air: Vec<Option<StampedReading<AirData>>>,
+    standby: Vec<Option<StampedReading<StandbyReadings>>>,
+}
+
 impl Flight {
-    /// Steps the `avionics`, which step every `period`, on the sensors as they are now, and
-    /// passes on what they ask of the aircraft.
-    pub(super) fn step_avionics(&mut self, avionics: &mut dyn InstalledAvionics, period: TickSpan) {
+    /// Steps the avionics `fitted`, which step every `period`, on the sensors as they are
+    /// now, and passes on what they ask of the aircraft.
+    pub(super) fn step_avionics(&mut self, fitted: &mut Fitted, period: TickSpan) {
         let utc = match self.sim_epoch().utc_at(self.now()) {
             Ok(utc) => utc,
             Err(err) => {
@@ -57,12 +62,11 @@ impl Flight {
                 return;
             }
         };
+        let realism = self.sensors.realism();
+        for unit in &mut fitted.further {
+            unit.step(realism, period.as_seconds());
+        }
         let truth = self.vehicle_state();
-        let errors = self.sensor_errors(false).unwrap_or_default();
-        // The standby instrument has sensors of its own: what the primary ones err by is
-        // not in what it measures.
-        let own = SensorErrors::default();
-        let force = self.specific_force_frd_m_s2();
         let weather = Observed {
             field: self.weather.shared(),
             utc: self.weather.effective_utc(utc),
@@ -70,23 +74,15 @@ impl Flight {
         let air = weather.field.world();
         let terrain = Terrain(self.world_surface());
         let traffic = self.bay.heard.aged(self.now());
-        let receiver = self.radio.position.as_ref().map(|set| SatelliteReceiver {
-            fix: satellite_fix(set, &errors),
-            satellites: set.in_view(),
-        });
-        let asked = avionics.step(&Readings {
-            utc,
-            attitude: sensed_attitude(&truth, &errors),
-            rates_body_rad_s: truth.angular_rate_body + errors.rate_body_rad_s,
-            receivers: receiver.as_slice(),
-            specific_force_m_s2: sensed_specific_force(force, &errors),
-            air: self.air(&truth, &errors),
-            standby: StandbyReadings {
-                motion: truth,
-                specific_force_m_s2: sensed_specific_force(force, &own),
-                air: self.air(&truth, &own),
-            },
+        let measured = self.measured(&truth, &fitted.avionics.units(), &fitted.further);
+        let asked = fitted.avionics.step(&Readings {
+            now: self.master_now(),
+            receivers: &measured.receivers,
+            attitudes: &measured.attitudes,
+            air: &measured.air,
+            standby: &measured.standby,
             airframe: &self.articulation(),
+            airframe_at: self.now(),
             antenna: self.listener(&truth, self.bay.runway),
             around: RfScene {
                 air: air.as_ref(),
@@ -98,18 +94,84 @@ impl Flight {
             weather: &weather,
             servos: self.servo_report().unwrap_or_default(),
             signals: self.told(),
+            signals_at: self.told_at(),
         });
-        self.pass_on(asked, avionics.asks(), period);
+        let asks = fitted.avionics.asks().map_or(&[][..], Asks::values);
+        self.pass_on(asked, asks, period);
+        use super::Handover;
+        fitted.handover = match fitted.handover {
+            Handover::Starting => Handover::Ready,
+            Handover::Requested => Handover::Answer(fitted.avionics.take_autopilot()),
+            other => other,
+        };
     }
 
-    fn air(&self, truth: &VehicleState, errors: &SensorErrors) -> Option<AirData> {
-        let air = self.air_data_of(truth, errors)?.value;
-        Some(AirData {
-            indicated_m_s: air.indicated_airspeed_m_s(),
-            static_pa: air.static_pressure_pa,
-            temperature_k: air
-                .static_pressure_pa
-                .map(|static_pa| static_pa / (air.density_kg_m3 * AIR_GAS_J_KG_K)),
+    /// What `units` measure of the aircraft at `truth`, the first of each kind with the
+    /// errors of the aircraft's own sensors and the `further` ones with theirs.
+    fn measured(
+        &self,
+        truth: &VehicleState,
+        units: &Units,
+        further: &[UnitErrors],
+    ) -> Measured<'_> {
+        let at = self.now();
+        let quiet = further.iter().map(UnitErrors::current);
+        let errors: Vec<SensorErrors> = std::iter::once(self.sensors.current())
+            .chain(quiet)
+            .map(|quiet| self.errors_in_flight(quiet).unwrap_or_default())
+            .collect();
+        let of = |count: u8| errors.iter().take(usize::from(count));
+        let force = self.specific_force_frd_m_s2();
+        let attitudes = of(units.attitudes).map(|errors| {
+            let attitude = Attitude {
+                body_to_level: sensed_attitude(truth, errors),
+                rates_body_rad_s: truth.angular_rate_body + errors.rate_body_rad_s,
+                specific_force_m_s2: sensed_specific_force(force, errors),
+            };
+            Some(measured_at(at, attitude))
+        });
+        let air = |errors| self.ports_of(truth, errors);
+        // A standby instrument has sensors of its own: what the primary ones err by is not
+        // in what it measures.
+        let own = SensorErrors::default();
+        let standby = StandbyReadings {
+            motion: *truth,
+            specific_force_m_s2: sensed_specific_force(force, &own),
+            air: air(&own),
+        };
+        let position = self.radio.position.as_ref();
+        let receivers = position.into_iter().flat_map(|set| {
+            of(units.receivers).map(|errors| SatelliteReceiver {
+                fix: self.satellite_fix(set, errors),
+                satellites: set.in_view(),
+            })
+        });
+        Measured {
+            receivers: receivers.collect(),
+            attitudes: attitudes.collect(),
+            air: of(units.air)
+                .map(|errors| Some(measured_at(at, air(errors)?)))
+                .collect(),
+            standby: vec![Some(measured_at(at, standby)); usize::from(units.standby)],
+        }
+    }
+
+    /// The last fix of `set`, with the `errors` that it flies with.
+    fn satellite_fix(&self, set: &PositionFix, errors: &SensorErrors) -> Option<SatelliteFix> {
+        let (fix, solution) = set.fix()?;
+        let there = ecef_to_geodetic(fix.state.position_ecef);
+        let frame = LocalFrame::at(&there);
+        let off = frame.ned_to_ecef() * errors.position_ned_m;
+        let velocity = frame.ecef_to_ned_vector(fix.state.velocity_ecef);
+        Some(SatelliteFix {
+            at: fix.at,
+            utc: self.sim_epoch().utc_at(fix.at).ok()?,
+            position: ecef_to_geodetic(geodetic_to_ecef(&there) + off),
+            velocity_ned_m_s: velocity + errors.velocity_ned_m_s,
+            accuracy: solution.accuracy,
+            protection: solution.protection,
+            corrected: solution.corrected,
+            height_held: solution.height_held,
         })
     }
 
@@ -136,22 +198,9 @@ fn sensed_attitude(truth: &VehicleState, errors: &SensorErrors) -> DQuat {
     (DQuat::from_rotation_z(-east_rad) * level.conjugate() * sensed).normalize()
 }
 
-/// The last fix of `set`, with the `errors` that it flies with.
-fn satellite_fix(set: &PositionFix, errors: &SensorErrors) -> Option<SatelliteFix> {
-    let (fix, solution) = set.fix()?;
-    let there = ecef_to_geodetic(fix.state.position_ecef);
-    let frame = LocalFrame::at(&there);
-    let off = frame.ned_to_ecef() * errors.position_ned_m;
-    let velocity = frame.ecef_to_ned_vector(fix.state.velocity_ecef);
-    Some(SatelliteFix {
-        at: fix.at,
-        position: ecef_to_geodetic(geodetic_to_ecef(&there) + off),
-        velocity_ned_m_s: velocity + errors.velocity_ned_m_s,
-        accuracy: solution.accuracy,
-        protection: solution.protection,
-        corrected: solution.corrected,
-        height_held: solution.height_held,
-    })
+/// A `value` that a sensor inside its accuracy measured `at` this instant.
+const fn measured_at<T>(at: SimInstant, value: T) -> StampedReading<T> {
+    StampedReading::new(value, at, SourceValidity::Valid)
 }
 
 /// What the traffic receiver heard, and when.

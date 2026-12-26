@@ -119,7 +119,7 @@ impl EfbWorkspace {
                 EfbHostEffect::RouteUpdated
             }
             EfbPlanAction::ExportLink => {
-                match navlog::export_simulation_link_fragment(&self.tokens, 750) {
+                match navlog::export_simulation_link_fragment(&self.tokens, &self.linked, 750) {
                     Ok(frag) => {
                         self.status_banner = format!("EXPORTED #{frag}");
                         self.last_exported_link = Some(format!("#{frag}"));

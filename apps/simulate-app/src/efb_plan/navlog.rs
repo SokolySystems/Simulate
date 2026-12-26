@@ -3,9 +3,7 @@
 
 mod sim_link;
 
-#[cfg(target_arch = "wasm32")]
-pub use sim_link::build_simulation_link_legs;
-pub use sim_link::{export_simulation_link_fragment, import_simulation_link_fragment};
+pub use sim_link::{LinkedRoute, export_simulation_link_fragment, import_simulation_link_fragment};
 use sim_maplibre::{FlightPlan, HoldPattern, RouteFix, RouteProgress};
 
 use super::tokens::{HoldTurn, RouteToken};

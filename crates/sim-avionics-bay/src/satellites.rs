@@ -2,7 +2,7 @@
 
 use glam::DVec3;
 use sim_core::SimInstant;
-use sim_geo::Geodetic;
+use sim_geo::{Geodetic, UtcTime};
 use sim_gnss::{Bounds, SatelliteInView};
 
 /// One satellite receiver. It is the simulator's: interference around the aircraft takes its
@@ -21,6 +21,8 @@ pub struct SatelliteReceiver<'a> {
 pub struct SatelliteFix {
     /// When the receiver took it.
     pub at: SimInstant,
+    /// The time of day and the date it gives with it.
+    pub utc: UtcTime,
     /// Where the antenna was, with its height over the ellipsoid.
     pub position: Geodetic,
     /// Velocity over the ground, north, east and down, m/s.

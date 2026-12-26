@@ -2,7 +2,8 @@
 //!
 //! An [`AvionicsMaker`] equips certain aircraft and switches a set of its avionics on in
 //! them. The simulator steps the set at its own period on the flight's clock and gives it
-//! [`Readings`]: what the aircraft's sensors and receivers have at that moment. The set
+//! [`Readings`]: what the aircraft's sensors and receivers have at that moment, each with the
+//! instant it measured at, from as many [`Units`] as the set is made of. The set
 //! answers with a [`ServoDemand`], which the aircraft's flight controller flies. Its route,
 //! the keys that stand for its knobs and its faults pass through [`InstalledAvionics`] too.
 //!
@@ -31,6 +32,7 @@ mod servo;
 mod signal;
 mod steps_turned;
 mod traffic;
+mod units;
 mod untold;
 mod wanted;
 
@@ -39,12 +41,13 @@ pub use avionics::InstalledAvionics;
 pub use fault::Fault;
 pub use key::PanelKey;
 pub use maker::{AvionicsMaker, Ground, PowerOn, Tail};
-pub use readings::{AirData, Readings, StandbyReadings};
+pub use readings::{AirData, Attitude, Readings, StandbyReadings};
 pub use route::RoutePoint;
 pub use satellites::{SatelliteFix, SatelliteReceiver};
 pub use servo::{AxisDemand, ServoDemand, ServoReport, ServoState, TrimSwitch, YokeButtons};
 pub use signal::{Signal, SignalKind};
 pub use steps_turned::StepsTurned;
 pub use traffic::HeardTraffic;
+pub use units::Units;
 pub use untold::{Untold, Why};
 pub use wanted::Wanted;

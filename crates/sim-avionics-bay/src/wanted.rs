@@ -11,7 +11,8 @@ use crate::{Signal, Untold};
 /// one it tells in another way than the set wants it: in another unit, or with other
 /// states, whose places in the list would stand for something else. So a set can never
 /// take a wrong state for a right one. [`untold`](Self::untold) names those signals and
-/// says why, so that a misspelt name does not hide.
+/// says why, so that a misspelt name does not hide: the set gives itself to be asked with
+/// [`InstalledAvionics::wanted`](crate::InstalledAvionics::wanted).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Wanted {
     signals: Vec<Signal>,

@@ -6,8 +6,10 @@
 //! whole, and stepping it once per physics step reproduces the same errors on replay.
 
 use glam::{DQuat, DVec3};
+use mbd_airdata::{impact_pressure_pa, speed_of_sound_m_s};
 use sim_apollo::CockpitInstrumentSnapshot;
-use sim_atmosphere::{AtmosphereField, FullColumnAtmosphere};
+use sim_atmosphere::{AtmosphereField, AtmosphereSample, FullColumnAtmosphere};
+use sim_avionics_bay::AirData;
 use sim_core::{SimInstant, SourceValidity, StampedReading, VehicleState};
 use sim_geo::{BodyEllipsoid, LocalFrame, UtcTime, ecef_to_geodetic};
 use sim_indicate::{AirDataReading, AirDataSample};
@@ -16,10 +18,12 @@ mod noise;
 mod realism;
 #[cfg(test)]
 mod tests;
+mod unit;
 
 use noise::NoiseStream;
 use realism::Budget;
 pub use realism::SensorRealism;
+pub use unit::UnitErrors;
 
 /// Seed every flight's sensor errors start from.
 const SENSOR_SEED: u64 = 0x0B5E_55ED_5EED_0001;
@@ -246,6 +250,42 @@ impl OnboardSensorBus {
         errors: &SensorErrors,
         atmosphere: &dyn AtmosphereField,
     ) -> Option<AirDataReading> {
+        let air = self.sensed_in(utc, truth, errors, atmosphere)?;
+        let sample = AirDataSample {
+            true_airspeed_m_s: air.true_airspeed_m_s,
+            density_kg_m3: air.around.density_kg_m3,
+            static_pressure_pa: Some(air.static_pa),
+            altimeter_setting_hpa: Some(self.altimeter_setting_hpa),
+            pec_indicated_airspeed_m_s: None,
+        };
+        Some(StampedReading::new(sample, at, SourceValidity::Valid))
+    }
+
+    /// What the ports and the temperature probe of the aircraft at `truth` measure in
+    /// `atmosphere`, without the error of where the ports are.
+    pub fn ports_in(
+        &self,
+        utc: UtcTime,
+        truth: &VehicleState,
+        errors: &SensorErrors,
+        atmosphere: &dyn AtmosphereField,
+    ) -> Option<AirData> {
+        let air = self.sensed_in(utc, truth, errors, atmosphere)?;
+        let mach = air.true_airspeed_m_s / speed_of_sound_m_s(air.around.temperature_k);
+        Some(AirData {
+            static_pa: Some(air.static_pa),
+            impact_pa: Some(impact_pressure_pa(air.around.pressure_pa, mach)),
+            temperature_k: Some(air.around.temperature_k),
+        })
+    }
+
+    fn sensed_in(
+        &self,
+        utc: UtcTime,
+        truth: &VehicleState,
+        errors: &SensorErrors,
+        atmosphere: &dyn AtmosphereField,
+    ) -> Option<SensedAir> {
         let geo = ecef_to_geodetic(truth.position_ecef);
         let air = atmosphere.sample(&geo, utc).ok()?;
         if air.pressure_pa < STATIC_PORT_FLOOR_PA {
@@ -258,15 +298,19 @@ impl OnboardSensorBus {
             + (self.latched_static_pa - air.pressure_pa) * self.static_blockage.clamp(0.0, 1.0);
         let eff_tas =
             raw_tas + (self.latched_tas_m_s - raw_tas) * self.pitot_blockage.clamp(0.0, 1.0);
-        let sample = AirDataSample {
+        Some(SensedAir {
+            around: air,
             true_airspeed_m_s: eff_tas.max(0.0),
-            density_kg_m3: air.density_kg_m3,
-            static_pressure_pa: Some((eff_static + errors.static_pa).max(0.0)),
-            altimeter_setting_hpa: Some(self.altimeter_setting_hpa),
-            pec_indicated_airspeed_m_s: None,
-        };
-        Some(StampedReading::new(sample, at, SourceValidity::Valid))
+            static_pa: (eff_static + errors.static_pa).max(0.0),
+        })
     }
+}
+
+/// The air around the aircraft and what its probes make of it.
+struct SensedAir {
+    around: AtmosphereSample,
+    true_airspeed_m_s: f64,
+    static_pa: f64,
 }
 
 /// The accelerometers' reading of `truth_force` (body FRD specific force).

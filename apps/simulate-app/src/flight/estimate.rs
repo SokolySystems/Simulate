@@ -5,7 +5,9 @@
 //! guidance-computer instruments (attitude to J2000, not ECEF), so they read truth here.
 
 use glam::DVec3;
+use mbd_airdata::{cas_from_impact_pressure_m_s, impact_pressure_from_cas_pa};
 use sim_apollo::CockpitInstrumentSnapshot;
+use sim_avionics_bay::AirData;
 use sim_core::{SimInstant, VehicleState};
 use sim_geo::BodyEllipsoid;
 use sim_indicate::AirDataReading;
@@ -70,6 +72,16 @@ impl Flight {
 
     /// Sensor errors the vehicle flies with, or `None` where the bus does not apply.
     pub(super) fn sensor_errors(&self, display: bool) -> Option<SensorErrors> {
+        self.errors_in_flight(if display {
+            self.sensors.errors_at(self.display_phase())
+        } else {
+            self.sensors.current()
+        })
+    }
+
+    /// The errors the vehicle flies with when those of the sensors themselves are `quiet`,
+    /// or `None` where the bus does not apply.
+    pub(super) fn errors_in_flight(&self, quiet: SensorErrors) -> Option<SensorErrors> {
         let apollo = matches!(
             self.profile(),
             Some(ScenarioProfile::Apollo11LunarLanding | ScenarioProfile::Apollo11CapsuleReentry)
@@ -77,11 +89,6 @@ impl Flight {
         if apollo || self.world().body() != BodyEllipsoid::WGS84 {
             return None;
         }
-        let quiet = if display {
-            self.sensors.errors_at(self.display_phase())
-        } else {
-            self.sensors.current()
-        };
         let position = self.radio.position.as_ref();
         Some(position.map_or(quiet, |fix| fix.errors(quiet, self.now())))
     }
@@ -147,6 +154,25 @@ impl Flight {
             reading.value = reading.value.with_pec_indicated_airspeed_m_s(ias_m_s);
         }
         Some(reading)
+    }
+
+    /// What the ports and the temperature probe of the aircraft at `truth` measure for
+    /// installed avionics, with `errors` and with the error of where its ports are.
+    pub(super) fn ports_of(&self, truth: &VehicleState, errors: &SensorErrors) -> Option<AirData> {
+        let utc = self
+            .weather
+            .effective_utc(self.sim_epoch().utc_at(self.now()).ok()?);
+        let mut ports = self
+            .sensors
+            .ports_in(utc, truth, errors, &self.weather.shared())?;
+        if let (Some(pec), Some(impact_pa)) = (self.pitot_static_calibration(), ports.impact_pa) {
+            let ias_m_s = pec.cas_to_ias_at_flap_deg_m_s(
+                self.articulation().flap_deg,
+                cas_from_impact_pressure_m_s(impact_pa),
+            );
+            ports.impact_pa = Some(impact_pressure_from_cas_pa(ias_m_s));
+        }
+        Some(ports)
     }
 
     /// Every onboard reading for the current display frame.

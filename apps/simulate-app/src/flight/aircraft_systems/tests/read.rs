@@ -1,8 +1,9 @@
 //! What avionics installed in an aircraft read of its systems.
 
-use sim_avionics_bay::{Signal, StepsTurned, Untold, Why};
+use sim_avionics_bay::{Signal, StepsTurned, Units, Untold, Why};
 
 use super::*;
+use crate::tests::logbook::{Logbook, LogbookMaker};
 use crate::tests::one_bus::steady::{Kept, Steady, SteadyMaker, fifty_hz, told_by_one_bus};
 use crate::tests::one_bus::{TUNED, TUNING};
 
@@ -138,4 +139,37 @@ fn avionics_in_an_aircraft_without_systems_are_told_nothing() {
     assert_eq!(after.steps, 25);
     assert_eq!(after.named, 0);
     assert_eq!(after.read, [None, None, None]);
+}
+
+#[test]
+fn signals_stand_at_the_instant_of_the_systems_last_step() {
+    let package = Package::new("read_at");
+    let slow = OneBusMaker::of(&package.id).stepping_every(model_steps(10));
+    let mut flight = package.simulator(slow);
+    let avionics = LogbookMaker {
+        aircraft: package.id.clone(),
+        period: model_steps(2),
+        units: Units::default(),
+    };
+    flight.equip(vec![Rc::new(avionics)]).unwrap();
+    package.fly_in(&mut flight).unwrap();
+    fly(&mut flight, 1.0, 0.25);
+    let entries = Logbook::entries_of(flight.avionics().unwrap());
+    let steps = SIGNALS.iter().position(|name| *name == STEPS).unwrap();
+    let told: Vec<(SimInstant, f64)> = entries
+        .iter()
+        .map(|entry| {
+            let at = entry.signals_at.unwrap();
+            assert!(at <= entry.airframe_at && entry.airframe_at <= entry.now);
+            (at, entry.signals[steps].unwrap())
+        })
+        .collect();
+    // Five steps of the avionics to one of the systems, all with the same signals.
+    for run in told.chunks(5) {
+        assert!(run.iter().all(|one| one == &run[0]), "{run:?}");
+    }
+    for pair in told.chunks(5).collect::<Vec<_>>().windows(2) {
+        let ((before, _), (after, _)) = (pair[0][0], pair[1][0]);
+        assert_eq!(after, before.advanced(model_steps(10)));
+    }
 }

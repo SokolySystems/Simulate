@@ -19,6 +19,7 @@ mod tests;
 
 pub use adhoc_builder::{AdHocBuilder, AdHocPickMode};
 pub use autoland::{EfbAutopilot, EfbAutopilotPhase};
+use navlog::LinkedRoute;
 pub use navlog::{ActiveLegSummary, NavLogRow};
 pub use presets::EfbPresetId;
 pub use tokens::{ChipBadge, RouteToken, autocomplete_candidates};
@@ -178,6 +179,8 @@ pub struct EfbWorkspace {
     pub map_click_insert: bool,
     /// Undo stack of prior `tokens` snapshots (bounded to `16`).
     pub(super) undo_stack: Vec<Vec<RouteToken>>,
+    /// What the links that were read say beyond the chips.
+    pub(super) linked: LinkedRoute,
     /// Monotonic [`FixId`] generator.
     pub(super) next_fix_id: u32,
     /// Interactive ad-hoc runway delineation state.
@@ -202,6 +205,7 @@ impl Default for EfbWorkspace {
             omni_focused: false,
             map_click_insert: false,
             undo_stack: Vec::new(),
+            linked: LinkedRoute::default(),
             next_fix_id: 1,
             ad_hoc: AdHocBuilder::default(),
             autopilot: EfbAutopilot::default(),
@@ -320,13 +324,14 @@ impl EfbWorkspace {
             return false;
         }
         if (raw.starts_with("#v=2") || raw.starts_with("v=2&"))
-            && let Ok(imported) =
+            && let Ok((imported, linked)) =
                 navlog::import_simulation_link_fragment(&raw, &mut self.next_fix_id, catalog)
             && !imported.is_empty()
         {
             self.push_undo();
             let count = imported.len();
             self.tokens = imported;
+            self.linked.extend(linked);
             self.selected_chip = self.tokens.len().checked_sub(1);
             self.omni_query.clear();
             self.clamp_progress();

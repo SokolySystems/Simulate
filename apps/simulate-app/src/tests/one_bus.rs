@@ -1,6 +1,4 @@
-//! An aircraft's systems made up for the tests: a battery on one bus, and on the bus a
-//! flap motor behind a breaker, the heat of the pitot probe under a cover, and a lamp
-//! with the button that tests it.
+//! Test aircraft with a single electrical bus, flap motor, pitot heat and lamp.
 
 pub(crate) mod hangar;
 mod roles;
@@ -16,7 +14,7 @@ use sim_aircraft_systems::{
     Checklist, ChecklistKind, Cockpit, CockpitEffect, Condition, Control, ControlId, ControlKind,
     Detent, Effects, Fault, FlightStart, Guard, GuardKind, Indicator, IndicatorKind, Installation,
     InstallationError, InstalledSystems, Item, Keeps, Lamp, LampColour, ModelWiring, Panel, Place,
-    Role, ServoReport, ServoState, Signal, SystemsInput, SystemsMaker, Travel,
+    Role, ServoDemand, ServoReport, ServoState, Signal, SystemsInput, SystemsMaker, Travel,
 };
 use sim_core::{ControlWork, EngineStartMode, TICKS_PER_SECOND, TickSpan};
 
@@ -30,15 +28,18 @@ pub(crate) const TEST_BUTTON: &str = "lamp_test";
 pub(crate) const FLAPS: &str = "flaps";
 /// The switch of the pitot heat, under a cover: `off`, `on`.
 pub(crate) const PITOT_HEAT: &str = "pitot_heat";
+/// Servo disconnect button and signal: `released`, `pressed`.
+pub(crate) const DISCONNECT: &str = "servos.disconnect";
 /// The knob that tunes, which has no ends.
 pub(crate) const TUNING: &str = "tuning";
 /// Every control, in the order of the panel.
-pub(crate) const CONTROLS: [&str; 6] = [
+pub(crate) const CONTROLS: [&str; 7] = [
     BATTERY,
     FLAP_BREAKER,
     TEST_BUTTON,
     FLAPS,
     PITOT_HEAT,
+    DISCONNECT,
     TUNING,
 ];
 
@@ -57,13 +58,14 @@ pub(crate) const STEPS: &str = "systems.steps";
 /// How many steps the tuning knob was turned.
 pub(crate) const TUNED: &str = "tuning.turned";
 /// Every signal, in the order the systems tell them.
-pub(crate) const SIGNALS: [&str; 7] = [
+pub(crate) const SIGNALS: [&str; 8] = [
     BUS_VOLTS,
     FLAP_MOTOR,
     TEST_LAMP,
     PRESSES,
     FLAP_POSITION,
     STEPS,
+    DISCONNECT,
     TUNED,
 ];
 
@@ -193,6 +195,7 @@ fn indicator(id: &str, kind: IndicatorKind, shows: &str) -> Indicator {
 
 fn cockpit() -> Cockpit {
     let two = |low: &str, high: &str| detents(&[(low, false), (high, false)], 0);
+    let springs = || detents(&[("released", false), ("pressed", true)], 0);
     let button = Control {
         lamps: vec![Lamp {
             caption: "TEST".to_owned(),
@@ -200,11 +203,7 @@ fn cockpit() -> Cockpit {
             shows: TEST_LAMP.to_owned(),
             lit_in: vec!["lit".to_owned()],
         }],
-        ..control(
-            TEST_BUTTON,
-            ControlKind::Button,
-            detents(&[("released", false), ("pressed", true)], 0),
-        )
+        ..control(TEST_BUTTON, ControlKind::Button, springs())
     };
     let flaps = Control {
         role: Some(Role::FlapLever),
@@ -234,6 +233,7 @@ fn cockpit() -> Cockpit {
         button,
         flaps,
         heat,
+        control(DISCONNECT, ControlKind::Button, springs()),
         control(TUNING, ControlKind::Knob, Travel::Endless),
     ];
     controls.extend(roles::extra_controls());
@@ -258,6 +258,7 @@ fn signals() -> Vec<Signal> {
         Signal::quantity(PRESSES, "1"),
         Signal::quantity(FLAP_POSITION, "1"),
         Signal::quantity(STEPS, "1"),
+        Signal::state(DISCONNECT, &["released", "pressed"]),
         Signal::steps_turned(TUNED),
     ]
 }
@@ -315,6 +316,7 @@ impl SystemsMaker for OneBusMaker {
             button: found(TEST_BUTTON)?,
             flaps: found(FLAPS)?,
             heat: found(PITOT_HEAT)?,
+            disconnect: found(DISCONNECT)?,
             tuning: found(TUNING)?,
             drives_to: self.drives_to,
             breaks_at: self.breaks_at,
@@ -349,6 +351,7 @@ impl SystemsMaker for OneBusMaker {
                 load_s: 0.0,
                 told: vec![None; SIGNALS.len()],
                 servos: ServoReport::default(),
+                by_hand: false,
             }),
         })
     }
@@ -362,6 +365,7 @@ struct Plan {
     button: ControlId,
     flaps: ControlId,
     heat: ControlId,
+    disconnect: ControlId,
     tuning: ControlId,
     drives_to: f64,
     breaks_at: Option<u64>,
@@ -381,6 +385,8 @@ struct OneBus {
     told: Vec<Option<f64>>,
     /// The servos, which hang on the bus.
     servos: ServoReport,
+    /// The crew has taken the servos away.
+    by_hand: bool,
 }
 
 impl OneBus {
@@ -414,11 +420,14 @@ impl OneBus {
         effects.protection.pitot_heat = powered && on(plan.heat);
         let asked = input.asked.value(1) == Some(1.0);
         let servos = input.asked.servos.unwrap_or_default();
+        // A press holds until nothing more is asked of the servos.
+        self.by_hand = on(plan.disconnect) || self.by_hand && servos != ServoDemand::default();
+        let ready = powered && !self.by_hand;
         let servo = |effort: f64| {
             Some(ServoState {
-                ready: powered,
+                ready,
                 failed: false,
-                effort: powered.then_some(effort),
+                effort: ready.then_some(effort),
             })
         };
         self.servos = ServoReport {
@@ -440,6 +449,7 @@ impl OneBus {
             Some(self.presses as f64),
             input.model.first().copied(),
             Some(self.steps as f64),
+            state(self.by_hand),
             input.positions.turned(plan.tuning).map(f64::from),
         ];
     }

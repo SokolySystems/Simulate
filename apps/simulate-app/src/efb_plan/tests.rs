@@ -88,10 +88,10 @@ fn holds_direct_to_undo_and_link_v2_round_trip() {
         ws.tokens.get(2).and_then(|t| t.hold).map(|h| h.turn),
         Some(HoldTurn::Right)
     );
-    let frag = export_simulation_link_fragment(&ws.tokens, 750).unwrap_or_default();
+    let frag = export_simulation_link_fragment(&ws.tokens, &ws.linked, 750).unwrap_or_default();
     assert!(frag.starts_with("v=2&"));
     let mut next_id = 100;
-    let decoded =
+    let (decoded, _linked) =
         import_simulation_link_fragment(&frag, &mut next_id, &catalog).unwrap_or_default();
     assert_eq!(decoded.len(), 4);
     assert_eq!(

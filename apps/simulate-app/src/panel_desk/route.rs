@@ -1,7 +1,7 @@
 //! One route in installed avionics and on the tablet.
 
 use flightdeck_ownship::RouteWaypoint;
-use sim_avionics_bay::RoutePoint;
+use sim_avionics_bay::{InstalledAvionics, RoutePoint};
 
 use crate::efb_plan::EfbWorkspace;
 use crate::esc_menu::HubCatalog;
@@ -20,8 +20,8 @@ pub(super) struct RouteExchange {
 
 impl RouteExchange {
     /// Keeps one route in the avionics and on the tablet: a change of the one in use is shown
-    /// on the tablet, and a change on the tablet is offered to the avionics. Returns whether
-    /// the tablet's changed.
+    /// on the tablet, and a change on the tablet is offered to the avionics. Avionics without
+    /// routes leave the tablet its own. Returns whether the tablet's changed.
     pub(super) fn share(
         &mut self,
         flight: &mut Flight,
@@ -32,7 +32,10 @@ impl RouteExchange {
         let Some(avionics) = flight.avionics_mut() else {
             return false;
         };
-        let (installed, on_tablet) = (avionics.route(), tablet_route(tablet));
+        let Some(installed) = avionics.route() else {
+            return false;
+        };
+        let on_tablet = tablet_route(tablet);
         if self.unit != unit {
             self.unit = unit;
             // The tablet's route is offered to them, unless only the avionics remember one.
@@ -50,20 +53,27 @@ impl RouteExchange {
         }
         if on_tablet != self.tablet {
             avionics.offer_route(&on_tablet);
-            self.avionics = avionics.route();
+            self.avionics = avionics.route().unwrap_or_default();
             self.tablet = on_tablet;
         }
         false
     }
 }
 
-/// Whether the avionics of `flight` have the route of the `tablet` in use.
-pub(super) fn is_in_use(flight: &Flight, tablet: &EfbWorkspace) -> bool {
-    let (Some(avionics), on_tablet) = (flight.avionics(), tablet_route(tablet)) else {
-        return false;
+/// What the pilot reads on the `tablet` once the autopilot of the avionics of `flight` has
+/// taken over. A route is named only where the tablet has one and the avionics can.
+pub(super) fn flown_on(flight: &Flight, tablet: &EfbWorkspace) -> &'static str {
+    let on_tablet = tablet_route(tablet);
+    let installed = flight.avionics().and_then(InstalledAvionics::route);
+    let Some(installed) = installed.filter(|_| !on_tablet.is_empty()) else {
+        return "AUTOPILOT IS ON THE PANEL";
     };
     let names = |route: Vec<RoutePoint>| route.into_iter().map(|point| point.ident);
-    names(avionics.route()).eq(names(on_tablet))
+    if names(installed).eq(names(on_tablet)) {
+        "AUTOPILOT IS ON THE PANEL, WITH THIS ROUTE"
+    } else {
+        "AUTOPILOT IS ON THE PANEL: ACCEPT THE ROUTE THERE"
+    }
 }
 
 fn tablet_route(tablet: &EfbWorkspace) -> Vec<RoutePoint> {

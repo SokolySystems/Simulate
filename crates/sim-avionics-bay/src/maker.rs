@@ -43,8 +43,8 @@ pub struct PowerOn {
     /// the set has power. Empty in an aircraft without systems.
     pub signals: Arc<[Signal]>,
     /// What the aircraft's systems take by name, in the order of
-    /// [`InstalledAvionics::asks`]. It stays as it is for as long as the set has power.
-    /// Empty in an aircraft without systems.
+    /// [`Asks::values`](crate::Asks::values). It stays as it is for as long as the set has
+    /// power. Empty in an aircraft without systems.
     pub takes: Arc<[Signal]>,
 }
 

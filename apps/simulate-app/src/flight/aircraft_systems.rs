@@ -207,6 +207,11 @@ impl Flight {
         self.fitted().map(Fitted::told).unwrap_or_default()
     }
 
+    /// The instant [`told`](Self::told) is of; `None` in an aircraft without systems.
+    pub(super) fn told_at(&self) -> Option<SimInstant> {
+        self.fitted().map(Fitted::told_at)
+    }
+
     /// What the crew does in the cockpit, from the aircraft's next step on: the action is
     /// stamped for that step and queued in the aircraft. `false`, and nothing queued, in
     /// an aircraft without systems.

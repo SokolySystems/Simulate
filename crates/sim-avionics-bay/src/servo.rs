@@ -66,10 +66,10 @@ pub struct ServoReport {
 /// How one servo is. The default is one without power.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct ServoState {
-    /// It has power, has tested itself and can engage. Where the crew takes the power
-    /// away with a button of the aircraft's own, the signal of that button reads pressed
-    /// in every reading in which this is false for it: avionics tell a disconnection by
-    /// hand from a loss by that.
+    /// It has power, has tested itself and can engage. Where the crew takes it away with a
+    /// button of the aircraft's own, this is false until nothing more is asked of it, and
+    /// the signal of that button reads pressed in every reading in which it is: avionics
+    /// tell a disconnection by hand from a loss by that, however short the press was.
     pub ready: bool,
     /// It has failed.
     pub failed: bool,

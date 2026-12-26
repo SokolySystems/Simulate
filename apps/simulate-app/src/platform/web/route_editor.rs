@@ -5,14 +5,15 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use sim_link::SimulationLink;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::closure::Closure;
 use web_sys::{Document, Element, HtmlInputElement};
 
 use super::progress_surface::{ProgressSurface, attribute};
 use super::section::append;
-use crate::efb_plan::navlog::{build_simulation_link_legs, import_simulation_link_fragment};
+use crate::efb_plan::navlog::{
+    LinkedRoute, export_simulation_link_fragment, import_simulation_link_fragment,
+};
 use crate::efb_plan::tokens::{HoldSpec, HoldTurn};
 use crate::efb_plan::{ChipBadge, EfbPresetId, RouteToken, read_typed_route};
 use crate::esc_menu::HubCatalog;
@@ -24,25 +25,21 @@ struct WebEditorState {
     status_el: Element,
     input_el: HtmlInputElement,
     catalog: HubCatalog,
-    template: Option<SimulationLink>,
+    linked: LinkedRoute,
     tokens: Vec<RouteToken>,
     selected: Option<usize>,
     next_id: u32,
 }
 
 /// Mounts a collapsible `Route & Mission Editor (EFB)` drawer onto `surface`, pre-loaded
-/// from `initial_fragment` (and preserving `template`'s sensor sets, faults, height, and
-/// camera settings when applying route edits).
-pub fn mount_route_editor(
-    surface: &ProgressSurface,
-    initial_fragment: &str,
-    template: Option<&SimulationLink>,
-) {
+/// from `initial_fragment`, whose sensor sets, faults, height and camera settings stay when route
+/// edits are applied.
+pub fn mount_route_editor(surface: &ProgressSurface, initial_fragment: &str) {
     let Some(section) = surface.section("Route & mission editor (EFB)", 1) else {
         return;
     };
     section.settled(&[
-        "Edit route chips, toggle holds, load Mathias Rust 1987 (EFHF -> ZMRS), or open interactive cockpit."
+        "Edit route chips, toggle holds, load Mathias Rust 1987 (EFHF -> ZMRS), or open the 3D cockpit."
             .to_owned(),
     ]);
     let doc = section.document().clone();
@@ -70,8 +67,9 @@ pub fn mount_route_editor(
     catalog.seed_ad_hoc_presets(&world_surface);
 
     let mut next_id = 1u32;
-    let tokens = import_simulation_link_fragment(initial_fragment, &mut next_id, &catalog)
-        .unwrap_or_default();
+    let (tokens, linked) =
+        import_simulation_link_fragment(initial_fragment, &mut next_id, &catalog)
+            .unwrap_or_default();
     let selected = tokens.len().checked_sub(1);
 
     let state = Rc::new(RefCell::new(WebEditorState {
@@ -80,7 +78,7 @@ pub fn mount_route_editor(
         status_el,
         input_el,
         catalog,
-        template: template.cloned(),
+        linked,
         tokens,
         selected,
         next_id,
@@ -163,7 +161,7 @@ fn wire_presets_and_apply(state: &Rc<RefCell<WebEditorState>>, presets_row: &Ele
     add_btn(
         state,
         presets_row,
-        "Open Interactive 3D Cockpit + Bridge Autoland",
+        "Open the 3D cockpit (without this route)",
         "efb-web-btn emerald",
         |_| open_interactive_cockpit(),
     );
@@ -306,7 +304,7 @@ fn delete_selected(st: &mut WebEditorState) {
 }
 
 fn apply_and_navigate_link(st: &mut WebEditorState) {
-    match build_updated_fragment(&st.tokens, st.template.as_ref()) {
+    match export_simulation_link_fragment(&st.tokens, &st.linked, 750) {
         Ok(fragment) => {
             if let Some(window) = web_sys::window() {
                 let loc = window.location();
@@ -326,19 +324,4 @@ fn open_interactive_cockpit() {
             loc.set_href(&pathname).ok();
         }
     }
-}
-
-fn build_updated_fragment(
-    tokens: &[RouteToken],
-    template: Option<&SimulationLink>,
-) -> Result<String, String> {
-    if tokens.len() < 2 {
-        return Err("Add at least 2 waypoints before applying link.".to_owned());
-    }
-    if let Some(base) = template {
-        let mut updated = base.clone();
-        updated.route = build_simulation_link_legs(tokens)?;
-        return updated.fragment().map_err(|e| e.to_string());
-    }
-    crate::efb_plan::navlog::export_simulation_link_fragment(tokens, 750)
 }
