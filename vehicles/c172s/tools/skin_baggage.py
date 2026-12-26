@@ -16,7 +16,9 @@ from surfaces import X, Y, Z, unit
 SHUT = np.array([[1188,278],[1611,268],[1601,-289],[1193,-318]],float)
 # 15.25 inches wide, 22 inches forward and 21 inches aft, at the web.
 CLEAR = np.array([[1204,253],[1591.35,253],[1591.35,-280.4],[1204,-305.8]])
-PIN = np.array([-.520,-1.189,0.])
+# Bisect the 2.2 mm forward reveal. Rake follows its 5 in 596 taper.
+PIN = np.array([-.5054,-1.1901,.036])
+PIN_AXIS = unit(np.array([-.039,5/596,1.]))
 
 
 def fillet(q, before, after, radius):
@@ -200,19 +202,20 @@ def jambs(flank):
 
 def hinges(leaf,fixed):
     """Two coaxial hinges with the pin and outer knuckles on the fixed jamb."""
-    for z in (.132,-.060):
-        p = PIN+z*Z
-        fixed("Brushed","HingePins").bar(p-.038*Z,p+.038*Z,.0021,12)
+    normal = unit(np.cross(Y,PIN_AXIS))
+    along = np.cross(PIN_AXIS,normal)
+    axes = normal,along,PIN_AXIS
+    for z in (.096,-.096):
+        p = PIN+z*PIN_AXIS
+        fixed("Brushed","HingePins").bar(p-.034*PIN_AXIS,p+.034*PIN_AXIS,.00051,10)
         for i in (-1,0,1):
             host = leaf if i==0 else fixed
-            q = p+i*.024*Z
-            host("Enamel","Knuckles").bar(q-.0117*Z,q+.0117*Z,.0036,14)
+            q = p+i*.022*PIN_AXIS
+            host("DoorSeal","Knuckles").bar(q-.0106*PIN_AXIS,q+.0106*PIN_AXIS,.00071,12)
             d = 1 if i else -1
-            web = host("Brushed","HingeWeb")
-            web.box(q+.0024*X+d*.0065*Y,(.0018,.013,.022),.0004,2)
-            # Stand off the pin where the lower side turns towards the floor.
-            depth = max(.004,-PIN[0]-.001*flank(-p[1]*1000,q[2]*1000)-.001)
-            web.box(q+(.0025+.5*depth)*X+d*.009*Y,(depth,.007,.022),.00035,2)
+            web = host("Enamel","HingeWeb")
+            web.box(q+.00064*normal+d*.00039*along,(.00128,.00068,.019),axes=axes)
+            web.box(q+.00125*normal+d*.0057*along,(.00062,.011,.019),axes=axes)
 
 
 def install(assembly,flank,section):

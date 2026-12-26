@@ -12,7 +12,7 @@ from skin_mesh import compact
 from skin_sections import fair_sections, write_sections
 from skin_transport import crease_normals, transport
 import skin_body
-from skin_baggage import PIN
+from skin_baggage import PIN, PIN_AXIS
 import skin_rear
 import skin_doors
 import skin_windows
@@ -36,6 +36,9 @@ FINISHES.update(
         "Rivet": ((0.701, 0.707, 0.724), 0.13, 0.258),
         "Baffle": ((0.065, 0.066, 0.068), 0.34, 0.51),
         "HeaderBond": ((.009, .012, .016), 0., .24),
+        "PitotAlloy": ((.317, .306, .294), .45, .5),
+        "WhipSteel": ((.51, .536, .55), .75, .32),
+        "TurnedAluminium": ((.51, .532, .566), .68, .29),
         "ProbeSteel": ((.31, .304, .289), .14, .71),
         "FinAlloy": ((.314, .326, .351), .21, .47),
         "BareAlloy": ((.154, .162, .17), .51, .36),
@@ -165,7 +168,11 @@ def build(output, inside=None):
     # Name both halves. A bare translate denotes a net offset to the
     # livery projector even when the door is closed.
     mount.AddTranslateOp(UsdGeom.XformOp.PrecisionDouble, "pivot").Set(pin)
+    # Preserve the hatch angle channel, with local Z along both bearings.
+    tilt = Gf.Rotation(Gf.Vec3d.ZAxis(), Gf.Vec3d(*PIN_AXIS)).GetQuat()
+    mount.AddOrientOp(UsdGeom.XformOp.PrecisionDouble, "bearing").Set(tilt)
     mount.AddRotateZOp(UsdGeom.XformOp.PrecisionDouble).Set(0.)
+    mount.AddOrientOp(UsdGeom.XformOp.PrecisionDouble, "bearing", True)
     mount.AddTranslateOp(UsdGeom.XformOp.PrecisionDouble, "back").Set(-pin)
     bolt = UsdGeom.Xformable(stage.GetPrimAtPath(mount.GetPath().AppendChild("LatchTongue")))
     bolt.AddTranslateOp().Set(Gf.Vec3d(0.))

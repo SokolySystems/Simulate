@@ -38,7 +38,7 @@ def communication(parts, hardware, roof, side, name, reach=0.460, rise=0.340, sp
     # Fit the visible lengths above the wing as well as the two tip pixels.
     tip = base - reach * Y + rise * Z + side * splay * X
     axis = unit(tip - start)
-    rod = parts("AntennaWhite", name)
+    rod = parts("WhipSteel" if splay else "AntennaWhite", name)
     length = np.linalg.norm(tip - start)
     if splay:
         # 0454 shows a long swollen boot and a thin upper element.
@@ -64,12 +64,18 @@ def communication(parts, hardware, roof, side, name, reach=0.460, rise=0.340, sp
     step = fraction * length
     collar = start + step * axis
     end = radius * 0.88
-    # Keep the straight taper. Long, nearly parallel triangles along
+    # Subdivide the taper. Long, nearly parallel triangles along
     # the whip otherwise exceed the aspect limit at the small end.
     shaft = zip(np.linspace(step, length - .006, 4), np.linspace(radius, end, 4))
     rod.revolve(start, axis, [
         (0, foot), (step, neck), *shaft, (length - .001, end), (length + .001, .002)
     ], 16)
+    if splay:
+        # The narrow drawn element bows slightly between ferrule and
+        # rounded end. Leave both seats on the measured straight chord.
+        for points in rod.points:
+            t = np.clip(((points-collar)@axis)/(length-step),0.,1.)
+            points += (4*t*(1-t))[:,None]*(.00055*X+(.0009 if side<0 else -.0016)*Z)
     inside, outside = radius - 0.0002, radius + 0.001
     hardware("Brushed").revolve(collar, axis, [
         (0.0001, inside), (0.0001, outside), (0.004, outside), (0.004, inside)

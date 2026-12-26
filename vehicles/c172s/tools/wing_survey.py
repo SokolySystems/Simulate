@@ -92,19 +92,78 @@ def bank(x, d, face):
     return p
 
 
-def tip_row(t):
-    """Loft from the end rib to the surveyed rim and formed lamp seat."""
+@lru_cache(maxsize=1)
+def cap_formers():
+    """Quintic spanwise loft. Match the value, slope and curvature at WS 208."""
     from airframe_map import map_point
-    seat = map_point("wing",fixed(wd.TIP_STATION,"Tip"))
-    rim = np.array(spec.rim)
-    # Control points on the lamp describe the lens rather than the shoe.
-    # Place a flat land under it. Ease the aft extension onto the POH span.
-    x,y,z = rim.T
-    outer = wd.SPAN*.5
-    shoe = outer-wd.tip.forward_inset
-    aft = np.clip((.170-y)/.60,0,1)
-    x[:] = np.minimum(x,shoe+(outer-shoe)*aft*aft*(3-2*aft))
-    return seat+t*(rim-seat)
+    def section(x):
+        return 1000*map_point("wing",fixed(x,"Tip"))
+
+    x = wd.TIP_STATION
+    end = section(x)
+    inner = section(x-.010)
+    bend = (end-2*inner+section(x-.020)) / 100
+    slope = (end-inner)/10 + 5*bend
+
+    # Work with corresponding points on the two skins. Taper the depth
+    # of the final return at the thin trailing corner. Only the aft
+    # third reaches full span. The lamp stays at its own surveyed seat.
+    seat = end.copy()
+    rise = outer_crown(x,seat*.001)*1000
+    seat[:,2] -= rise
+    _,y,z = (.5*(seat+seat[::-1])).T
+    half = seat[:,2]-z
+    chord = np.clip((y+800)/1160,0,1)
+    nose = np.clip((y-70)/290,0,1)
+    aft = np.clip((50-y)/630,0,1)
+    aft = aft*aft*(3-2*aft)
+    tail = np.clip((200-y)/700,0,1)
+    span = 5470+(wd.SPAN*500-5470)*aft-30.73*nose**2
+    rim = np.column_stack((
+        span, y+54.76*(1-chord)-83.21*chord**5,
+        z-13.88+38.98*nose**2+tail*(953.88-z)+.075*half,
+    ))
+    # Leave 0.68 mm of metal at the trailing hem. A thinner closure
+    # creates a sliver over the last 110 mm of chord, so triangulation
+    # can collapse opposite corners on the port and starboard sides.
+    rim[[0,-1],2] = rim[[0,-1],2].mean() + np.array([-.34,.34])
+    # Nose rise and tuck constrained by rays tangent to the moulding in
+    # 0456. The small vertical return is tangent to the rolled faces.
+    run = (span[:,None]-end[:,0:1])
+    step = .235*run
+    shoulder = end+.70*run*slope
+    shoulder[:,0] = end[:,0]+.87*run[:,0]
+    shoulder[:,1] += nose**2*(-28.50+12.50*nose**2+17.24*half/66)
+    shoulder[:,2] += (27.94+13.62*half/65+2.19*aft
+                      +nose**2*(13.42+49.67*nose**2-8.91*half/65))
+    # Preserve the crown seen looking along the trailing quarter
+    # (0443/44, N574ND, N864AU), tapering away ahead of the spar.
+    back = np.clip((-y-45)/380,0,1)
+    back *= back*(3-2*back)
+    shoulder[:,2] += 42*back*np.clip(half/36,0,1)
+    # Decay the panel rise to zero on the outboard roll. Preserve
+    # the tangent envelope in 0456 and the physical lamp datum.
+    recovery = np.interp(np.arange(len(end)),[0,14,16,19,32],[.25,.25,.95,1.8,1.8])
+    shoulder[:,2] -= recovery*rise
+    # Lower return from the WS 208 nose to the outboard lamp pad.
+    # Offsets of the fourth former in mm, at matching chord samples.
+    stations = [4,8,10,12,14,15,16,17,18,19,21,23,25]
+    q = np.arange(len(end))
+    shoulder[:,1] += np.interp(q,stations,
+        [0,15.1,15,14.4,12.3,6.6,3.4,1.8,1.8,4,5.5,5.1,0])
+    shoulder[:,2] += np.interp(q,stations,
+        [0,-30.4,-31.7,-32.5,-31.3,-24.6,-17.6,-11.2,-5.6,-1,.1,-2.2,0])
+    roll = rim.copy()
+    roll[:,2] += half*(np.where(half>0,.4984,.6602)+.153*nose**3)
+    return np.array([end,end+step*slope,end+2*step*slope+1.25*step**2*bend,
+                     shoulder,roll,rim])*.001
+
+
+def tip_row(t):
+    """One ring of the removable tip in registered metres."""
+    from math import comb
+    return sum(comb(5,i)*t**i*(1-t)**(5-i)*row
+               for i,row in enumerate(cap_formers()))
 
 
 def lower_depth(x,flap):
@@ -229,9 +288,67 @@ def fixed(x,name):
     if flap and x >= wd.plan.panel_start+.002:
         ref,y,z = np.array(wd.flap.lower_lip_mm)*.001
         dx = x-ref
-        row[0,1] = y-.007*np.clip(dx,-.16,.16)
-        row[0,2] = z+spec.inboard_rise_per_m*dx+.0015*np.clip(dx,-.16,.16)
+        row[0,1] = y+.014*np.clip(dx,-.16,.16)
+        row[0,2] = z+spec.inboard_rise_per_m*dx+.004*np.clip(dx,-.16,.16)
+    # The 0431/0478 spar ties and the four screw seats in 0432–34
+    # resolve the skin, independently of projecting hardware heights.
+    # Ease back to the centre section and the landing-light rib.
+    k = np.clip(min((x-.58)/.165,(2.51-x)/.60),0,1)
+    if k>0:
+        lower = np.interp(row[:22,1],[-.65,-.55,-.1,.18,.30,.345,.39,.44],
+                          [12.75,10,12,10.3,10.5,15,16,13])
+        # The root air duct remains on its own measured section.
+        f = np.clip((x-.775)/.48,0,1)
+        lower[4:] *= f*f*(3-2*f)
+        lower += 2.4*np.exp(-((row[:22,1]-.06)/.052)**2)*f
+        lower[16:] *= [1,.96,.78,.47,.16,0]
+        if flap and x >= wd.plan.panel_start+.002:
+            lower[0] = 0
+            # Spar A and B ties constrain the slight inboard taper.
+            lower[1] += np.clip((.940-x)*6.,-.95,.85)
+            lower[2] -= 1.55*np.clip((x-.86)/.115,0,1)
+        row[:22,2] += .001*k*k*(3-2*k)*lower
+    # The 0434 ray grazes the first interval above the nose. The
+    # 0432/33 rays see the next three. Keep the screw seats and the
+    # extreme leading point. Blend out before the light opening.
+    if k > 0:
+        centre = np.clip(min((x-.79)/.365,(2.49-x)/.45),0.,1.)
+        root = np.clip((1.84-x)/.62,0.,1.)
+        dz = np.array([2.6,6.3,8.7,6.6,3.,.9])
+        dz += root*root*(3-2*root)*np.array([1.4,5.3,6.6,5.,2.5,.6])
+        # The two sky traces share a residual at the inboard end of
+        # the probe bay. Taper this correction before the 0434 tangent.
+        bay = np.clip(min((x-.86)/.36,(2.085-x)/.56),0.,1.)
+        dz[:4] += bay*bay*(3-2*bay)*np.array([.8,2.25,2.65,1.45])
+        row[18:24,2] += .001*centre**2*(3-2*centre)*dz
+    row[:,2] += outer_crown(x,row)
     return jig(row)
+
+
+def outer_crown(x,row):
+    """Upper skin correction across the tapered panel, zero at both folds."""
+    t = np.clip((x-3.05)/1.18,0.,1.)
+    out = np.zeros(len(row))
+    if t:
+        q = (row[16,1]-row[16:,1])/station(x)[1]
+        u = np.clip(q/.105,0.,1.)
+        v = np.clip((.63-q)/.36,0.,1.)
+        out[16:] = .0082*t*t*(3-2*t)*u*(2-u)*v*v*(3-2*v)
+        # The bottom quarter of the 0456 tangent passes over the lap
+        # and back onto the last straight ribs. Lift the complete nose
+        # there, retaining the registered chord and tapering to zero
+        # before the aileron or the lamp pad.
+        u = np.clip((x-4.51)/(wd.TIP_STATION-4.51),0.,1.)
+        out[9:24] += .001*u*u*(3-2*u)*np.array(
+            [1,4,8,11,13,13,12,12,11,9,7,5,3,1.5,.5])
+        # 0456 rays from the drip line to the lower silhouette run
+        # inboard to WS 188. Shape the last ribs with a long blend.
+        v = np.clip((x-4.12)/(wd.TIP_STATION-4.12),0.,1.)
+        out[6:26] += .001*v*v*(3-2*v)*np.array([
+            .4,1.5,4,8,12.6,16.2,17.8,16.3,14.3,13.7,
+            12.6,11.1,9.4,7.5,5.6,4.1,2.6,1.6,.7,.35,
+        ])
+    return out
 
 
 @lru_cache(maxsize=32)
@@ -287,14 +404,15 @@ def moving(x,flap,bead):
     hi[1:5,2] += bead
     if flap:
         base = lo[0]
+        lo[2:4,2] += [.001,.004]
         # Smooth underside up to the nose. Three points on the 3.2 mm
         # die radius at the aft end of the track mouth, then the nose bend.
         offsets = np.array([0,.00095,.0032,.012,.025,.032,.036,.039,d-g.slot_stop])
         nose = bank(x,offsets+g.slot_stop,-1)
         nose[-1,1] -= .001
         nose[:,2] = base[2]+.001*np.array(
-            [-22.25,-22.24,-22.15,-21.65,-20.07,-18.22,-16.6,-13.46,-5.5])
-        lo[4:8,2] = base[2]+.001*np.array([-13.9,-15.8,-18.1,-20.4])
+            [-2.95,-2.92,-2.81,-2.45,-1.91,-.7,.45,2.45,8.45])
+        lo[4:8,2] = base[2]+.001*np.array([-7.1,-6.15,-5.0,-3.85])
         lo = np.vstack((lo[:8],nose, [x,base[1]+d,base[2]+.039]))
     else:
         lo[-1,2] = (lo[-1,2]+hi[-1,2])/2
@@ -325,10 +443,16 @@ def cove(mesh, rows, flap, reverse):
         u = np.array([.5*(d+depth(x,flap)),d])
         top = jig(bank(x,u,1))
         bottom = jig(bank(x,d,-1))
+        if flap:
+            # Keep the inner return inside the new spar. Otherwise the
+            # doubler breaks through at WS 39 and buries the fasteners.
+            relief = np.clip(1-abs(abs(x)-wd.flap.push_ws*wd.INCH)/.10,0,1)
+            bottom[2] = row[1,2]-.001-.0032*relief
+
         hem = [row[0]+[0,0,.003]]
         if flap:
-            hem = [row[0]+v for v in ([0,.007,.002],[0,.0014,.00145],
-                                       [0,.00032,.00087])]
+            hem = [row[0]+v for v in ([0,.00565,.023-.011*relief],[0,.00192,.0056],
+                                       [0,.00025,.001])]
         fold = row[-1]+[0,.007 if flap else 0.,-.0024]
         ribs.append([row[-1],fold,top[0]-[0,0,.004],
                      top[1]-[0,0,.005],bottom+[0,0,.005],*hem,row[0]])
