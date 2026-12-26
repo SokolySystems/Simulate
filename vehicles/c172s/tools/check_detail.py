@@ -296,7 +296,13 @@ def panel_targets(stage, tail, surfaces):
             missing = sorted(set(label) - alphabet)
             check(not missing, f"unsupported placard characters {missing} at {path}")
     if tail == "n172sp":
-        check(len(dials) == 15 and not stage.GetPrimAtPath(AVIONICS[:-1]), "analog panel")
+        check(len(dials) == 14 and not stage.GetPrimAtPath(AVIONICS[:-1]), "analog panel")
+        # A physical two-field LCD replaces the pack's rotary clock.
+        for path in ("Environment", "Time", "DualBack", "SmallCases", "HourCounter"):
+            check(bool(stage.GetPrimAtPath(PANEL + path)), f"missing auxiliary equipment {path}")
+        temp = dials[PANEL + "Instruments/aux_oil_temp/oil_temperature"]
+        pressure = dials[PANEL + "Instruments/aux_oil_pressure/oil_pressure"]
+        check(abs(np.linalg.norm(temp - pressure) - .0233) < 1e-6, "oil movements outside paired case")
         receivers = set()
         for path in radios:
             prim = stage.GetPrimAtPath(path)
@@ -304,7 +310,7 @@ def panel_targets(stage, tail, surfaces):
                 receivers.add(prim.GetAttribute("sim:receiver").Get())
         check(receivers == {"NAV1", "NAV2", "ADF", "DME", "XPDR"}, "radio receivers")
         check(len(radios) == 6 and PANEL + "Radios/MarkerLamps" in radios, "radio windows")
-        return dials, "15 dials and 5 radio readouts"
+        return dials, "14 live dials, clock/OAT housing and 5 radio readouts"
     check(set(dials) == {PANEL + "Instruments/glareshield/compass"}, "only the wet compass is shared")
     for group in ("Radios", "InstrumentInsert"):
         check(not stage.GetPrimAtPath(PANEL + group), f"{tail} still has {group}")

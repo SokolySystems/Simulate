@@ -168,98 +168,106 @@ def extinguisher(assembly):
     # Locate the pressure gauge and two bands together. Longitudinal
     # position is weak in 0418/0419, height follows the carpet cradle.
     tray = -.134 * Y + FLOOR_FRAME[2] * Z
-    c = tray + [-.0108, -.0061, -.5360]
-    # The foot lies below the neck. Rotate the bands and decals with the
-    # bottle and let the tray remain flat against the carpet.
-    slope = .032
-    along = (Y + slope * Z) / np.hypot(1, slope)
-    radial = np.cross(X, along)
+    c = tray + [-.00445, -.00306, -.54137]
+    # Joint fit to foot bail, fastener, dial, nozzle and lever in
+    # 0418 and 0419. The tray stays flat under the 69.4 mm shell.
+    along = unit(Y + .00214*X - .00786*Z)
+    radial = unit(np.cross(X, along))
     part("FuelCapRed", "Bottle").revolve(c, along, [
-        (-.071, .028), (-.070, .034), (-.065, .038), (-.062, .039), (.094, .039),
-        (.102, .038), (.109, .035), (.115, .030), (.12, .024), (.128, .014), (.141, .014)
+        (-.071, .028), (-.070, .031), (-.065, .0337), (-.062, .0347), (.094, .0347),
+        (.102, .0337), (.109, .031), (.115, .027), (.12, .024), (.128, .014), (.141, .014)
     ], 40)
-    part("Ivory").revolve(c, along, [(-.0205, .0393), (.0535, .0393), (.0535, .038),
-                                  (-.0205, .038)], 32, True)
+    part("Ivory").revolve(c, along, [(-.0205, .0350), (.0535, .0350), (.0535, .0337),
+                                  (-.0205, .0337)], 32, True)
+    cradle(part, c, along, radial)
+    bottle_print(assembly, c, along, radial)
+    bottle_symbols(part, c, along, radial)
+    discharge_head(part, tray + [-.00473, .14655, -.54339], c, along, radial)
+
+
+def cradle(part, c, along, radial):
+    """Hold-down strap, pressed cheeks and spring at the foot of the shell."""
     # A red pressed cradle with upturned cheeks. On the port side
     # the flange is visible in 0418 below the strap and valve.
-    part("FuelCapRed", "Cradle").box(c + .027 * Y - .041 * Z, (.067, .202, .006), .003, 3)
+    part("FuelCapRed", "Cradle").box(c + .016 * Y - .0367 * Z, (.051, .172, .004), .003, 3)
     for side in (-1, 1):
         loops = []
-        for y, x, z, h in ((-.065, .030, -.029, .020), (.022, .039, -.023, .035),
-                           (.082, .039, -.014, .054), (.106, .037, -.017, .044),
-                           (.128, .035, -.016, .038), (.143, .031, -.014, .028)):
+        for y, x, z, h in ((-.065, .022, -.030, .014), (.022, .030, -.024, .027),
+                           (.068, .033, -.016, .043), (.079, .032, -.016, .042),
+                           (.088, .028, -.019, .033), (.103, .021, -.024, .023)):
             u, v = rounded(.003, h, .001, 2).T
             loops.append(c + side * x * X + y * Y + z * Z + np.outer(u, X) + np.outer(v, Z))
         part("FuelCapRed", "Cradle").loft(loops[::-1])
-        for y in (.122, .136):
-            pin = c + side * (.037 - (y - .122) * .23) * X + y * Y - .008 * Z
-            part("Brushed").bar(pin - side * .004 * X, pin + side * .002 * X, .0042, 12)
     p = c + .067 * along
-    part("AnodizedBlack").revolve(p, along, [(-.009, .041), (.009, .041), (.009, .038), (-.009, .038)], 32, True)
-    latch = p - .030 * X + .035 * radial + .004 * Y
+    part("AnodizedBlack").revolve(p, along, [(-.009, .0367), (.009, .0367), (.009, .0337), (-.009, .0337)], 32, True)
+    latch = p - .026 * X + .030 * radial + .004 * Y
     part("Brushed").box(latch, (.016, .023, .006), .002, 2, bevel=.001)
     part("Retainer").bar(latch, latch + .005 * Z, .003, 8)
     part("Brushed").bar(latch - .009 * along, latch + .009 * along, .004, 16)
     for edge in (-.007, .007):
-        part("Alloy").bar(p + edge * Y + .041 * radial - .012 * X,
-                          p + edge * Y + .041 * radial + .012 * X, .002, 10)
+        part("Alloy").bar(p + edge * Y + .0367 * radial - .012 * X,
+                          p + edge * Y + .0367 * radial + .012 * X, .002, 10)
     # The toggle stands away from the band. Two rolled bars run over
     # its ears and turn in at the ends (0419).
     for edge in (-.008, .007):
         crown = p + edge * along
-        curve = [crown + .044 * (np.sin(t) * X + np.cos(t) * radial)
+        curve = [crown + .0397 * (np.sin(t) * X + np.cos(t) * radial)
                  for t in np.linspace(-.58, .44, 12)]
         part("Brushed").sweep(curve, .0018, Y, 8)
     for offset in (-.018, -.003, .012):
-        pin = p + offset * X + (.043 - 12 * offset**2) * radial
+        pin = p + offset * X + (.0387 - 12 * offset**2) * radial
         part("Alloy").bar(pin - .008 * along, pin + .008 * along, .0023, 8)
-    part("AnodizedBlack").revolve(c, along, [(.0536, .0395), (.0618, .0395),
-        (.0618, .038), (.0536, .038)], 24, True)
+    part("AnodizedBlack").revolve(c, along, [(.0536, .0352), (.0618, .0352),
+        (.0618, .0337), (.0536, .0337)], 24, True)
     # Narrow wire bail and rolled foot, visible between the rails in 0419.
     p = c - .066 * along
-    part("Alloy").revolve(p, along, [(-.004, .04), (.004, .04), (.004, .037),
-                                (-.004, .037)], 32, True)
-    bail = [p + .041 * (np.cos(a) * X + np.sin(a) * radial) for a in np.linspace(0, np.pi, 23)]
+    part("Alloy").revolve(p, along, [(-.004, .0357), (.004, .0357), (.004, .0327),
+                                (-.004, .0327)], 32, True)
+    bail = [p + .0367 * (np.cos(a) * X + np.sin(a) * radial) for a in np.linspace(0, np.pi, 23)]
     part("Brushed").sweep(bail, .0016, Y, 8)
     # The keeper and its bent spring cross the crown of the foot
     # with a hooked end on the port side.
-    keeper = [(20.9, -506.6), (19.7, -501.8), (17.3, -501.5), (15.8, -504.3),
-              (2.3, -499.9), (-9.3, -499.1), (-19.8, -501.4), (-26.8, -502.5)]
-    curve = [tray + .001 * np.array([x, -67., z]) for x, z in keeper]
-    part("Chrome").sweep(smooth_curve(curve, 25), .00135, Y, 8)
-    for x, z in ((.018, -.506), (-.018, -.503)):
-        part("Brushed").bar(tray + (x, -.067, z), tray + (x, -.058, z - .004), .0025, 12)
-    wire = [(-.021, -.077, -.507), (-.0314, -.078, -.5164),
-            (-.0413, -.078, -.5135), (-.047, -.078, -.5117)]
-    part("Alloy").sweep(smooth_curve(tray + .011*Y + wire, 14), .0011, Y, 8)
-    bottle_print(assembly, c, along, radial)
+    keeper = [(31, 25), (27, 30), (24, 29), (18, 32),
+              (11, 35), (0, 37), (-12, 35), (-23, 30)]
+    curve = [p + .001*(x*X + z*radial) for x,z in keeper]
+    part("Chrome").sweep(smooth_curve(curve, 20), .00135, Y, 8)
+    wire = [(-.016, .033), (-.024, .027), (-.034, .026), (-.039, .030)]
+    part("Alloy").sweep(smooth_curve([p + x*X + z*radial for x,z in wire], 14), .0011, Y, 8)
+
+
+def bottle_symbols(part, c, along, radial):
+    """Pictograms and rules on the curved instruction label."""
     # Registration bands, red instruction numerals and the two boxed
     # pictograms on the tail of the wrap in 0419.
     for height in (-.018, .003, .035, .051):
         part("Charcoal", "LabelRules").revolve(c, along, [
-            (height, .0396), (height+.0006, .0396),
-            (height+.0006, .0391), (height, .0391)], 24, True)
+            (height, .0353), (height+.0006, .0353),
+            (height+.0006, .0348), (height, .0348)], 24, True)
     for sign in (-1, 1):
         t = .36*sign
         normal = np.cos(t)*radial + np.sin(t)*X
         across = unit(np.cross(along, normal))
-        point = c + .043*along + .0397*normal
+        point = c + .043*along + .0354*normal
         axes = (across, along, normal)
         part("Charcoal", "Symbols").box(point, (.017,.012,.0012), axes=axes)
         part("Ivory").box(point+.00071*normal, (.014,.009,.0004), axes=axes)
         part("Charcoal", "Symbols").bar(point+.001*normal-.004*across,
             point+.001*normal+.003*across+.002*along, .00115, 6)
     for i in range(2):
-        p = c + (.020-.023*i)*along + .0399*(.40*radial-.9165*X)
+        p = c + (.020-.023*i)*along + .0356*(.40*radial-.9165*X)
         part("Red", "SymbolsRed").bar(p-.0037*along, p+.0037*along, .0015, 7)
         if i:
             part("Red", "SymbolsRed").bar(p-.004*along, p-.004*along+.004*(.40*X+.9165*radial), .0011, 6)
-    valve = tray + [-.0028, .1490, -.540]
+
+
+def discharge_head(part, valve, c, along, radial):
+    """Gauge, cast lever, nozzle and retaining wire in the tray frame."""
     part("Alloy").bar(valve - .016 * Y, valve + .019 * Y, .014, 20)
-    part("Brushed").bar(valve, valve - .027 * X + .009 * Y + .003 * Z, .009, 6, tip=.007)
-    part("Brushed").bar(valve - .026 * X + .009 * Y + .003 * Z,
-                        valve - .0393 * X + .013 * Y + .001 * Z,
-                        .007, 16, tip=.0065)
+    nozzle = part("SatinNickel", "Discharge")
+    nozzle.bar(valve, valve - .027 * X + .009 * Y + .003 * Z, .009, 6, tip=.007)
+    nozzle.bar(valve - .026 * X + .009 * Y + .003 * Z,
+               valve - .0388 * X + .010 * Y + .004 * Z,
+               .007, 16, tip=.0065)
     part("Alloy").bar(valve, valve + .028 * Z, .009, 16)
     gauge = valve + .0302 * Z + .0007 * Y - .0003 * X
     part("Brushed").revolve(gauge, Z, [(0, .019), (.009, .019), (.011, .017),
@@ -269,7 +277,7 @@ def extinguisher(assembly):
     # Raised rim of the gauge and black sleeve at the discharge opening.
     part("Alloy").revolve(gauge, Z, [(.010, .018), (.012, .017), (.012, .015),
                                      (.010, .015)], 28, True)
-    end = valve - .0393 * X + .013 * Y + .001 * Z
+    end = valve - .0388 * X + .010 * Y + .004 * Z
     part("Retainer").bar(end + .002 * X, end - .001 * X, .0069, 16)
     for t in np.linspace(-2.6, 2.6, 18):
         r = np.cos(t) * X + np.sin(t) * Y
@@ -286,9 +294,9 @@ def extinguisher(assembly):
         (-.0117, .027, .0025, .013, .010), (-.010, .027, .005, .016, .012),
         (.017, .024, .005, .027, .013), (.031, .025, .003, .024, .012),
         (.058, .037, .000, .019, .011), (.0654, .039, -.0022, .021, .011),
-        (.075, .038, -.008, .018, .009))
-    part("Brushed").loft([valve + x * X + np.outer(y + a, Y) + np.outer(z + b, Z)
-                           for x, y, z, w, h in grip for a, b in [rounded(w, h, .003, 2).T]])
+        (.077, .041, -.009, .018, .009))
+    nozzle.loft([valve + x * X + np.outer(y + a, Y) + np.outer(z + b, Z)
+                 for x, y, z, w, h in grip for a, b in [rounded(w, h, .003, 2).T]])
     for x in (-.006, .012):
         pin = valve + x * X + .024 * Y + .010 * Z
         part("Alloy").bar(pin - .007 * Z, pin + .002 * Z, .003, 12)
@@ -301,12 +309,12 @@ def extinguisher(assembly):
                                         head + .002 * X + .00056 * Z, .00023, 5)
     # Lugs on the collar wrap around the underside of the discharge head.
     for side in (-1, 1):
-        lug = c + .116 * along + .029 * side * X - .018 * radial
+        lug = c + .103 * along + .021 * side * X - .018 * radial
         part("FuelCapRed", "Bottle").bar(lug - .014 * side * X, lug + .006 * side * X, .009, 14)
         part("Brushed").bar(lug + .006 * side * X, lug + .008 * side * X, .004, 12)
     part("Alloy").sweep(smooth_curve([valve + .015 * X + .015 * Y + .009 * Z,
         valve + .021 * X + .014 * Z, valve + .045 * X - .021 * Y + .010 * Z,
-        c + .046 * X + .067 * Y], 14), .005, Z, 8)
+        c + .039 * X + .067 * Y], 14), .005, Z, 8)
 
 
 def bottle_print(assembly, c, along, up):
@@ -322,7 +330,7 @@ def bottle_print(assembly, c, along, up):
         for col, edge in order:
             angle = (col - 8) * .127 - .07
             radial = np.cos(angle) * up - np.sin(angle) * X
-            points.append(c + .0399 * radial + (.032 - .023 * i - .018 * edge) * along)
+            points.append(c + .0356 * radial + (.032 - .023 * i - .018 * edge) * along)
             uv.append((col / 16, 1 - edge))
         for col in range(16):
             a, b, d, e = (order.index(pair) for pair in
@@ -498,8 +506,13 @@ def thresholds(part, fixings, side, rim):
         return [(.473,z),(.462,z-.004),(.451,floor+.002),(.449,floor+.004),
                (.453,floor+.007),(.461,z),(.473,z+.004)]
     section(part("Runner", "Threshold"), [[(side*x,y,h) for x,h in profile(installed_carpet(y))] for y in (a,b)])
-    for y in np.arange(-.0503,b-.009,.0328):
-        retaining_screw(fixings, (side*.458,y,z-.001), unit(-side*X+.75*Z), .0035, seated=True)
+    # 0418 shows dark drillings in the sloped sill, with no proud
+    # washers. Centre the recess mouths on the exposed bevel.
+    for y in np.arange(-.0503, b-.009, .0328):
+        drop = z - installed_carpet(y) - .007
+        normal = unit(-side*drop*X + .008*Z)
+        p = np.array([side*.457, y, z-.5*drop])
+        fixings("AnodizedBlack", "Bores").bar(p-.0004*normal, p+.00021*normal, .0018, 9)
     part("Binding", "Welt").bar([side*.449,a,FLOOR+.005],[side*.449,b,FLOOR+.005],.003,12)
     section(part("Carpet", "SillRiser"), [[(side*x,y,h) for x,h in (
         (.508,z-.002),(.474,z-.003),(.451,installed_carpet(y)),(.440,installed_carpet(y)-.004),
@@ -532,20 +545,24 @@ def carpet_edges(part):
             for sign in (-1, 1):
                 p = centre + sign * .0163 * X
                 part("Runner", "TrackLip").bar(p - .376*Y, p + .376*Y, .0011, 7)
-                part("Binding", "CarpetTuck").box(p + sign * .004 * X - .005 * Z,
-                                                    (.009, .751, .009 + rise), .002, 2)
+                part("Carpet", "CarpetTuck").box(p + sign * .004 * X - .005 * Z,
+                                                 (.009, .751, .009 + rise), .002, 2)
+                # The rounded running surfaces overhang the inboard
+                # flange. Their worn edges hide part of the drilled row.
+                crown = centre + sign*.00525*X + .0118*Z
+                part("Runner", "TrackLip").bar(crown-.374*Y, crown+.374*Y, .00168, 12)
 
 
 def yarn_ends(part):
     """Scatter short light slubs among the dark woven yarns between the tracks."""
     rng = np.random.default_rng(6418)
-    count = 3450
+    count = 1650
     x = rng.uniform(-.402, .402, count)
     y = rng.uniform(-.505, .788 + TRACK_Y, count)
     direction = rng.uniform(0, np.pi * 2, count)
     strand = np.column_stack([np.cos(direction), np.sin(direction), np.zeros(count)])
-    u = rng.uniform(.00046, .0020, (count, 1)) * strand
-    v = rng.uniform(.00024, .00080, (count, 1)) * np.cross(Z, strand)
+    u = rng.uniform(.00019, .00058, (count, 1)) * strand
+    v = rng.uniform(.00012, .00032, (count, 1)) * np.cross(Z, strand)
     centre = np.column_stack([x, y, np.full(count, FLOOR+.00035)])
     # A fleck of twisted yarn has a small crest, and a flat underside
     # sunk into the backing. Split at the creases for flat face normals.

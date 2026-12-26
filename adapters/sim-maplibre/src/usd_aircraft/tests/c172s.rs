@@ -25,8 +25,12 @@ pub(super) fn check_panel(asset: &UsdAircraftAsset) {
             .iter()
             .filter(|p| p.prim_path.contains("/Instruments/"))
             .count(),
-        15
+        14
     );
+    // The early S has a dual-field LCD instead of the pack's clock hands.
+    for field in ["/InstrumentPanel/Environment", "/InstrumentPanel/Time"] {
+        assert!(asset.parts().iter().any(|p| p.prim_path.ends_with(field)));
+    }
     assert_eq!(
         asset
             .parts()

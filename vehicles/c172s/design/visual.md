@@ -37,10 +37,13 @@ comparable to the examples below. Historical installation dates are unknown.
   The horizon moves in an opening of 73% of the printed face radius.
   The fixed annulus carries the bank marks. Each removable panel cutout
   leaves room for the dial mechanism, including the pressure drums.
-- N172SP has fifteen live instruments and five radio readouts.
+- N172SP has fourteen live instruments and five radio readouts.
   The fuel gauge uses gross US gallons per tank, with a long left hand
-  and a short right hand. Its 28-gallon range, the clock and oil scales
-  are representative. NAV1 drives the HSI and the upper VOR/ILS indicator.
+  and a short right hand. The red index marks 1.5 gallons unusable per tank.
+  Both live oil movements sit in one case. The exhaust temperature and
+  fuel flow case and the vacuum and current case have fixed scales only.
+  The two clock LCD fields and hour meter stay blank. The annunciator
+  carries unpowered legends. NAV1 drives the HSI and the upper VOR/ILS indicator.
   NAV2 drives the lower VOR/LOC indicator. The ADF drives the bearing
   pointer below them, and the audio panel carries the marker lamps. The
   transponder has a window of its own. See
@@ -133,7 +136,7 @@ assumptions. The references remain outside the package.
 | 0393, 0399, 0400 | The cream door panels have pressed folds, a dark pull in a recess and a tapered shelf. The quarter panel carries a patterned insert and two metal caps. Taupe returns follow the inner opening curves. The kick plate sits over the lower portion of the forward wall. |
 | 0398, 0403–0405 | Retain the cream posts. The upper outlet has a dark sleeve, the lower wall outlet a silver dish. A continuous moulded liner rolls down to a narrow trim strip with four screw stations over the window. The raised fields run into the two-lamp console. The speaker is forward of the lamps. The translucent visors hang on black arms. The parked pins sit at about Z 789 mm in the station frame. |
 | 0395, 0406, 0409 | Model the hanging pouch as a bowed sheet with snaps and an open top. The left kick panel carries two document sleeves with blank inserts. Thin heel plates with nine shallow ribs meet the carpet ahead of the rails. The flat metal toe boards sit below the quilted firewall. Turn the carpet up around each five-slot outlet. Follow the curved lower body at the toe boards, carpet edges and sills. Each pedal has four columns and three rows of raised pads. |
-| 0418, 0419 | Slotted rails and tubular supports leave space for a red bottle tilted 3.35° up towards the nose with two bands, valve and gauge between the inner tracks, tucked under the front cushions. The valve faces forward and the gauge faces up. Two operating instructions follow the bottle curvature. Omit unreadable fine print, branding and loose items. |
+| 0418, 0419 | Slotted rails and tubular supports leave space for a 69.4 mm red bottle pitched 0.45° down towards the nose in the carpet frame with two bands, valve and gauge between the inner tracks, tucked under the front cushions. The valve faces forward and the gauge faces up. Two operating instructions follow the bottle curvature. Omit unreadable fine print, branding and loose items. |
 
 The right end of the panel follows the folded screw land seen in 0396,
 0397 and 0409. Trace the rolled outer edge separately from the grey sheet.
@@ -511,8 +514,8 @@ both faces uses about 17 mm spacing and tighter edges around openings.
 The checker rejects triangles with a corner below 15° or a diagonal
 over 31 mm on the visible sheet and rack.
 
-N172SP keeps the 14 panel instruments, the five radio readouts, marker
-lamps and the common wet compass. The insert, cases, trays and five
+N172SP has 13 live panel instruments, five radio readouts, marker
+lamps and the common live wet compass. The insert, cases, trays and five
 sheet breakers move down 50 mm to fit the new opening. The registration
 moves down 47 mm. The magnetic compass has a 48 mm circular live face at
 (6.8, 662.45, 367.4) mm. A 51 × 26 mm opening narrows to 36.4 × 23.2 mm at
