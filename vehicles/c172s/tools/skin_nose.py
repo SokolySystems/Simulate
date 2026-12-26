@@ -8,7 +8,7 @@ import numpy as np
 from skin_doors import oil_flange
 from skin_body import cheek, crown, firewall, FW
 from skin_bowl import level_chin
-from skin_mesh import Cast, chain, grid, joint, patch, stud
+from skin_mesh import fair_rim, Cast, chain, grid, joint, patch, stud
 from surfaces import X, Y, Z, circle, frame, rounded, unit, catmull_rom
 from stations import INCH
 
@@ -502,11 +502,16 @@ def induction(part):
         (0.166, 0.0385, -0.059, -.003, 0.003),
         (0.166, 0.0385, -0.059, -0.020, 0),
     ]:
-        u, v = chain(rounded(1, 1, 0.034, 4), 0.085, True).T
+        u, v = chain(rounded(1, 1, 0.034, 40), 0.135, True).T
         row = p + np.outer(u * width, X) + np.outer(bottom + (v + 0.5) * (top - bottom), up)
         loops.append(row + np.outer(depth - setback * (v + 0.5), n))
-    grid(part("Enamel"), loops, True, True)
-    part("Baffle").cap(loops[-1][::-1])
+    # Support the broad face between the small corner radii. Seat the
+    # rear cover at the same four corners behind the diagonal screen.
+    rows = [*loops[:2], *np.linspace(loops[2], loops[3], 5), *loops[4:]]
+    grid(part("Enamel"), rows, True, True)
+    guides = p + np.outer([-.076, .076, -.076, .076], X)
+    guides += np.outer([-.052, -.052, .0315, .0315], up) - .020*n
+    patch(part("Baffle"), loops[-1], axes=(0, 2), flip=True, guides=guides, chart_scale=4)
     for x in (-0.0637, 0.0637):
         dx, dh = bowl_seat(x, "rimScrew", "frame")
         # Two-view seat correction in the plane of the proud rim.
@@ -599,6 +604,20 @@ def bowl_normals(assembly):
     n *= np.sign(np.sum(n*normals,axis=2))[:,:,None]
     normals[:] = n
     mesh.normals[-1][:len(p)] = n[-1]
+    # The cut leaves an irregular fan on the curved land beside the
+    # filter. Average the tangent field over the paint only. Keep the
+    # outer roll, turned frame and lower lap on their own normals.
+    face, shades = mesh.points[-1], mesh.normals[-1]
+    x, _, z = face.T
+    shoulder = np.clip((.086 - abs(abs(x)-.136))/.052, 0., 1.)
+    weight = shoulder*np.clip((-.238-z)/.070, 0., 1.)
+    weight[:len(p)] = 0.
+    use = weight > 0
+    gap = face[use,None,:] - face[None,:,:]
+    kernel = np.exp(-np.sum(gap*gap,axis=2)/.00092)
+    field = unit(kernel @ shades)
+    mix = weight[use,None]
+    shades[use] = unit(shades[use] + mix*(field-shades[use]))
 
 
 def bowl(assembly):
@@ -614,7 +633,8 @@ def bowl(assembly):
     end = sections[-1]
     grid(part("WhitePaint"), sections, True, True)
     holes = [inlet(part, s) for s in (-1, 1)] + [induction(part)]
-    patch(part("WhitePaint"), end, holes, (0, 2), True, lambda x, z: (x, face_y(x, z), z), 0.016)
+    patch(part("WhitePaint"), end, holes, (0, 2), True,
+          lambda x, z: (x, face_y(x, z), z), 0.016, chart_scale=4)
     front = Cast(part("WhitePaint"), 1)
     for s in (-1, 1):
         for name, x, z in (("lipBolt", .395, .0393), ("crownScrew", .2319, .1847),
@@ -729,7 +749,7 @@ def seat_heel(section, span, side):
 
 def spinner_shell(cone, socket, profile):
     """Rolled sockets in the spinner follow the skew of the two blade roots in 0437."""
-    c, s = circle(64)
+    c, s = circle(96)
     direction = np.outer(c, X) - np.outer(s, Z)
     body = np.array([r * direction + y * Y for y, r in profile])
     rear = []
@@ -737,9 +757,9 @@ def spinner_shell(cone, socket, profile):
     # Leave a separate YZ chart on either side of the first eleven rings.
     last = 11
     grid(cone, body[last:], wrap=True)
-    for sign, start in ((1, 0), (-1, 32)):
-        grid(cone, body[:last + 1, start + 9:start + 24])
-        chart = body[:last + 1, (start + np.arange(-9, 10)) % 64]
+    for sign, start in ((1, 0), (-1, 48)):
+        grid(cone, body[:last + 1, start + 14:start + 35])
+        chart = body[:last + 1, (start + np.arange(-14, 15)) % 96]
 
         def flank(y, z):
             r = np.interp(y, profile[:, 0], profile[:, 1])
@@ -747,7 +767,7 @@ def spinner_shell(cone, socket, profile):
 
         # The scallop runs off the aft edge. Its opposite ends meet the
         # backplate on different tangents because the root is twisted.
-        rim = np.array([flank(y, sign * z) for y, z in SOCKET_RIM])
+        rim = np.array([flank(y, sign * z) for y, z in fair_rim(SOCKET_RIM, turn_step=.044)])
         perimeter = np.vstack((chart[0, 0], rim, chart[:-1, -1],
                                chart[-1, :0:-1], chart[:0:-1, 0]))
         patch(cone, perimeter, (), (1, 2), sign < 0, flank, .010)
@@ -756,7 +776,7 @@ def spinner_shell(cone, socket, profile):
         grid(socket, [rim, back], reverse=True)
         patch(socket, back, axes=(1, 2), flip=sign < 0)
         rear.extend([chart[0, 0], rim[0], back[0], back[-1], rim[-1]])
-        rear.extend(body[0, start + 9:start + 23])
+        rear.extend(body[0, start + 14:start + 34])
     patch(cone, rear, axes=(0, 2))
 
 
@@ -808,9 +828,12 @@ def accessories(assembly):
         (225,63), (260,50.4), (295,37.5), (322,27.3), (342,19.3),
         (354,13.6), (359,10), (361.9,6.4), (362.75,3.2),
     ])
+    # Fair the small blunt nose independently of the formed fold at
+    # the backplate. Preserve the measured length and end diameter.
+    stations = np.vstack([stations[:19], fair_rim(stations[19:])])
     spinner_shell(cone, spinner("HardRubber", "SocketReturn"), stations)
     spinner("DoorSeal", "Backplate").revolve(
-        np.zeros(3), Y, [(-.019, .076), (-.019, .139), (-.0123, .139), (-.0123, .076)], 32, True
+        np.zeros(3), Y, [(-.019, .076), (-.019, .139), (-.0123, .139), (-.0123, .076)], 92, True
     )
     for t in np.arange(10) * np.pi / 5 + np.pi / 10:
         if abs(np.sin(t)) < .38:

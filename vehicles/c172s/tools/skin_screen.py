@@ -161,6 +161,13 @@ def _form_jamb(old):
     shoulder = np.exp(-((i-17)/5)**2)
     sill[:29,1] += .010*np.exp(-(i/9)**2) + .017*shoulder
     sill[:29,2] += .006*(1+1.6*(i/10)**2)*np.exp(-(i/10)**4)-.007*shoulder
+    # The two side views resolve the post above the curved foot.
+    # Let it run aft into the wing, closing onto the original cut at
+    # the rib. Keep the lower jamb tangent across the common corner.
+    post[:, 1] += .001*np.array([4, 2, -1, -5, -8, -12, -15, -19, -22, -23, -20, 0])
+    sill[-3:, 1] += [.001, .002, .004]
+    sill[-5:, 2] += [.0006, .0017, .0033, .0042, .004]
+    post[:2, 2] += [.004, .002]
     return sill, post
 
 
@@ -345,10 +352,14 @@ def foot_retainer(assembly, outer, rows):
     t = unit(_tangent(sill,0))
     out = unit(np.cross(t,run))
     n = unit(np.cross(up,t))
-    # At the centre 21 mm of vertical rise covers about 27 mm of glass.
+    # Set the overlap by vertical rise, measured at each formed station.
     # The overlap narrows as the strip turns around the shoulder.
-    station = abs(np.arange(-32,33))
-    height = np.interp(station,[0,9,13,15,17,20],[21,21,20,13,4,1])
+    # Sight the exposed retainer, not the concealed cut. The port
+    # doubler shows below it in 0435. The right strip rides higher in
+    # 0457. They share the crown and die away at the two side seals.
+    height = np.interp(np.arange(-32,33),
+                       [-32,-29,-24,-20,-17,-15,-13,-10,-7,-3,0,5,8,10,12,14,16,18,21,25,32],
+                       [1,1,1,1,4,10,17,21,20,19,18,15,18,25,30,29,20,9,1,1,1])
     reach = .001*height/np.maximum(.35,up[:,2])
     line = sill + reach[:,None]*up
     # Black bedding between the white folded edge and the clear face
@@ -360,7 +371,7 @@ def foot_retainer(assembly, outer, rows):
     heel = sill + .0017*unit(out+n)
     end = edge + .0012*out
     shoe = np.stack([edge-.001*out,end,heel,lip,line-.001*n,sill-.001*unit(out+n)],1)
-    section(outer("WhitePaint"),shoe[14:51])
+    section(outer("WhitePaint"),shoe[14:53])
     for p,axis in zip((sill+.011*run+.0014*out)[20:45:2],out[20:45:2]):
         stud(outer("Enamel"),p,axis,.003)
     # Keep the folded lip over the glass down to the low portion of

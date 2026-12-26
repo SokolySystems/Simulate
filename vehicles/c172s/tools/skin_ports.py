@@ -34,7 +34,7 @@ def ports(group):
         for s in (-1,1):
             # 55-40. Twin horn cheeks at the foot, no second square above.
             yield (24*s,-4828,208),(26,26,15)
-            yield (49*s,-4762,366),(60,74,45)
+            yield (48*s,-4767,366),(69,94,68)
     if group == 'Elevator':
         yield (512,-4993,348),(18,104,30)
         for s in (-1,1):
@@ -82,9 +82,9 @@ def returns(assembly, group, faces, origin):
             # One unbroken backing at the spindle. The clipped skin can
             # have sub-0.08 mm edges too short for individual returns.
             angle = np.arange(32) * np.sign(x) * (np.pi / 16)
-            ring = np.column_stack((np.full_like(angle, np.sign(x) * 24),
-                                    y + 37.4 * np.cos(angle),
-                                    z + 22.8 * np.sin(angle)))
+            ring = np.column_stack((np.full_like(angle, np.sign(x) * 15),
+                                    y + 47.4 * np.cos(angle),
+                                    z + 34.4 * np.sin(angle)))
             part("WellShadow", "PortLining").cap(.001 * ring - origin)
         for segment in sorted(rim):
             a = np.asarray(segment)-origin
@@ -94,7 +94,7 @@ def returns(assembly, group, faces, origin):
                 if group == 'Rudder' and z in (208,366):
                     # Recessed boot. The lever emerges through its centre.
                     q = inner.copy()
-                    q[:,0] = np.sign(x)*(.014 if z==208 else .024)-origin[0]
+                    q[:,0] = np.sign(x)*(.014 if z==208 else .015)-origin[0]
                     boot = part("WellShadow","PortLining")
                     grid(boot,[inner,q])
                     if z == 208:

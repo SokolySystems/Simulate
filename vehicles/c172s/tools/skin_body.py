@@ -75,6 +75,9 @@ def lower_profile(points):
     dx = np.interp(y, stations, [0, -11, -14, -25, -26, -16, -16, -8, 4, -11, -30, 0])
     dz = np.interp(y, stations, [0, -12, -13, -17, -12, -15, -10, 1, 10, 13, 7, 0])
     r = np.clip((np.abs(x) - 0.107) / 0.18, 0, 1)
+    # Enter the chin taper tangentially at the edge of the filter.
+    entry = np.maximum(0., 1 - 15 * r)
+    r *= 1 - entry**2 * np.clip((y - 1.60) / .10, 0, 1)
     t = np.clip(-z / 0.48, 0, 1.15)
     scale = 0.001 * r**2 * (3 - 2 * r) * t**2.4
     scale *= np.clip((z + 0.627) / 0.103, 0, 1)
@@ -134,10 +137,13 @@ def contour_offsets(q):
     dist[:, :, 0] /= stations[:, 3]
     dist[:, :, 1:] /= [205, 117]
     weights = np.exp(-np.sum(dist**2, axis=2))
-    delta = (weights @ stations[:, 4:]) * np.clip((abs(x) - 105) / 65, 0, 1)[:, None]
+    distance = np.maximum(0., abs(x) - 105)
+    entry = np.maximum(0., 1 - distance / 12)
+    distance *= 1 - entry**2 * np.clip((y - 1600) / 100, 0, 1)
+    delta = (weights @ stations[:, 4:]) * np.minimum(distance / 65, 1.)[:, None]
     # The lower lip of the induction frame limits the displacement inboard.
     chamfer = ((y - 1722) / 81)**2 + ((abs(x) - 119) / 61)**2 + ((z + 477) / 71)**2
-    delta[:, 2] += 6.8 * np.exp(-chamfer) * np.clip((abs(x) - 105) / 13, 0, 1)
+    delta[:, 2] += 6.8 * np.exp(-chamfer) * np.minimum(distance / 13, 1.)
     delta[:, 2] += 8 * np.exp(-((y - 1720) / 90)**2) * np.clip((-z - 472) / 26, 0, 1) * np.clip(
         (185 - abs(x)) / 77, 0, 1
     )

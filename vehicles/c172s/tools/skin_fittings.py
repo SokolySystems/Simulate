@@ -14,7 +14,7 @@ import exterior
 import undercarriage
 
 from surfaces import X, Y, Z, circle, unit, rounded, catmull_rom
-from skin_mesh import Cast, Fasteners, grid, joint, patch, pierce, stud
+from skin_mesh import fair_rim, Cast, Fasteners, grid, joint, patch, pierce, stud
 from skin_foils import wing_control
 
 from skin_receiver import dorsal_receiver
@@ -48,17 +48,17 @@ def aerials(assembly):
     # Smoked upper ferrule and thin lower retaining band around the
     # clear lens. The light channel owns only the lens between them.
     hw("HardRubber", "BeaconFerrule").revolve(
-        p, Z, [(-.015, .032), (-.010, .0345), (-.005, .034), (-.001, .030)], 36, seated=True
+        p, Z, [(-.015, .032), (-.010, .0345), (-.005, .034), (-.001, .030)], 92, seated=True
     )
     hw("BrakeSteel", "BeaconRing").revolve(
-        p, Z, [(-.039, .034), (-.035, .0347), (-.033, .033)], 36, seated=True
+        p, Z, [(-.039, .034), (-.035, .0347), (-.033, .033)], 92, seated=True
     )
     hw("Chrome", "BeaconSocket").revolve(
         p, Z, [(-.036,.025),(-.031,.026),(-.029,.014)],20)
     assembly.group("Airframe", "beacon_light")("LensClear", "BeaconCore").revolve(
         p, Z, [(-.030,.012),(-.026,.020),(-.016,.020),(-.012,.009)],20)
     assembly.group("Airframe", "cabin_glass")("CoverGlass", "BeaconLight").revolve(
-        p, Z, [(-0.04, 0.030), (-0.032, 0.034), (-0.013, 0.034), (-0.005, 0.031), (0, 0.017)], 36, seated=True
+        p, Z, [(-0.04, 0.030), (-0.032, 0.034), (-0.013, 0.034), (-0.005, 0.031), (0, 0.017)], 92, seated=True
     )
 
 
@@ -916,7 +916,27 @@ def dorsal_saddle(hw, side, section, fixed, wall, fin):
             mid[:] = np.maximum(mid, (edge[:-2, 0]+2*mid+edge[2:, 0])*.25)
         edge = np.vstack((edge, [x+.007, y, foot[2]+.0008]))
         rows.append(edge*[side, 1, 1])
+    # The bolted top edge continues past the stabilizer to the lower
+    # clevis. 0450 shows its rolled corner. Carry the last run on a
+    # common tangent even where the cone turns in under the bracket.
+    for u in (.50, .83, 1.):
+        edge = rows[29].copy()
+        edge[:, 1] -= .040*u
+        # The heel turns away from the moving shoe, leaving the
+        # articulation below it free at both stops.
+        edge[-6:, 1] += u*np.linspace(0, .016, 6)**2/.016
+        edge[:, 2] += .003*u*np.linspace(0, 1, len(edge))
+        edge[-5:, 0] -= side*.012*u
+        rows.append(edge)
     q = np.array(rows)
+    for edge in q[20:]:
+        z = edge[:, 2]
+        edge[:, 0] = side*np.maximum(side*edge[:, 0], .063+.013*np.clip((.452-z)/.075,0,1)**2)
+    for _ in range(9):
+        a = q[19:-1, :, 0]
+        a[:] = side*np.maximum(side*a, side*(q[18:-2, :, 0]+q[20:, :, 0])*.5)
+        a = q[19:, 1:-1, 0]
+        a[:] = side*np.maximum(side*a, side*(q[19:, :-2, 0]+q[19:, 2:, 0])*.5)
     grid(hw("Enamel", "FinShoe"), q[:18], side > 0)
     grid(hw("Enamel", "Saddle"), q[17:], side > 0)
     hw("Seam", "ShoeSeam").sweep(q[:, 0], .0011, X, 6)
@@ -925,9 +945,9 @@ def dorsal_saddle(hw, side, section, fixed, wall, fin):
     hw("Enamel", "ShoeFold").sweep(q[0]-.002*Y, .0015, Y, 6)
     for p in q[0, [2, 13, 22]]:
         stud(hw("Fasteners", "ShoeBolts"), p, side*X, .005)
-    for p in q[2::6, 1]:
+    for p in q[2:30:6, 1]:
         stud(hw("Fasteners", "SaddleScrews"), p, side*X, .004)
-    for p in q[4::6, -2]:
+    for p in q[4:30:6, -2]:
         stud(hw("Fasteners", "SaddleScrews"), p, Z, .0037)
     stud(hw("Oxide", "SaddleScrewsDark"), q[-1, -3], side*X, .0054)
 
@@ -982,22 +1002,22 @@ def elevator_root(assembly, hw, moving, s):
 
     p = ELEV + .052 * s * X
     hw("Enamel", "RootSeat").bar(
-        ELEV + .025 * s * X + .025 * Y, p + .007 * Y, .035, 26
+        ELEV + .035 * s * X, p, .020, 22
     )
-    hw("Oxide", "RootBush").bar(p, p + s * .005 * X, .026, 26)
-    hw("Enamel", "RootSleeve").bar(p + s * .005 * X, p + s * .013 * X, .022, 26)
+    hw("Oxide", "RootBush").bar(p, p + s * .005 * X, .021, 22)
+    hw("Enamel", "RootSleeve").bar(p + s * .005 * X, p + s * .013 * X, .019, 22)
     moving("Enamel", "TorqueTube").bar(s * .053 * X, s * .135 * X, .0175, 28)
     # The yoke below the white sleeve sits in a shadowed recess
     # between the cheeks of the cone.
-    shield = ELEV + .031 * s * X - .049 * Z
+    shield = ELEV + .062 * s * X - .056 * Z
     # Form the recessed bearing shield around the pivot and terminate
     # the return inboard of the exterior side sheet at the rudder foot.
-    hw("Oxide", "BearingShield").box(shield+.010*Z, (.064, .014, .079),
-                                    .021, 4, axes=(Y,-X,Z), bevel=.002)
+    hw("Oxide", "BearingShield").box(shield+.010*Z, (.032, .006, .045),
+                                    .008, 3, axes=(Y,-X,Z), bevel=.001)
     for end in (.064, .092):
         moving("Enamel", "RootRing").bar(s * end * X, s * (end + .009) * X, .020, 28)
     # The exposed fork is on the fixed side, below the root bearing.
-    end = ELEV + .050 * s * X - .066 * Z - .002 * Y
+    end = ELEV + .065 * s * X - .066 * Z - .002 * Y
     hw("Enamel", "RootLink").bar(end + .091 * Y - .025 * Z, end, .007, 18)
     # The visible short collar in 0450 is painted. Set the pin into
     # a recessed fork instead of leaving it hanging in the slot.
@@ -1133,7 +1153,7 @@ def tip_lens(assembly, part, p, n, hand, nav):
         yz = yz[::-1]
     # Keep each measured ordinate. Subdivide the curved rim and the
     # matching turned seat together to avoid a chord showing under glass.
-    yz = catmull_rom(yz.astype(float), 3, closed=True)
+    yz = fair_rim(yz * .001, closed=True) * 1000
     # Angular span on the installed seat, within the depth error of the survey.
     rim = .001 * (np.outer(1.04*yz[:,0], Y - .12*n) + np.outer(.986*yz[:,1], Z))
     # Rolled pad returns into the tip skin. A longer tail carries the aft screw.
@@ -1155,7 +1175,7 @@ def tip_lens(assembly, part, p, n, hand, nav):
     # Rounded driver can between the two ceramic carriers, with a
     # recessed central feedthrough and opposing screws.
     part("Brushed").revolve(p,n,[(-.003,.016),(.003,.016),(.006,.014),
-                                  (.007,.011),(.007,.0025),(.004,.0025)],26,True)
+                                  (.007,.011),(.007,.0025),(.004,.0025)],92,True)
     part("Oxide").bar(p+.002*n,p+.006*n,.0025,10)
     for z in (-.010,.010):
         part("Chrome").box(p + .002*n + z*Z, (.009,.033,.0016), .0006, 2)

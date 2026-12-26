@@ -148,7 +148,7 @@ def conformal_blade(skin, mesh, hardware, x0, y0, side, chord, height, sweep, th
     """Conformal teardrop base flange + gasket + screws + airfoil-section swept blade."""
     # Rubber perimeter gasket + painted mounting flange conformed to fuselage skin.
     hardware("DoorSeal").loft(
-        [conformal_oval(skin, x0, y0, side, thick * 2.2, chord * 0.72, h, 20) for h in (-0.002, 0.0022)]
+        [conformal_oval(skin, x0, y0, side, thick * 2.035, chord * 0.69, h, 20) for h in (-0.002, 0.0011)]
     )
     mesh.loft(
         [
