@@ -83,8 +83,8 @@ fn shearling(finish: Finish, local: vec3<f32>, n: vec3<f32>, pixel: f32) -> Fini
     let wear = (1.0 - back) * (1.0 - smoothstep(24.0, 155.0, abs(mm.x)));
     // Compression on the cushion and longer fibres on the return
     // alter the amount of diffuse light, with one dye throughout.
-    let lay = mix(0.53, 1.0, back) + 1.52 * return_nap;
-    out.albedo *= lay * (1.0 - 0.38 * wear);
+    let lay = mix(0.495, 0.86, back) + 0.105 * return_nap;
+    out.albedo *= lay * (1.0 - 0.23 * wear);
     // At the rolled edge, the near sides of the fibres still face the
     // viewer even when the footprint is too large to resolve a lock.
     let view = eye / max(range, 0.0001);
@@ -104,27 +104,25 @@ fn shearling(finish: Finish, local: vec3<f32>, n: vec3<f32>, pixel: f32) -> Fini
     let pile = mm + 1.55 * (vec3<f32>(value_noise(bed), value_noise(bed.yzx + vec3<f32>(3.6)),
                                       value_noise(bed.zxy + vec3<f32>(7.2))) - vec3<f32>(0.5));
     let grain = mat3x3<f32>(vec3<f32>(6., -2., 3.), vec3<f32>(3., 6., -2.), vec3<f32>(-2., 3., 6.)) * (1. / 7.);
-    // Crosswise bunching along a rolled cushion compresses the
-    // coarse locks across the hem. Do not rotate the bed with the eye.
-    let course = mix(vec3<f32>(3.02, 0.52, 0.52), vec3<f32>(1.0), back);
-    let curl = pile * (1.0 - 0.291 * back);
-    let a = pile_locks(grain * (course * pile) / 6.35 + vec3<f32>(9.7, 6.8, 4.7));
-    let b = pile_locks(spin * curl / 2.21);
+    // Slice round locks in the rolled surface itself. Curl the ends
+    // around the crown in the tangent plane even on the vertical apron.
+    let a = pile_locks(grain * pile / 10.9 + vec3<f32>(9.7, 6.8, 4.7));
+    let crown = transpose(grain) * a.xyz;
+    let curl = pile + 0.69 * cross(n, crown);
+    let b = pile_locks(spin * curl / 2.32);
     let c = pile_locks(transpose(grain) * curl / 1.17 + vec3<f32>(11.3, 2.4, 13.1));
     // Loose tips over the larger tufts. Resolve these only at close
     // range, before the footprint covers a single fibre bundle.
     let ends = 1.0 - smoothstep(0.165, 0.46, pixel);
     let tips = ends * (value_noise(spin * mm / 0.73) - 0.5);
-    let roll = (1.0 - back) * (1.0 - smoothstep(0.44, 0.78, dot(out.normal, view)));
-    let height = (0.132 + 0.47 * roll) * broad * a.w + (0.39 - 0.30 * roll) * mid * b.w
-        + (0.55 - 0.37 * roll) * fine * c.w + 0.55 * tips;
-    out.albedo *= 1.0 + height * inverseSqrt(1.0 + 10.0 * height * height) + 0.85 * height * height;
-    // At shallow angles the short tips hide the troughs. Filter
-    // the broad slope before those troughs turn into long streaks.
+    let height = 0.59 * broad * a.w + 0.88 * mid * b.w + 0.88 * fine * c.w + 0.71 * tips;
+    // Soft attenuation between clumps. Bound the difference even
+    // when the finest fibres land in a valley in both larger layers.
+    out.albedo *= 1.0 + height * inverseSqrt(1.0 + 7.7 * height * height);
     let incidence = clamp(dot(out.normal, view), 0.0, 1.0);
     let roundness = smoothstep(0.32, 0.83, incidence);
-    let slope = (0.016 + 0.033 * roundness) * broad * course * (transpose(grain) * a.xyz)
-        + (0.035 + 0.11 * roundness) * mid * (transpose(spin) * b.xyz) + (0.19 - 0.15 * roll) * fine * (grain * c.xyz);
+    let slope = (0.081 + 0.170 * roundness) * broad * crown
+        + (0.084 + 0.17 * roundness) * mid * (transpose(spin) * b.xyz) + 0.15 * fine * (grain * c.xyz);
     let tangent = slope - dot(slope, n) * n;
     let nap = tangent * inverseSqrt(1.0 + 8.0 * dot(tangent, tangent));
     let tilt = (draw.enu_from_part * vec4<f32>(nap, 0.0)).xyz;

@@ -260,7 +260,8 @@ def strike_hardware(part, fixings, out, end):
     bracket.box(.519*out+face+.0006*Y+.552*Z,(.041,.0017,.042),.004,2)
     for u in (.505,.523):
         dimple(part,u*out+face+.0014*Y+.539*Z,Y)
-    stop = .499*out+face+.591*Z+.004*Y
+    # Recess the fixing behind the rear stile when the door shuts.
+    stop = .521*out+face+.585*Z+.00025*Y
     plate.box(stop+.003*Y,(.015,.004,.026),.004,2)
     part("JambEnamel","StrikeFixings/Tab").box(stop+.006*Y+.004*Z,(.013,.003,.021),.004,1)
     screw(fixings,stop+.0076*Y,Y,.00245)
@@ -335,7 +336,7 @@ def entry(part, fixings, side, flange):
     primer.box(.521*out+(end+.0139)*Y+.601*Z,(.008,.0006,.004),.0005,1)
     # Measured projected spacing on the forward-facing flange of 0399.
     for y0 in np.arange(-.459, 0. if side < 0 else .141, .041):
-        p = (.505+.014*(y0+.46))*out+y0*Y+(top-.006)*Z
+        p = (.513+.014*(y0+.46))*out+(y0+.005)*Y+(top-.006)*Z
         dimple(part,p,-Z)
     if side < 0:
         # Broader rolled heads in the light-coloured hinge channel.
@@ -364,7 +365,7 @@ def entry(part, fixings, side, flange):
 
 def channel(part, side):
     """Aluminium screw strip against the rolled shoulder and the fixed B post."""
-    y = np.linspace(-.496,.190,26)
+    y = np.linspace(-.488 if side > 0 else -.496,.190,26)
     if side < 0:
         y = np.r_[y[:-4], np.linspace(y[-4], .190, 9)]
     x,z = rail(y)
@@ -401,7 +402,7 @@ def channel(part, side):
     spring = np.sin(np.pi*(y-y.min())/np.ptp(y))**.7
     # The thin edge of the quarter garnish follows the pressed shoulder.
     # Only the return behind it is wide at the joint with the B post.
-    width = .006 + .030*spring
+    width = .006 + .027*spring
     loops = [np.column_stack((side*(x-a*width),y,z+b)) for a,b in (
         (-.10,-.007),(.83,-.004),(.98,-.002),(1.,.002),(.99,.005),(.90,.007),(-.10,.004))]
     section(part("RailPaint","QuarterHeader"),np.stack(loops,axis=1))
@@ -423,7 +424,7 @@ def channel(part, side):
         # Keep the outboard return against the painted flange even
         # where the inboard face turns in to meet the rail.
         depth = .489-.004*f**3-inset
-        u,v = rounded(.054+.037*f**3,depth,.0055,3).T
+        u,v = rounded(.054+.037*f**3,depth,.006,3).T
         loops.append(np.array([side*(inset+.5*depth),-.604-.004*f,z])
                      + np.outer(u,Y)+np.outer(v,X))
     section(part("PostVinyl","CentrePillar"),loops)
