@@ -85,14 +85,17 @@ def supports(assembly, side, hand, wing):
     # Both springs share the same rolled joint. The port drawing sets its pitch.
     shift = .001 * FIXTURES["cuff"]["inboard_mm"]
     lap_shift += shift * (outer - end) / abs(outer[0] - end[0])
+    # The rear flat of the spring fairing continues straight below the
+    # boot. Keep the hidden end under the socket rather than flaring it.
     for t, w, h in [
         (-0.029, 0.226, 0.127),
         (0, 0.22, 0.115),
-        (0.035, 0.195, 0.095),
-        (0.09, 0.159, 0.072),
-        (0.16, 0.155, 0.069),
-        (0.31, 0.148, 0.065),
-        (0.5, 0.137, 0.062),
+        (0.035, 0.175, 0.082),
+        (0.09, 0.163, 0.072),
+        (0.14, 0.159, 0.070),
+        (0.16, 0.157, 0.069),
+        (0.31, 0.147, 0.065),
+        (0.5, 0.134, 0.062),
         (0.69, 0.113, 0.06),
         (0.82, 0.108, 0.058),
         (0.859, 0.105, 0.055),
@@ -110,11 +113,17 @@ def supports(assembly, side, hand, wing):
         # Both flanks in 0435 and 0458 trail the root-to-axle chord.
         # Return to the measured cuff ahead of the outboard fasteners.
         aft += np.interp(t, [0, .16, .5, .69, .82], [0, .008, .010, .005, 0])
+        # 0435 and 0437 give the broad face and the straight cuff line.
+        # Fade into the measured outboard joint before the hose clamp.
+        flat = np.interp(t,[.06,.16,.69,.90],[0,1,1,0])
+        across = s*(1+.22*c)
+        across = across + flat*(np.clip(1.15*across,-.98,.98)-across)
         rings.append(
             (end - center - np.interp(t, [.50, .69, .82], [0, .55, 1]) * (outer - center)) * (t - 1)
             + lap_shift * np.interp(t, [.65, .80, .901, 1], [0, 1, 1, 0])
             + np.outer(0.5 * w * c - aft, Y)
-            + np.outer(side * 0.5 * h * s * (1 + 0.22 * c), Z)
+            + np.outer(side * 0.5 * h * across, Z)
+            + np.interp(t,[0,.17,.45,.68,.86],[0,.002,.004,.005,0])*Z
         )
     spring.loft(rings)
     undercarriage.brake_line(assembly, side, hand, center, end)
@@ -218,6 +227,17 @@ def socket(assembly, wall, side, mount, lip, throat, direction, gear=False):
         v = 1-t
         rings.append(v**3*heel + 3*t*v*v*land(.65,.0034) +
                      3*t*t*v*guide + t**3*throat)
+    if gear:
+        # Tight return and shadow under the straight cut, normal to
+        # the strut. Retain the full relief through the spring stroke.
+        axis = np.array([side,.0,-.53])
+        offset = np.outer((throat-throat.mean(0))@unit(axis),unit(axis))
+        rim = throat-.75*offset
+        rings[-2] = .5*(rings[-3]+rim)
+        rings[-1] = rim
+        throat = rim
+        hardware("DoorSeal","SpringSeam").sweep(
+            rim+.001*direction,.00068,direction,8,closed=True)
     rings.append(throat+.002*direction)
     mount.loft(rings)
     for index in (2,8,12,18):
@@ -242,7 +262,7 @@ def strut_shoe(assembly, wall, side, strut, root, direction, section):
     # The boot wraps the sprung leg at its neutral exit, clear of the tread post.
     y = -.462 + .131*c
     z = .010 + side*.085*s + .012*c
-    neck = np.array([side*.592,-.458,-.575])
+    neck = np.array([side*.592,-.470,-.560])
     tube = neck + np.outer(.083*c,Y) + np.outer(side*.039*s*(1+.22*c),Z)
     socket(assembly,wall,side,gear,np.c_[y,z],tube,unit(side*X+.12*Y-.53*Z),True)
 
@@ -532,7 +552,7 @@ def sump(hw, wing, heads, s):
             heads.head(*wing.seat(xy, -1), radius * .001)
     panel = hw("Seam", "SparSeam")
     if s < 0:
-        lap(panel, wing, -1, fixture_xy("lap_start"), fixture_xy("lap_end"), .24)
+        lap(panel, wing, -1, fixture_xy("lap_start"), fixture_xy("lap_end"), .24, step=.028)
     else:
         lap(panel, wing, -1, (.7833, -.5194), (.9553, -.5194), .48)
     p, n = wing.seat(drain, -1)
@@ -870,9 +890,12 @@ def tail_root_covers(assembly):
         # 0469. A broad bedding strip sits against the cone.
         # The white rolled hem on its outboard edge is much narrower.
         weight = _nose_weight(path[:, 1])
-        rubber = .0022 + .0052*weight
-        hw("DoorSeal", "RootGasket").sweep(path + .0005*side*X, rubber, X, 6)
-        hw("WhitePaint", "RootFlange").sweep(path + (.004+.0038*weight[:,None])*side*X, .00085, X, 4)
+        wear = .00037*np.sin(stations*530)+.00023*np.sin(stations*347)
+        rubber = .0034 + (.0067+wear)*weight
+        # Broad weathered bedding on the cone, with a slim outboard flange.
+        gasket = path + (.0012+.0011*weight[:,None])*side*X
+        hw("DoorSeal", "RootGasket").sweep(gasket, rubber, X, 12)
+        hw("WhitePaint", "RootFlange").sweep(path + (.005+.0068*weight[:,None])*side*X, .00085, X, 4)
         dorsal_saddle(hw, side, section, fixed, wall, fin)
 
 
@@ -897,7 +920,9 @@ def dorsal_saddle(hw, side, section, fixed, wall, fin):
         x = np.interp(y, ends, land)
         foot = fixed.point((side*x, y), 1)
         edge = []
-        for z in np.linspace(.500, foot[2]+.0013, 24):
+        # The forward return is lower at the starboard post in 0453.
+        height = .500 - .002*np.clip((y+4.48)/.25,0,1)
+        for z in np.linspace(height, foot[2]+.0013, 24):
             width = 0
             for skin in (fin, wall):
                 try:
@@ -959,7 +984,7 @@ def root_sheet(moving, skin, pressed, side):
     # Two pressings end against the diagonal cut. Each crown dies into
     # the flat before its shoulder would pass through the edge of the skin.
     for face in (-1, 1):
-        for start, end, length in ((.111, .116, .113), (.190, .197, .313)):
+        for start, end, length in ((.111, .116, .104), (.190, .197, .280)):
             sections = []
             for aft, h in ((.020, 0), (.030, .0033), (length-.023, .0033),
                            (length-.010, .0021), (length, 0)):

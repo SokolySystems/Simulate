@@ -451,6 +451,15 @@ def moving(x,flap,bead):
         drop += .0046*roll**2*(3-2*roll)
         for face in (lo,hi):
             face[:5,2] -= drop*np.array([1,.91,.47,.065,0])
+    # 0454 and 0455. The fold projects aft as well as down.
+    # Run the camber out before the spar and keep the track relief fixed.
+    droop = .0092 if flap else .0044
+    for face, sign in ((hi, 1), (lo, -1)):
+        face[:4,2] -= droop * np.array([1., .948, .55, .10])
+        face[0,2] -= sign * (gap[0] - .00245) / 2
+        # Die closes abruptly on the flat land ahead of the fastener row.
+        face[1,1] = face[0,1] + .011
+        face[1,2] = face[0,2] + sign * (.001 + bead)
     return jig(np.vstack([lo,hi[-2::-1]]))
 
 

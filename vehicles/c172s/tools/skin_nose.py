@@ -614,7 +614,9 @@ def bowl_normals(assembly):
     weight[:len(p)] = 0.
     use = weight > 0
     gap = face[use,None,:] - face[None,:,:]
-    kernel = np.exp(-np.sum(gap*gap,axis=2)/.00092)
+    # Broaden the reflection over both cheeks without averaging
+    # normals from the inlet wall or the turned filter frame.
+    kernel = np.exp(-np.sum(gap*gap,axis=2)/.00195)
     field = unit(kernel @ shades)
     mix = weight[use,None]
     shades[use] = unit(shades[use] + mix*(field-shades[use]))
@@ -975,7 +977,22 @@ def accessories(assembly):
                 seat_heel(section, span, s)
             rings.append(section)
         for start, end, finish in [(0, 14, blade), (14, 15, white), (15, 16, blade), (16, 22, white)]:
-            finish.loft(rings[start : end + 1], caps=False)
+            # Hermite spans preserve the socket, colour breaks, chord
+            # and tip stations. Include the same intermediate airfoils
+            # on the advancing and retreating edges.
+            loft = []
+            for j in range(start,end):
+                a,b = rings[j:j+2]
+                loft.append(a)
+                if not 6 <= j < 14:
+                    continue
+                length = b[0,0]-a[0,0]
+                u,v = rings[j-1],rings[j+2]
+                m = (b-u)*length/(b[0,0]-u[0,0])
+                n = (v-a)*length/(v[0,0]-a[0,0])
+                for t in (.25,.50,.75):
+                    loft.append(a+(b-a)*t*t*(3-2*t)+t*(1-t)*((1-t)*m-t*n))
+            finish.loft([*loft,rings[end]],caps=False)
         blade.cap(rings[0][::-1])
         white.cap(rings[-1])
         from skin_wear import blade_wear

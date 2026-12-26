@@ -35,10 +35,12 @@ def lap(mesh, host, side, start, end, scale=1.0, step=.048):
     length = np.linalg.norm(delta)
     across = delta[::-1] * [-1, 1] / length
     offsets = np.linspace(start, end, max(2, round(length / step) + 1))
-    rows = [
-        [host.point(uv + scale * d * across, side, scale * h) for uv in offsets]
-        for d, h in ((0, -0.00022), (0, 0.00114), (0.0012, 0.00114), (0.0025, 0.00024))
-    ]
+    profile = ((0, -.00012), (.00012, .00062), (.00078, .00070), (.00194, .00017))
+    if host.axis == 2 and side > 0 and scale == .65:
+        # A shallow rolled band across the crown catches the sky.
+        profile = ((0, -.00014), (.00024, .00038), (.00218, .00065), (.00330, -.00008))
+    rows = [[host.point(uv+scale*d*across,side,scale*h) for uv in offsets]
+            for d,h in profile]
     grid(mesh, rows, side < 0)
 
 
@@ -190,10 +192,10 @@ def flight(assembly, base):
         for y in (-4.775, -4.656, -4.482):
             run(tail, stab, -1, (0.226 * s, y), (1.467 * s, y), 0.036)
         # Continuous upper lap, running back from the cone to the tip.
-        line = [stab.point((s*x, -4.273 - .120*x), 1, .00036)
+        line = [stab.point((s*x, -4.266 - .120*x), 1, .00036)
                 for x in np.linspace(.185, 1.533, 76)]
         parting = assembly.group("Airframe/TailServices", "cabin_exterior")
-        parting("LapEdge", "StabilizerLap").sweep(line, .00030, Y, 4)
+        parting("LapEdge", "StabilizerLap").sweep(line, .00042, Y, 8)
         for z in (0.195, 0.611, 1.158, 1.28):
             run(tail, fin, s, (fin_aft(z) + 0.055, z), (-4.266 - 0.722 * z, z), 0.034)
         for z in np.linspace(0.162, 1.29, 32):
@@ -222,10 +224,12 @@ def flight(assembly, base):
             for x in np.linspace(a + 0.017, b - 0.017, round((b - a) / 0.035)):
                 for sign in (-1, 1):
                     front = wing_control(x, name == "Flap")[0]
-                    for d in (0.01, 0.91 * (front - wing_edges(x)[1])):
+                    # The fastener row follows the rolled edge.
+                    aft_row = .0083
+                    for d in (aft_row, 0.91 * (front - wing_edges(x)[1])):
                         if d > .02 and any(abs(x-u)<.034 for u in (*wd.HINGES[name],wd.sockets.rod_mm[0][0]*.001,wd.flap.push_ws*wd.INCH)):
                             continue
-                        place = buttons.flush if sign>0 else buttons.head
+                        place = buttons.flush if sign>0 and d>.02 else buttons.head
                         place(*host.seat([x * s, wing_edges(x)[1] + d] - origin[:2], sign))
 
 
@@ -371,7 +375,9 @@ def surveyed_laps(assembly, table):
                           [-4302,908],[-4309,919],[-4304,934],[-4281,958]])
     for hand in (-1,1):
         joint = assembly.group("Airframe/TailServices","cabin_exterior")
-        lap(joint("LapEdge","DorsalJoint"), fin, hand, (-4.166,.500), (-4.151,.759), .82, .019)
+        foot = .498
+        for y in (-4.166,-4.162):
+            lap(joint("LapEdge","DorsalJoint"),fin,hand,(y,foot),(y+.015,.759),.66,.012)
         lap(seam, fin, hand, (-4.151,.759), (-3.908,.784), .76, .016)
         for a,b in zip(path,path[1:]):
             lap(seam, fin, hand, a, b, .76, .016)
@@ -392,6 +398,9 @@ def diagonal_laps(assembly, fin, seam, rows):
     for side in (-1,1):
         route = .001*np.array([[float(r["y_mm"]),float(r["z_mm"])] for r in rows
                               if r["surface"]=="Airframe/Fin" and int(r["side"])==side])
+        foot = .498
+        route = np.vstack(([-4.195,foot],[-4.195,.509],[-4.196,.513],
+                           [-4.198,.517],[-4.201,.521],route[1:]))
         for a,b in zip(route,route[1:]):
             lap(seam,fin,side,a,b,.77,.018)
         # The two sets of 32 buttons were punched before the final section

@@ -370,8 +370,8 @@ def upholstery(leaf, side, door):
     cards, ledge, welt = [], [], []
     for y, bottom in [(-544, -311), (-541, -330), (-533, -350), (-519, -362),
                       (-495, -365), (-450, -367), (-350, -368), (-215, -368),
-                      (-90, -368), (0, -368), (86, -368), (152, -368), (190, -368),
-                      (205, -365), (216, -354), (224, -335), (228, -309), (229, -280)]:
+                      (-90, -368), (0, -368), (86, -368), (152, -364), (183, -358),
+                      (202, -347), (216, -330), (224, -313), (228, -295), (229, -280)]:
         # Lower leading edge inclines forward under the latch. Both faces
         # lie above the threshold when the door swings outward.
         crown = door.crown

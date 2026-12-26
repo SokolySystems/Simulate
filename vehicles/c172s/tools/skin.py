@@ -52,7 +52,8 @@ FINISHES.update(
         "Carbon": ((.009, .008, .008), .02, .91),
         "QuarterSeal": ((.215, .224, .236), .0, .64),
         "BayPaint": ((.175, .162, .15), .04, .71),
-        "Rivet": ((0.701, 0.707, 0.724), 0.13, 0.258),
+        "ChippedRed": ((.178,.012,.025), .01, .46),
+        "Rivet": ((0.618, 0.629, 0.650), 0.155, 0.315),
         "Baffle": ((0.065, 0.066, 0.068), 0.34, 0.51),
         "HeaderBond": ((.009, .012, .016), 0., .24),
         "ValveAlloy": ((.408, .318, .214), .49, .52),
@@ -89,7 +90,7 @@ FINE = ("BeamGlass", "BeaconLight", "TailLight",
         "ForkDust", "ForkChips", "EdgeRub", "AxleStain", "KnuckleStain",
         "CableFairlead", "CableWire", "CableSleeve", "Shank",
         "HoseBand", "RustRidge", "TailFerrule", "LensFlutes",
-        "WebReturn", "BracketRivets", "HingeNut", "HingeRace", "BronzeRace", "SocketHem", "SocketHeel", "SocketFloor",
+        "FoldSeam", "FoldLip", "WebReturn", "BracketRivets", "HingeNut", "HingeRace", "BronzeRace", "SocketHem", "SocketHeel", "SocketFloor",
         "RivetDishes", "SumpTrace", "PinTrace", "FillerWear", "FilletWashers",
         "StaticPlate", "ExposedHeads", "HingeLeaf", "StepTread", "StepWorn",
         "PressingsRib", "StaticLegend", "StaticPlacard", "Fasteners", "Pressings",
@@ -198,6 +199,8 @@ def build(output, inside=None):
     skin_access.install(assembly)
     skin_access.upper_joints(assembly)
     skin_features.install(assembly)
+    from skin_baggage import fair_lower_corner
+    fair_lower_corner(assembly)
     skin_nose.bowl_normals(assembly)
     skin_bowl.install(assembly)
     skin_rivets.tail_ports(assembly)
@@ -214,9 +217,12 @@ def build(output, inside=None):
     skin_fittings.rudder_drive(assembly)
     skin_post.install(assembly)
     skin_finish.sheet(assembly)
+    skin_finish.post_lap(assembly)
+    skin_finish.spring_line(assembly)
     for mesh in assembly.meshes.values():
         compact(mesh)
         crease_normals(mesh)
+    skin_finish.domes(assembly)
     assembly.write()
     skin_doors.pivots(stage)
     mount = UsdGeom.Xform.Define(stage, "/C172/Airframe/Doors/Baggage")

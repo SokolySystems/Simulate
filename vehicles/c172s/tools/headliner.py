@@ -163,6 +163,14 @@ def sheet(x, y):
     cup = np.hypot((a-.396)*2.12, y+.407)
     seat = .735 - 1.9*(a-.396)
     cup_draw = (seat-z)*inside(cup-.038,.016)
+    # Compress the cloth under the edge of the console. The two lands
+    # meet just above the rolled corner, with no visible vertical wall.
+    axis = console_axis(y)
+    span = abs(x-axis)
+    land = inside(span-.111,.032)*inside(.047-span,.023)
+    land *= inside(y-.154,.033)*inside(-.799-y,.040)
+    reveal = .0022 + .006*bell(y+.431,.130)
+    z -= land*.003*np.logaddexp(0, (z-fascia(y)-reveal)/.003)
     return z + cup_draw - .010*bell(cup-.054,.018)
 
 
@@ -235,12 +243,29 @@ def refine_bends(p, f):
 
 
 def tangents(p):
-    """Inward normals of the pressing, averaged across 8 mm of tool surface."""
+    """Inward normals of the pressing, using a broader stencil over the forward radius."""
     x,y = p[:,:2].T
-    h = .004
+    h = .004 + .004*bell(y-.010,.055)*bell(abs(x)-.34,.072)
     dx = sheet(x+h,y)-sheet(x-h,y)
     dy = sheet(x,y+h)-sheet(x,y-h)
-    return unit(np.column_stack((dx,dy,np.full(len(p),-2*h))))
+    return unit(np.column_stack((dx,dy,-2*h)))
+
+
+def turn_normals(points, normals):
+    """Average the vinyl tangents over the tight inner turn of the port recess."""
+    # The inner die has a 46 mm radius. Over the turn the roll changes
+    # direction within one chord. Average the neighbouring tangent planes
+    # on the sheet after simplification so the diagonal cannot form a glint.
+    x, y = points[:, :2].T
+    distance = np.hypot(x+.211, y+.0385)
+    weight = bell(distance-.046, .023)*inside(-.210-x,.012)*inside(-.038-y,.012)
+    selected = weight > .001
+    arc = points[selected]
+    angles = np.arange(12) * (np.pi/6)
+    ring = .012*np.column_stack((np.cos(angles), np.sin(angles), np.zeros(12)))
+    samples = tangents((arc[:,None]+ring).reshape(-1,3)).reshape(-1,12,3)
+    normals[selected] += weight[selected,None]*(samples.mean(axis=1)-normals[selected])
+    normals[selected] = unit(normals[selected])
 
 
 def simplify(p, f, normals, loop, sag, slope):
@@ -329,12 +354,20 @@ def shell(part):
     # Keep matching triangulations on both sides so every vertical
     # section remains 2 mm thick, even in the outlet pressings.
     used, faces = simplify(p, f, normals, loop, .00053, .074)
+    turn_normals(p, normals)
     liner.add(p[used], faces, normals[used])
     liner.add(outer[used], faces[:,::-1], -normals[used])
     rim = np.vstack((p[loop],outer[loop]))
     a = np.arange(len(loop))
     b = np.roll(a,-1)
     liner.add(rim,triangles(a,b,b+len(a),a+len(a)))
+
+
+def console_axis(y):
+    """Return the skirt to the centreline behind the rear dome (0400)."""
+    shoulder = .0346 * inside(y+.636,.086)
+    shoulder -= .012 * inside(y+.731,.043) + .021 * inside(y+.812,.018)
+    return shoulder - .009 * bell(y+.16,.177)
 
 
 def fascia(y):
@@ -376,18 +409,19 @@ def console(part):
         # The aft-facing view sees a fuller starboard corner over
         # the speaker. Keep the screw land and port tangent fixed.
         flare = .0016*bell(y-.071,.087) + .00255*bell(y+.063,.099)
-        width += flare
+        width += flare - .004*bell(y+.792,.065)
         h = fascia(y)
         # Keep the narrow reveal independent of the buried side of
         # the tray. A single tall quad here interpolated baked light
         # from behind the sheet across each diagonal of the skirt.
-        axis = flare + .0346*inside(y+.636,.086) - .009*bell(y+.16,.177)
+        axis = flare + console_axis(y)
         left, right = sheet(axis + width*np.array([-1., 1.]), y)
         # Let the narrow flange continue the tangent of the long lip
         # across the local step beneath the forward spar.
-        left += .001*bell(y-.081,.051)
+        left, right = max(h+.0033,left), max(h+.0033,right)
         # Only the exposed lower corners need the rolled section.
-        u,v = rounded(2*width, .020, .0065, 4)[:10].T
+        radius = .0015 + .0018*bell(y-.035,.146)
+        u,v = rounded(2*width, .020, radius, 4)[:10].T
         z = np.r_[h+.010-v, left-.0006, left+.003, right+.003, right-.0006]
         u = np.r_[u, -width, -width-.006, width+.006, width]
         # Round the end toward the screw and return the skirt behind
@@ -397,7 +431,7 @@ def console(part):
         z += end * (.0026 + .0010*np.cos(41*u))
         # The starboard flange rolls down over the edge of the
         # reading light tray before it turns up to the headlining.
-        z[:4] -= .0023*bell(y+.036,.155)*np.array([1., 1., .88, .54])
+        z[:4] -= .0018*bell(y+.036,.155)*np.array([1., 1., .88, .54])
         loops.append(np.column_stack((u+axis, tip, z)))
     section(part("ConsoleIvory","Console"),loops)
     screw(part, np.array([.00055,.1642,fascia(.1642)+.0006]), -Z, .00465)
