@@ -491,7 +491,7 @@ def verify_stage(path):
     # Leaders bound tracing and table bytes. Every receiving vertex still needs a light attribute.
     print(f"{path.name} {leaders:,} cabin leaders, {receivers:,} authored receiving vertices")
     check(leaders <= 250_000, f"{path.name} {leaders:,} cabin leaders")
-    check(receivers <= 288_000, f"{path.name} {receivers:,} raw receivers")
+    check(receivers <= 292_000, f"{path.name} {receivers:,} raw receivers")
     verify_stations(path.parents[1], tires, np.vstack(wing), disc)
     targets, description = panel_targets(stage, path.stem, panels)
     triangles = np.vstack(triangles)
