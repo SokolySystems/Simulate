@@ -1,7 +1,7 @@
 //! The same part-local control contract used by the procedural aircraft's USD export.
 
 use glam::DVec3;
-use openusd::{gf, tf::Token, usd::Prim};
+use openusd::{gf, sdf, tf::Token, usd::Prim};
 
 use super::PartRole;
 use crate::MapAdapterError;
@@ -64,6 +64,16 @@ pub(super) fn joints(prim: &Prim, role: PartRole) -> Result<Vec<ControlJoint>, M
         });
     }
     Ok(joints)
+}
+
+/// Whether the composed stage carries the clock and thermometer inserts that
+/// only the conventional 172S panel has.
+pub(super) fn has_early_panel(paths: &[sdf::Path]) -> bool {
+    ["Environment", "Time"].into_iter().all(|insert| {
+        paths
+            .iter()
+            .any(|path| path.as_str().strip_prefix("/C172/Cabin/InstrumentPanel/") == Some(insert))
+    })
 }
 
 /// Bind the seven existing rectangular inserts on the early 172S. The two

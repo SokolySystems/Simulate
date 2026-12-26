@@ -117,7 +117,10 @@ def leather(u, v, across, half, base):
     u = u + (-.010 if base else .010)*np.exp(-(x/.22)**4)
     # Raised piping either side of the inset. The outer bolster rolls
     # over the lower join, under the lap buckle in 0400.
-    bead = .0015*np.exp(-((seam-.0055)/.0025)**2)
+    bead = .0019*np.exp(-((seam-.006)/.004)**2)
+    # Short gathers run away from the tensioned edges, dying out
+    # before the crown of each insert. Offset the two sides.
+    gather += .86*np.sin(255*v+37*u+1.7*np.sin(73*u))*np.exp(-(seam/.037)**2)
     pad += .006*np.exp(-((x-outer-.045)/.069)**2) * (1-broad)
     return u, v, pad + bead + .0012*gather - depth
 
@@ -551,6 +554,9 @@ def headrest(part, back, height, frame=BACK, lift=0.):
             centre += .006*tilt*X
         else:
             centre -= .008 * tilt * Z
+            # The near rear headrest rounds into the padded shoulder,
+            # dropping the inboard end towards the outer seam.
+            centre += (-.009*Z - .007*Y)*np.exp(-((along-.085)/.066)**2)
         return centre + (scale + gather * np.exp(-((d - .116) / .026)**2)) * section * [1, 1, 1.44 if back[0] > 0 else 1.29]
 
     part("PearlHide" if front else "Leather", "Headrests").loft([
@@ -1044,11 +1050,14 @@ FINISHES.update({
     "SeatPile": WOOL,
 })
 # Separate the rear hides from the forward pearl leather used as a
-# reference in 0400. Preserve the common grain and gloss.
+# reference in 0400. Both rear pads use the same hide.
 CABIN_COLOURS.update({
-    ("Leather", "Leather"): (.663, .628, .551),
-    ("Leather", "Headrests"): (.461, .428, .378),
+    ("Leather", "Leather"): (.702, .620, .565),
+    ("Leather", "Headrests"): (.535, .458, .412),
 })
+# Small hides with a broad, soft highlight at the gathered welts.
+FINISHES["Leather"] = (FINISHES["Leather"][0], 0., .344)
+RELIEF["Leather"] = ("leather", .0038)
 RELIEF["FaceWarp"] = ("webbing", .002)
 RELIEF["ReverseWarp"] = ("webbing", .002)
 RELIEF["RearBelt"] = ("webbing", .002)

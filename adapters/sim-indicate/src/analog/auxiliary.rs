@@ -1,7 +1,10 @@
 //! Extra movements on preprinted conventional faces and fixed-width text for
 //! their windows. The mesh supplies the journals, glass and graduated arcs.
 
-use sim_core::InstrumentNeedles;
+use sim_core::{InstrumentNeedles, TickSpan};
+
+mod receivers;
+pub use receivers::ReceiverMotion;
 use sim_core::analog::auxiliary::{Environment, TimeField, Timing, Windows};
 
 #[cfg(test)]
@@ -33,6 +36,10 @@ impl Movements {
     /// Use spare slots 29–31 of this installation, after its twelve
     /// shared layout slots. Never bind these channels on other panels.
     pub fn pose(self, needles: &mut InstrumentNeedles) {
+        write_angles(needles, self.targets());
+    }
+
+    fn targets(self) -> [f64; 9] {
         let sweep = |value: Option<f64>, low: f64, high: f64, side: f64| {
             let deg = value
                 .filter(|x| x.is_finite() && *x >= low)
@@ -40,26 +47,63 @@ impl Movements {
             (side * deg).to_radians()
         };
         let [left, right] = self.usable_gal;
-        needles.set(29, 0, sweep(left, 0., 26.5, -1.));
-        needles.set(29, 1, sweep(right, 0., 26.5, 1.));
         // Cold oil can legitimately be below the first graduation.
         let at_stop = |x: f64| if x.is_finite() { x.max(0.) } else { x };
-        needles.set(29, 2, sweep(self.oil_temp_f.map(at_stop), 0., 250., -1.));
-        needles.set(29, 3, sweep(self.oil_psi.map(at_stop), 0., 120., 1.));
-        // Provisional EGT endpoints, 18 unnumbered divisions, 25 °F each.
-        needles.set(30, 0, sweep(self.egt_f, 1200., 1650., -1.));
-        needles.set(30, 1, sweep(self.flow_gph, 0., 18., 1.));
-        needles.set(30, 2, sweep(self.suction_inhg, 3., 7., -1.));
         // The shunt is centre-zero with no current. Overload stops at the peg.
         let amps = self
             .battery_a
             .filter(|v| v.is_finite())
             .map_or(0., |v| v.clamp(-60., 60.));
-        needles.set(30, 3, sweep(Some(amps), -60., 60., 1.));
-        needles.set(
-            31,
-            0,
+        [
+            sweep(left, 0., 26.5, -1.),
+            sweep(right, 0., 26.5, 1.),
+            sweep(self.oil_temp_f.map(at_stop), 0., 250., -1.),
+            sweep(self.oil_psi.map(at_stop), 0., 120., 1.),
+            // Provisional EGT endpoints, 18 unnumbered divisions, 25 °F each.
+            sweep(self.egt_f, 1200., 1650., -1.),
+            sweep(self.flow_gph, 0., 18., 1.),
+            sweep(self.suction_inhg, 3., 7., -1.),
+            sweep(Some(amps), -60., 60., 1.),
             sweep(Some(f64::from(self.peak_divisions)), 0., 18., -1.),
+        ]
+    }
+}
+
+fn write_angles(needles: &mut InstrumentNeedles, angles: [f64; 9]) {
+    for (i, angle) in angles.into_iter().enumerate() {
+        needles.set(29 + i / 4, i % 4, angle);
+    }
+}
+
+/// Physical hand positions saved with the fitted bank.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct HandMotion {
+    angles: Option<[f64; 9]>,
+}
+
+impl HandMotion {
+    /// Follow independent movements after each plant step. Assume 120°/s
+    /// on the electrical movements. Leave the suction gauge, thermocouple
+    /// and manual reference on their independent drives.
+    pub fn step(&mut self, span: TickSpan, input: Movements) {
+        let targets = input.targets();
+        let travel = span.as_seconds() * 120_f64.to_radians();
+        let angles = self.angles.get_or_insert(targets);
+        for (i, (position, target)) in angles.iter_mut().zip(targets).enumerate() {
+            *position = if matches!(i, 4 | 6 | 8) {
+                target
+            } else {
+                *position + (target - *position).clamp(-travel, travel)
+            };
+        }
+    }
+
+    /// Project a frozen sample, parking absent movements.
+    pub fn pose(&self, needles: &mut InstrumentNeedles) {
+        write_angles(
+            needles,
+            self.angles
+                .unwrap_or_else(|| Movements::default().targets()),
         );
     }
 }
@@ -153,7 +197,6 @@ impl Window {
     }
 
     fn message(self, line: &mut Line, windows: &Windows) {
-        use std::fmt::Write;
         let w = windows.warnings;
         line.lit = true;
         // Assumed dimmer ratio. Keep the side letters at fixed positions.
@@ -173,19 +216,18 @@ impl Window {
                     (w.vacuum, "VAC")
                 };
                 if l || r {
-                    let _ = write!(
-                        line,
+                    line.print(format_args!(
                         "{} {word} {}",
                         if l { 'L' } else { ' ' },
                         if r { 'R' } else { ' ' }
-                    );
+                    ));
                 }
             }
             Self::Oil if w.oil => {
-                let _ = line.write_str("OIL PRESS");
+                line.print(format_args!("OIL PRESS"));
             }
             Self::Volts if w.volts => {
-                let _ = line.write_str("VOLTS");
+                line.print(format_args!("VOLTS"));
             }
             _ => {}
         }
@@ -193,32 +235,35 @@ impl Window {
 }
 
 impl Line {
+    /// Appends text. The row truncates at its end and never reports an error.
+    fn print(&mut self, text: std::fmt::Arguments<'_>) {
+        let written = std::fmt::Write::write_fmt(self, text);
+        debug_assert!(written.is_ok(), "a row accepts any text");
+    }
+
     fn environment(&mut self, value: Option<Environment>) {
-        use std::fmt::Write;
         match value {
             Some(Environment::Volts(v)) if v.is_finite() => {
-                let _ = write!(self, "{v:4.1} E");
+                self.print(format_args!("{v:4.1} E"));
             }
             Some(Environment::Celsius(v)) if v.is_finite() => {
-                let _ = write!(self, "{v:4.0} C");
+                self.print(format_args!("{v:4.0} C"));
             }
             Some(Environment::Fahrenheit(v)) if v.is_finite() => {
-                let _ = write!(self, "{v:4.0} F");
+                self.print(format_args!("{v:4.0} F"));
             }
             _ => {}
         }
     }
 
     fn counter(&mut self, tenths: Option<u32>) {
-        use std::fmt::Write;
         if let Some(t) = tenths {
             self.rgb = [0.86, 0.84, 0.77];
-            let _ = write!(self, "{:04}.{}", (t / 10) % 10_000, t % 10);
+            self.print(format_args!("{:04}.{}", (t / 10) % 10_000, t % 10));
         }
     }
 
     fn time(&mut self, value: Option<TimeField>) {
-        use std::fmt::Write;
         let Some(field) = value else { return };
         let label = match field.mode {
             Timing::Universal => "UT",
@@ -226,7 +271,7 @@ impl Line {
             Timing::Flight => "FT",
             Timing::Elapsed => "ET",
             Timing::Test => {
-                let _ = self.write_str("88:88 UT LT FTET");
+                self.print(format_args!("88:88 UT LT FTET"));
                 return;
             }
         };
@@ -235,7 +280,7 @@ impl Line {
         } else {
             field.seconds / 60
         };
-        let _ = write!(self, "{:02}:{:02} {label}", n / 60, n % 60);
+        self.print(format_args!("{:02}:{:02} {label}", n / 60, n % 60));
         if let Some(digit) = field.hide_digit {
             let pos = usize::from(digit);
             if let Some(cell) = self.bytes.get_mut(pos + usize::from(pos >= 2)) {

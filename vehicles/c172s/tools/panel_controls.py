@@ -714,7 +714,7 @@ def power_controls(assembly, fixed, fascia, power_travel, flap_step):
                 (.022,.007),(.0245,.007),(.0255,.0065),(.0256,.00355),(.006,.00355)
             ], 28, True)
             grip = center - .0702 * Y
-        radius = .00332 if finish == "Yoke" else .00313
+        radius = .00312 if finish == "Yoke" else .00313
         group("PolishedRod", "Chrome").bar(grip, mount, radius, 32)
         # Burnished tracks cut lengthwise by the packing. Keep the marks
         # on the sliding shafts so they disappear into the bush at full in.
@@ -723,21 +723,23 @@ def power_controls(assembly, fixed, fascia, power_travel, flap_step):
             group("SatinNickel", "Tracks").bar(q, q + length * Y, .000049, 5)
         if finish == "Yoke":
             group("Alloy", finish).revolve(grip, Y, [
-                (-.025, .014), (-.024, .0165), (-.021, .0187), (-.017, .0195),
-                (-.011, .0193), (-.006, .0173), (-.002, .012), (.002, .009), (.014, .008)
+                (-.025, .0129), (-.024, .0146), (-.021, .0164), (-.017, .0174),
+                (-.011, .0172), (-.006, .0157), (-.002, .012), (.002, .009), (.014, .0087)
             ], 44)
         else:
-            group(finish).revolve(grip, Y, [
-                (-.025, .014), (-.023, .018), (-.007, .018), (0, .012), (.009, .010),
-                (.024, .010), (.026, .009)
-            ], 36)
-            for i in range(12):
-                a = i * np.pi / 6
-                radial = X * np.cos(a) + Z * np.sin(a)
-                group(finish).box(grip + .018 * radial - .015 * Y, (.006, .016, .005),
-                                  .0015, 3, (radial, Y, np.cross(radial, Y)), .001)
+            # Six broad scallops, continuous around the shoulder. The
+            # push button projects through the inset land in the centre.
+            a = np.arange(60) * np.pi / 30
+            lobe = np.clip((np.cos(6*a) - .31)/.69, 0., 1.)
+            radial = np.outer(np.cos(a), X) - np.outer(np.sin(a), Z)
+            sections = [(-25, 12.5, 0), (-24.7, 14.4, 0), (-23.5, 15.6, .65),
+                        (-22, 16, 2.2), (-20, 16, 2.7), (-7, 16, 2.7),
+                        (-5, 15.9, 2.2), (-3, 15, .6), (0, 12, 0), (9, 10, 0),
+                        (24, 10, 0), (26, 9, 0)]
+            group(finish).loft([grip + .001*(y*Y + (r+d*lobe[:, None])*radial)
+                                for y, r, d in sections])
             group("Alloy", "Nylon").revolve(
-                grip - .025 * Y, -Y, [(0, .0102), (.004, .010), (.005, .009)], 28)
+                grip - .025 * Y, -Y, [(0, .0113), (.004, .011), (.005, .0096)], 28)
 
     flap_gate(assembly, fixed, fascia, flap_step)
 
@@ -745,39 +747,51 @@ def power_controls(assembly, fixed, fascia, power_travel, flap_step):
 def flap_gate(assembly, fixed, fascia, step):
     """0395, 0409 and 0412. The gap from UP to 10 is longer than the next two."""
     extra = .0089
-    fixed("Scuffed").box((.178, .595, -.075), (.048, .002, .064), .003, 4)
-    fixed("AnodizedBlack").box((.178, .5937, -.075), (.038, .0008, .054), .003, 4)
-    fixed("HardRubber").box((.1785, .592, -.071), (.018, .002, .038), .003, 3)
-    fixed("Yellow").box((.169, .591, -.080), (.002, .001, .018), .001, 3)
-    fixed("Ivory").box((.169, .591, -.063), (.002, .001, .016), .001, 3)
+    fixed("Scuffed").box((.178, .595, -.07455), (.048, .002, .0631), .003, 4)
+    fixed("AnodizedBlack").box((.178, .5937, -.07455), (.0468, .0008, .0619), .003, 4)
+    # Recess, rolled edge and one-piece dogleg speed scale in the slot.
+    fixed("Charcoal", "GateLip").box((.1767,.593,-.0745), (.0187,.0007,.044), .0021, 3)
+    fixed("HardRubber", "GateSlot").box((.1767,.5924,-.0745), (.0178,.0008,.043), .002, 3)
+    fixed("Yellow").box((.1697, .5916, -.081), (.00158, .001, .015), .00039, 3)
+    fixed("Ivory").box((.1697, .5916, -.064), (.00158, .001, .015), .00039, 3)
     for i in range(4):
-        z = -.0567 - (i * step + extra if i else 0)
-        assembly.display(fascia + f"/Placards/Flap{i}", (.1641, .593, z), .0076, .0046, f"{10 * i}°")
-        fixed("Ivory").box((.1605, .592, z), (.001, .001, .0005))
-        fixed("HardRubber").bar((.187, .593, z), (.187, .591, z), .0025, 14)
-    for text, z in (("WING", -.064), ("FLAPS", -.0889)):
-        assembly.display(fascia + "/Placards/" + text, (.1586, .593, z), .004, .020, "\n".join(text))
-    for name, text, z, color in (("Upper", "1\n1\n0", -.062, "ScaleBlue"),
-                                  ("Lower", "8\n5", -.080, "Ivory")):
-        path = fascia + "/Placards/Arc" + name
-        assembly.display(path, (.1732, .589, z - .0024), .0056, .018, text)
-        assembly.metadata[path] = color, "display_surface", (), text
+        z = -.05655 - (i * step + extra if i else 0)
+        assembly.display(fascia + f"/Placards/Flap{i}", (.1646, .593, z), .0072, .0044, f"{10 * i}°")
+        fixed("Ivory").box((.161, .592, z), (.00075, .001, .00042))
+    for text, z in (("WING", -.0635), ("FLAPS", -.0895)):
+        assembly.display(fascia + "/Placards/" + text, (.1593, .593, z), .0036, .019, "\n".join(text))
+    scale = []
+    for z, right in ((-95.5, 182), (-93, 181), (-80, 178.8), (-76, 178),
+                     (-74, 177), (-72, 176), (-55, 176)):
+        scale.append(.001*np.array([(171,589,z), (right,589,z), (right,591,z), (171,591,z)]))
+    fixed("Ivory", "GateScale").loft(scale)
+    fixed("ScaleBlue").box((.1735, .589, -.064), (.005, .0002, .0178))
+    # The tiny white 110 is painted on blue. The 85 is printed in black.
+    for z in (-.060, -.064):
+        fixed("Ivory", "BandNumerals").box((.1735, .5889, z), (.00039, .0002, .0024))
+    fixed("Ivory", "BandNumerals").revolve(
+        np.array([.1735,.5889,-.068]), -Y, [(0,.001), (.00016,.001),
+                                          (.00016,.00067), (0,.00067)], 12, True)
+    path = fascia + "/Placards/ArcLower"
+    assembly.display(path, (.1748, .58885, -.0816), .0030, .0078, "8\n5")
+    assembly.metadata[path] = "Ivory", "display_surface", (), "8\n5"
     for x in (.1596, .1962):
         for z in (-.04962, -.10095):
-            retaining_screw(fixed, np.array([x, .5942, z]), -Y, .0032, seated=True)
-    legend(assembly, "Flaps", "AVOID SLIPS WITH", 176.05, -108.12, 41.3, 4.62, .5936, horizontal=.165)
-    legend(assembly, "FlapsExtended", "FLAPS EXTENDED", 176.05, -112.72, 41.3, 4.62, .5936, horizontal=.149)
+            retaining_screw(fixed, np.array([x, .5942, z]), -Y, .00348, seated=True,
+                            head="Tarnish" if z < -.08 else "Fasteners")
+    legend(assembly, "Flaps", "AVOID SLIPS WITH", 176.9, -108.04, 41.3, 4.1, .5936)
+    legend(assembly, "FlapsExtended", "FLAPS EXTENDED", 176.9, -112.4, 41.3, 4.1, .5936)
     flap = assembly.group(
         "Cabin/Controls/Flap", "cockpit_control",
         [("flap_selector", (0, 0, 0), -Z, step, True),
          ("flap_selector_off_up", (0, 0, 0), -Z, extra, True)],
     )
-    flap("Chrome").bar((.181, .591, -.055), (.181, .553, -.060), .0026, 16)
+    flap("Chrome").bar((.181, .591, -.055), (.181, .556, -.0593), .0019, 16)
     # Shallow wing section. The root dives into the slot and the
     # leading edge sweeps outboard as it rises (0396 and 0409).
     blade = []
     for t, left, right, thick in ((0., .1687, .190, .0088), (.07, .1684, .191, .009),
-                                  (.94, .1699, .1967, .0046), (1., .1704, .1964, .0042)):
+                                  (.94, .1699, .1972, .0046), (1., .1704, .1969, .0042)):
         u, v = rounded(right - left, thick, .00175, 4).T
         w = .5 + u / (right - left)
         x = (left + right) / 2 + u
@@ -1050,23 +1064,31 @@ def selector(assembly, fixed, fascia):
     fixed("HardRubber").bar(fuel + .039 * along + .020 * normal,
                             fuel + .043 * along + .020 * normal, .002, 8, tip=.0004)
     track = fixed("Ivory", "SelectorTrack")
-    for side in (-1, 1):
-        for y in (-.008, .008):
-            track.box(fuel + .026 * side * X + y * along + .0033 * normal, (.033, .0006, .0028), axes=axes)
-        track.box(fuel + .043 * side * X + .0033 * normal, (.003, .0006, .018), axes=axes)
-        track.box(fuel + .010 * side * X + .025 * along + .0033 * normal, (.003, .0006, .034), axes=axes)
-    track.box(fuel + .042 * along + .0033 * normal, (.022, .0006, .003), axes=axes)
-    legends = ((-.051, 0, "LEFT\n26.5 GAL.\nLEVEL\nFLIGHT\nONLY"), (0, .047, "BOTH"), (.052, 0, "RIGHT\n26.5 GAL.\nLEVEL\nFLIGHT\nONLY"),
-               (.022, .044, "ALL FLIGHT\nATTITUDES"), (-.022, .044, "TAKEOFF\nLANDING"))
+    # The lines on the two wings of the diagram converge inboard.
+    # Coordinates on the sloped selector plate in 0395, in mm.
+    for side, inner, outer in ((-1, 12., 43.7), (1, 8., 40.4)):
+        for ends in (((inner, 6.), (outer, 5.)), ((inner, -14.), (outer, -6.5))):
+            a, b = [fuel + .0033*normal + .001*(side*x*X + y*along) for x, y in ends]
+            axis = unit(b-a)
+            track.box((a+b)/2, (np.linalg.norm(b-a)+.002, .0006, .0037),
+                      axes=(axis, normal, np.cross(axis, normal)))
+        for x, y, length in ((outer, -.75, 13.), (inner, 24., 37.)):
+            track.box(fuel + .001*(side*x*X + y*along) + .0033*normal,
+                      (.0038, .0006, .001*length), axes=axes)
+    track.box(fuel - .002*X + .042*along + .0033*normal, (.022, .0006, .003), axes=axes)
+    legends = ((-.0553, 0, "LEFT\n26.5 GAL.\nLEVEL\nFLIGHT\nONLY"), (0, .047, "BOTH"),
+               (.050, 0, "RIGHT\n26.5 GAL.\nLEVEL\nFLIGHT\nONLY"),
+               (.021, .045, "ALL FLIGHT\nATTITUDES"), (-.024, .045, "TAKEOFF\nLANDING"),
+               (.0464, .0294, "FUEL\nSELECTOR"))
     for i, (x, y, text) in enumerate(legends):
         name = fascia + f"/Placards/Fuel{i}"
-        assembly.display(name, np.zeros(3), .014, .023 if y == 0 else .008, text)
+        assembly.display(name, np.zeros(3), .014 if i < 3 else .019, .023 if y == 0 else .010, text)
         mesh = assembly.meshes[name]
         points = mesh.points[0]
         points[:] = (fuel + .0034 * normal + np.outer(points[:, 0] + x, X)
                      + np.outer(points[:, 2] + y, along))
         mesh.normals[0][:] = normal
-    for x, y, spread in ((.0105, -.042, .0595), (-.002, -.005, .025)):
+    for x, y, spread in ((.0105, -.042, .0595), (-.002, -.0012, .025)):
         for sign in (-1, 1):
             retaining_screw(fixed, fuel + (x + sign * spread) * X + y * along + .003 * normal,
                             normal, .003, seated=True)

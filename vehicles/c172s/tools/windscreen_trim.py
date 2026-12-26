@@ -324,8 +324,8 @@ def blade(part, acrylic, side, deployed):
     hinge.bar(pivot+.002*Z,pivot-.006*Z,.0068,16)
     # The port knuckle overhangs the swivel towards the post (0404).
     # Keep the pin in its socket and the rail on the same axis.
-    boss = p-.0015*u-.002*w if side < 0 else p
-    hinge.box(boss,(.034 if side < 0 else .032,.023,.024),.007,3,(u,v,w),.0035)
+    boss = p+.0005*u-.002*w if side < 0 else p
+    hinge.box(boss,(.036 if side < 0 else .032,.023,.024),.007,3,(u,v,w),.0035)
     if side < 0:
         # One plate sits above the locking screw. Its lower edge
         # clears the head instead of passing through the pin.
@@ -393,11 +393,14 @@ def blade(part, acrylic, side, deployed):
             part("HardRubber","PlateMarks/Weave").bar(mark-.004*u,mark+.003*u,.00022,5)
     # One shape in the parked, door and side-window poses.
     # The measured outline includes the bevel. Its sweep follows this inset cut.
-    cut = np.array([[-23.55,19.01],[39,19.01],[39,3],[277.13,3],[278.3,222.5],
+    # Deeper round below the two screws on the pilot side. Only
+    # the relieved heel changes, not the arm or the swivel station.
+    relief = 21.4 if side < 0 else 19.01
+    cut = np.array([[-23.55,relief],[39,relief],[39,3],[277.13,3],[278.3,222.5],
                     [70.1,222.10],[-23.55,153.60]],float)
     arc = []
     for j,pt in enumerate(cut):
-        r = (11,2,2,8,13,6,8)[j]
+        r = (16 if side < 0 else 11,2,2,8,13,6,8)[j]
         arc.extend(bezier([pt+r*unit(cut[j-1]-pt),pt,
                            pt+r*unit(cut[(j+1)%len(cut)]-pt)],5))
     a,b = .001*np.asarray(arc).T

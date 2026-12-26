@@ -163,3 +163,70 @@ fn opposed_hands_clamp_mirror_and_park_individually() {
         [-78.887, 67.189, -76.36, 84.833]
     );
 }
+
+#[test]
+fn electric_hands_travel_independently_through_loss_and_return() {
+    let on = Movements {
+        usable_gal: [Some(26.5); 2],
+        oil_psi: Some(120.),
+        oil_temp_f: Some(250.),
+        egt_f: Some(1450.),
+        suction_inhg: Some(5.),
+        flow_gph: Some(18.),
+        battery_a: Some(60.),
+        peak_divisions: 9,
+    };
+    let off = Movements {
+        suction_inhg: on.suction_inhg,
+        egt_f: on.egt_f,
+        peak_divisions: 9,
+        ..Default::default()
+    };
+    let mut state = HandMotion::default();
+    let read = |state: &HandMotion| {
+        let mut n = InstrumentNeedles::default();
+        state.pose(&mut n);
+        n
+    };
+    let dt = TickSpan::from_ticks(sim_core::TICKS_PER_SECOND / 10);
+    state.step(TickSpan::ZERO, on);
+    let before = read(&state);
+    state.step(
+        dt,
+        Movements {
+            usable_gal: [None, Some(26.5)],
+            ..on
+        },
+    );
+    let one = read(&state);
+    assert!((one.angle_rad(116).to_degrees() + 71.).abs() < 0.001);
+    for ch in 117..=124 {
+        assert_eq!(one.angle_rad(ch), before.angle_rad(ch));
+    }
+    state.step(dt, on);
+    state.step(dt, off);
+    let moving = read(&state);
+    assert_eq!(moving, read(&state));
+    for ch in [116, 117, 118, 119, 121, 123] {
+        assert!((moving.angle_rad(ch).to_degrees().abs() - 71.).abs() < 0.001);
+    }
+    for ch in [120, 122, 124] {
+        assert_eq!(moving.angle_rad(ch), before.angle_rad(ch));
+    }
+    let mut restored = state.clone();
+    for _ in 0..10 {
+        state.step(dt, off);
+    }
+    restored.step(TickSpan::SECOND, off);
+    let parked = read(&state);
+    assert_eq!(parked, read(&restored));
+    assert!((parked.angle_rad(123).to_degrees() - 90.).abs() < 0.001);
+    for ch in [116, 117, 118, 119, 121] {
+        assert!((parked.angle_rad(ch).to_degrees().abs() - 126.).abs() < 0.001);
+    }
+    state.step(dt, on);
+    let returning = read(&state);
+    assert!((returning.angle_rad(119).to_degrees() - 114.).abs() < 0.001);
+    state.step(TickSpan::SECOND, on);
+    assert_eq!(read(&state), before);
+}

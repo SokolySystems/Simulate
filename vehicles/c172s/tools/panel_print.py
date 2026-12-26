@@ -105,10 +105,12 @@ def lettering(path, label, width, height):
         return None
     if name in ("IgnitionOFF", "IgnitionR", "IgnitionL", "IgnitionBOTH", "IgnitionSTART"):
         return width - .45, 3.32, 0.
+    if name in FUEL:
+        return width - 1.4, 3.65, 4.48
     if name.startswith("Starter"):
         row = int(name[7:] or 0)
         width -= (1.6 if row in (3, 5, 6, 7) else 0.)
-        return width - .3, (3.98, 1.94, 2.29, 4.10, 3.65, 3.55, 2.36, 2.36, 2.40)[row], 0.
+        return width - .3, (3.66, 1.91, 2.10, 3.84, 3.61, 3.46, 2.20, 2.18, 2.14)[row], 0.
     if name.startswith("Bus") and name[3:].isdigit():
         i = int(name[-1])
         width = (10.95, 9.55, 11.84, 12.83, 15.74, 9.67, 5.5, 8.8, 13.2, 7.9)[i]
@@ -138,9 +140,9 @@ def lettering(path, label, width, height):
             cap = 3.97
         return width - 2, cap, 0.
     if name.startswith("Vents"):
-        return width - 2.15, 3.46, 0.
+        return width - 2.15, 3.18, 0.
     if name in ("Flaps", "FlapsExtended"):
-        return 40.1, 4.26, 0.
+        return 39.1, 3.39, 0.
     return {
         "Bright0": (3.17, 3.51, 4.43), "Bright1": (3.19, 3.53, 4.49),
         "BeaconRemote": (27.2, 2.96, 0.),
@@ -225,6 +227,19 @@ PRINTED = {
 }
 
 
+FUEL = {f"Fuel{i}" for i in range(6)}
+GATE = {"Flap0", "Flap1", "Flap2", "Flap3", "WING", "FLAPS"}
+
+
+def on_paint(path):
+    """Factory screen print on the wrinkle finish, distinct from applied label tape."""
+    if "/Placards/" not in path:
+        return False
+    name = path.rsplit("/", 1)[-1]
+    return (name in FUEL or name in GATE or name in PRINTED or name in ("Bright0", "Bright1", "Jack", "Flaps", "FlapsExtended")
+            or name.startswith(("Vents", "Power", "Alternate", "Dimmer", "Mixture")))
+
+
 def edges(path, text, points, supports=None):
     """Fit the longest line between the measured ends. Shorter lines share its scale."""
     if any(ch not in GLYPHS and ch != "\n" for ch in text):
@@ -260,7 +275,7 @@ def edges(path, text, points, supports=None):
             if name.startswith(("Light", "Off", "Power", "Dimmer1")):
                 letter[:, 0] += .024 * letter[:, 1] * height / width
             strokes.append(letter + offset)
-    if supports is not None and name in PRINTED:
+    if supports is not None and (name in PRINTED or name == "Jack"):
         # Trim the carrier to each printed character, retaining the label's
         # continuous ink coordinates for the dial atlas.
         for stroke in strokes:
@@ -271,6 +286,9 @@ def edges(path, text, points, supports=None):
         # Arrow between the two lines, pointing to the jack on the return.
         arrow = np.array([[-9.8, -.39], [5.2, -.39], [5.2, -1.74], [12., 0.],
                           [5.2, 1.74], [5.2, .39], [-9.8, .39]]) / [width, height] + .5
+        if supports is not None:
+            supports.extend([[(.10, .55), (.72, .55), (.72, .45), (.10, .45)],
+                             [(.70, .70), (.99, .70), (.99, .30), (.70, .30)]])
         strokes.append(np.stack([arrow, np.roll(arrow, -1, axis=0)], axis=1).reshape(-1, 2))
     ink = np.concatenate(strokes).astype(np.float32)
     if not np.all((ink >= 0) & (ink <= 1)):

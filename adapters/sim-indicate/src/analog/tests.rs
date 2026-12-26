@@ -242,3 +242,5 @@ fn coasting_turn_and_invalid_heading_show_only_their_own_shutters() -> Result<()
     }
     Ok(())
 }
+
+mod power;

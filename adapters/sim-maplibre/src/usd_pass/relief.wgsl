@@ -88,33 +88,43 @@ fn shearling(finish: Finish, local: vec3<f32>, n: vec3<f32>, pixel: f32) -> Fini
     // At the rolled edge, the near sides of the fibres still face the
     // viewer even when the footprint is too large to resolve a lock.
     let view = eye / max(range, 0.0001);
-    let wrap = max(0.0, 0.29 - dot(out.normal, view));
-    out.normal = normalize(out.normal + wrap * smoothstep(0.0, 0.23, wrap) * view);
-    if (pixel >= 3.6) { return out; }
+    let wrap = max(0.0, 0.43 - dot(out.normal, view));
+    out.normal = normalize(out.normal + wrap * smoothstep(0.0, 0.36, wrap) * view);
+    if (pixel >= 2.8) { return out; }
     // Offset and rotate the smaller locks relative to the larger ones.
     // This orthogonal map preserves lengths. Transform the slope back
     // before projecting on the actual tangent to the cover.
     let spin = mat3x3<f32>(vec3<f32>(2., 2., -1.), vec3<f32>(-1., 2., 2.), vec3<f32>(2., -1., 2.)) * (1. / 3.);
-    let fine = 1.0 - smoothstep(0.35, 1.15, pixel);
-    let mid = 1.0 - smoothstep(0.75, 2.15, pixel);
-    let broad = 1.0 - smoothstep(1.55, 3.6, pixel);
+    let fine = 1.0 - smoothstep(0.30, 0.84, pixel);
+    let mid = 1.0 - smoothstep(0.60, 1.58, pixel);
+    let broad = 1.0 - smoothstep(1.2, 2.8, pixel);
     // The bed bends gradually under pressure. Move the centres by
     // only a fraction of a lock, without stretching the smaller fibres.
     let bed = mm / 13.0;
-    let pile = mm + 4.2 * (vec3<f32>(value_noise(bed), value_noise(bed.yzx + vec3<f32>(3.6)),
+    let pile = mm + 1.55 * (vec3<f32>(value_noise(bed), value_noise(bed.yzx + vec3<f32>(3.6)),
                                       value_noise(bed.zxy + vec3<f32>(7.2))) - vec3<f32>(0.5));
     let grain = mat3x3<f32>(vec3<f32>(6., -2., 3.), vec3<f32>(3., 6., -2.), vec3<f32>(-2., 3., 6.)) * (1. / 7.);
-    let a = pile_locks(grain * pile / 7.9 + vec3<f32>(9.7, 6.8, 4.7));
-    let b = pile_locks(spin * pile / 4.32);
-    let c = pile_locks(transpose(grain) * pile / 2.25 + vec3<f32>(11.3, 2.4, 13.1));
+    // Crosswise bunching along a rolled cushion compresses the
+    // coarse locks across the hem. Do not rotate the bed with the eye.
+    let course = mix(vec3<f32>(3.02, 0.52, 0.52), vec3<f32>(1.0), back);
+    let curl = pile * (1.0 - 0.291 * back);
+    let a = pile_locks(grain * (course * pile) / 6.35 + vec3<f32>(9.7, 6.8, 4.7));
+    let b = pile_locks(spin * curl / 2.21);
+    let c = pile_locks(transpose(grain) * curl / 1.17 + vec3<f32>(11.3, 2.4, 13.1));
     // Loose tips over the larger tufts. Resolve these only at close
     // range, before the footprint covers a single fibre bundle.
-    let ends = 1.0 - smoothstep(0.21, 0.59, pixel);
-    let tips = ends * (value_noise(spin * mm / 1.08) - 0.5);
-    let height = 0.234 * broad * a.w + 0.38 * mid * b.w + 0.295 * fine * c.w + 0.23 * tips;
+    let ends = 1.0 - smoothstep(0.165, 0.46, pixel);
+    let tips = ends * (value_noise(spin * mm / 0.73) - 0.5);
+    let roll = (1.0 - back) * (1.0 - smoothstep(0.44, 0.78, dot(out.normal, view)));
+    let height = (0.132 + 0.47 * roll) * broad * a.w + (0.39 - 0.30 * roll) * mid * b.w
+        + (0.55 - 0.37 * roll) * fine * c.w + 0.55 * tips;
     out.albedo *= 1.0 + height * inverseSqrt(1.0 + 10.0 * height * height) + 0.85 * height * height;
-    let slope = 0.111 * broad * (transpose(grain) * a.xyz)
-        + 0.165 * mid * (transpose(spin) * b.xyz) + 0.147 * fine * (grain * c.xyz);
+    // At shallow angles the short tips hide the troughs. Filter
+    // the broad slope before those troughs turn into long streaks.
+    let incidence = clamp(dot(out.normal, view), 0.0, 1.0);
+    let roundness = smoothstep(0.32, 0.83, incidence);
+    let slope = (0.016 + 0.033 * roundness) * broad * course * (transpose(grain) * a.xyz)
+        + (0.035 + 0.11 * roundness) * mid * (transpose(spin) * b.xyz) + (0.19 - 0.15 * roll) * fine * (grain * c.xyz);
     let tangent = slope - dot(slope, n) * n;
     let nap = tangent * inverseSqrt(1.0 + 8.0 * dot(tangent, tangent));
     let tilt = (draw.enu_from_part * vec4<f32>(nap, 0.0)).xyz;
@@ -122,8 +132,8 @@ fn shearling(finish: Finish, local: vec3<f32>, n: vec3<f32>, pixel: f32) -> Fini
     // the slope before a grazing lock can present a back face to the eye.
     let facing = max(0.0001, dot(out.normal, eye));
     let away = max(0.0, -dot(tilt, eye));
-    let visible = facing * inverseSqrt(facing * facing + 4.0 * away * away + 0.040 * range * range);
-    out.normal = normalize(out.normal + (1.0 - smoothstep(1.7, 3.6, pixel)) * visible * tilt);
+    let visible = facing * inverseSqrt(facing * facing + 4.0 * away * away + 0.152 * range * range);
+    out.normal = normalize(out.normal + (1.0 - smoothstep(1.1, 2.6, pixel)) * visible * tilt);
     return out;
 }
 
@@ -255,16 +265,16 @@ fn relieved(finish: Finish, kind: i32, pitch: f32, local: vec3<f32>, local_norma
         let footprint = sqrt(0.5 * (dot(dx, dx) + dot(dy, dy)));
         let drift = value_noise(p * 0.19) - 0.5;
         let yarn = p + vec3<f32>(0.45 * drift, 0.63 * drift, 0.0);
-        let wool = value_noise(yarn * 2.14);
+        let wool = value_noise(yarn * 4.08);
         let tuft = smoothstep(0.28, 0.73, wool) - 0.5;
-        let tips = value_noise(yarn.yzx * 3.62 + vec3<f32>(9.5)) - 0.5;
-        let fine = 1.0 - smoothstep(0.10, 0.36, footprint);
-        let coarse = 1.0 - smoothstep(0.24, 0.72, footprint);
+        let tips = value_noise(yarn.yzx * 6.67 + vec3<f32>(9.5)) - 0.5;
+        let fine = 1.0 - smoothstep(0.08, 0.24, footprint);
+        let coarse = 1.0 - smoothstep(0.15, 0.45, footprint);
         let ground = 1.0 - smoothstep(0.94, 2.8, footprint);
         let heel = (abs(local.xy) - vec2<f32>(0.247, 0.572)) / vec2<f32>(0.132, 0.096);
         let wear = (1.0 - smoothstep(0.25, 1.45, length(heel))) * step(0.0, local.y);
-        let shade = (0.52 * tuft * coarse + 0.93 * tips * fine) * (1.0 - 0.38 * wear);
-        out.albedo *= 1.0 + 0.12 * drift * ground + shade + wear * 0.13;
+        let shade = (0.44 * tuft * coarse + 0.90 * tips * fine) * (1.0 - 0.38 * wear);
+        out.albedo *= 1.0 + 0.028 * drift * ground + shade + wear * 0.13;
         out.roughness -= wear * 0.096;
         let grain = vec3<f32>(tips, tuft, drift);
         let lift = (draw.enu_from_part * vec4<f32>(grain, 0.0)).xyz;

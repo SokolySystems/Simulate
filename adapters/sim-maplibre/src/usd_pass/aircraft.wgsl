@@ -226,6 +226,12 @@ fn surface(in: VertexOut) -> Surface {
     if (abs(draw.params.w - 4.0) < 0.5) {
         let uv = draw.display.xy + clamp(in.uv, vec2<f32>(0.0), vec2<f32>(1.0)) * draw.display.zw;
         printed = textureSample(display_atlas, display_sampler, uv);
+        // Silk-screened lettering shares the panel's wrinkle paint. The atlas
+        // stores the unprinted field at sRGB 14 and the light strokes at 222.
+        if (draw.detail.x == -f32(RELIEF_CRACKLE)) {
+            let ink = clamp((printed.r - 0.00439) / (0.73046 - 0.00439), 0.0, 1.0);
+            printed = vec4<f32>(mix(draw.base_color.rgb, vec3<f32>(0.73046, 0.71569, 0.64448), ink), printed.a);
+        }
         if (draw.params.w > 4.1) {
             // Dark glass giving off its picture's own colours.
             return Surface(vec3<f32>(0.007), printed.rgb * draw.emissive.rgb);

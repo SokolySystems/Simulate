@@ -300,6 +300,7 @@ impl Flight {
         self.exposures.clear();
         let inputs = self.gauge_inputs();
         self.gauges.settle(&inputs);
+        self.follow_heading();
     }
 
     /// Active scripted scenario profile, or `None` in free flight.
@@ -440,6 +441,7 @@ impl Flight {
                     self.gauges.step(step_s, &inputs);
                 }
             }
+            self.follow_heading();
             self.commit_live_branch();
         }
         self.track_outside_views();

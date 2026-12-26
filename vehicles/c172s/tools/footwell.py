@@ -395,12 +395,28 @@ def linkage(part):
             bead(part, p, q, .023)
     firewall_looms(part)
     # The SCAT hose turns inboard below the glove box in 0396.
-    route = smooth_curve([(.391, .964, -.011), (.372, .858, .021),
-                          (.327, .743, .007), (.258, .731, .013),
-                          (.211, .770, .062)], 62)
-    part("HardRubber", "Ducts").sweep(route, .024, X, 12)
-    for p, q in zip(route[::2], route[1::2]):
-        bead(part, p, q, .0249)
+    route = smooth_curve([(.391, .964, -.011), (.383, .856, .019),
+                          (.357, .752, .026), (.285, .740, .0186),
+                          (.194, .755, .0366)], 62)
+    # 0396 resolves the fabric between the ribs. Sample along the
+    # hose by length so the tight elbow has the same pitch as the tail.
+    distance = np.r_[0., np.cumsum(np.linalg.norm(np.diff(route, axis=0), axis=1))]
+    ribs = round(distance[-1]/.0082)
+    centres = np.linspace(0., distance[-1], 2*ribs+1)
+    points = np.column_stack([np.interp(centres, distance, dim) for dim in route.T])
+    radius = np.where(np.arange(len(points)) % 2, .0254, .0233)
+    part("HoseCloth", "CorrugatedDuct").sweep(points, radius, Z, 16)
+    # Wrap follows the outer crown around the visible elbow only.
+    for k in range(1, len(points)-1, 2):
+        if .200 < points[k,0] < .383 and points[k,1] < .80:
+            direction = unit(points[k+1]-points[k-1])
+            u = unit(np.cross(direction, Z))
+            angle = np.arange(16) * np.pi/8
+            ring = points[k]+.02555*(np.outer(np.cos(angle),u)
+                                     + np.outer(np.sin(angle),np.cross(direction,u)))
+            part("HoseSpiral", "HoseWrap").loft([ring-.00083*direction,
+                                                ring+.00083*direction,
+                                                points[k]+.952*(ring-points[k])], closed=True)
     hub = PEDAL + [-.174, .883, -.178]
     part("Retainer").revolve(hub, -Y, [(-.008, .051), (.004, .051), (.006, .049),
                                       (.006, .033), (.009, .029)], 36)
