@@ -12,6 +12,7 @@ use serde::Deserialize;
 use crate::{FaceBake, FaceTable, PanelError};
 
 pub mod auxiliary;
+mod flags;
 mod flight_deck;
 mod law;
 mod mechanics;

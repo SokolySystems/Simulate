@@ -3,6 +3,7 @@
 import numpy as np
 from cabin_stations import FLOOR, PANEL_FRAME, to_survey, tread_centre
 from switch_panel import legend, washer
+import panel_sheet
 from surfaces import (
     X,
     Y,
@@ -104,15 +105,7 @@ def radio_stack(assembly, part, fascia, radios):
                 0.009,
                 receiver,
             )
-        elif row == 1:
-            label = "GPS   NAV   COM"
-            assembly.display(
-                fascia + f"/Placards/Radio{row}",
-                (x - 0.005, 0.581, z + h * 0.160),
-                0.076,
-                0.009,
-                label,
-            )
+        # The GPS has no source in this installation. Keep its glass dark.
         radio_controls(assembly, part, fascia, row, x, z, h)
         z -= h / 2
 
@@ -258,7 +251,7 @@ def passenger_lead(slide):
                                  (.0225, .0075), (.025, .0075)], 12)
     path = smooth_curve([
         socket, (.26391, .44423, .022), (.24983, .44154, .00992),
-        (.23760, .45161, -.00906), (.23152, .47737, -.01902),
+        (.23870, .45161, -.01006), (.23272, .47737, -.01902),
         (.22909, .50123, -.01067), (.23113, .52132, .00532),
         (.2387, .537, .015), (.2387, .545, .015)
     ], 200)
@@ -267,7 +260,7 @@ def passenger_lead(slide):
     coil = np.stack([np.interp(stations, distance, col) for col in path.T], axis=1)
     curve = np.vstack([coil, [.2387, .690, .015]])
     radius = np.interp(curve[:, 1], [.469, .486, .506, .525, .537],
-                       [.009, .00875, .00795, .0067, .0059])
+                       [.0085, .00765, .0068, .0059, .0059])
     radius += .00083 * np.cos(np.arange(len(curve))*np.pi/2) * np.clip((.534-curve[:, 1])/.012, 0, 1)
     mesh = slide("FlexNickel", "ColumnLoom")
     mesh.sweep(curve, radius, X, 11)
@@ -307,8 +300,14 @@ def yoke(assembly, fixed, side, column_travel, wheel_turn, *, parked_lead=False)
                 washer(fixed, px, pz, .0036)
             elif side > 0:
                 # Upper screws on the return, visible under the roll in 0416.
-                px, pz = (.2200, .0761) if u < 0 else (.2488, .0785)
-                washer(fixed, px, pz, .0036)
+                if u < 0:
+                    # Align with the lower ear at the socket flange depth.
+                    # The steep views alone confound the seat height and X.
+                    setback = panel_sheet.setback(.22160, .07395)
+                    washer(fixed, .22160, .07395, .0036,
+                           y=column_y-setback, boss=.6064+setback-column_y)
+                else:
+                    washer(fixed, .2502, .07655, .0036)
             elif u < 0 and v < 0:
                 washer(fixed, -.2463, .0307, .0036)
             else:
@@ -803,9 +802,9 @@ def trim_controls(assembly, fixed, fascia, trim_pointer_m, trim_turn):
                             (-.149, .5926, .157), (-.146, .594, .156),
                             (-.1446, .596, .155), (-.144, .598, .154)):
         u, v = rounded(width, .708 - front, .006, 5).T
-        # The pilot side of the lower fold ends at X -70.3 in 0406.
+        # The pilot side of the lower fold ends near X -72 in 0406.
         # Carry the rounded edge into the full-width wall above the tray.
-        inset = np.interp(z, [-.49, -.452, -.436, -.390], [0., .0047, .0047, 0.])
+        inset = np.interp(z, [-.49, -.452, -.436, -.390], [0., .0029, .0029, 0.])
         x = u + .004 + inset * np.clip(-u / .068, 0., 1.)
         loops.append(np.column_stack([x, (.708 + front) / 2 + v, np.full_like(u, z)]))
     fixed("Crackle", "Pedestal").loft(loops)
@@ -890,7 +889,7 @@ def microphone_lead(fixed, anchor):
     curve = smooth_curve([anchor, (.037, .532, -.319), (.039, .529, -.352),
                           (.044, .525, -.364), (.098, .531, -.400), (.127, .536, -.386),
                           (.127, .538, -.317), (.119, .541, -.237), (.0993, .5764, -.1822),
-                          (.0985, .594, -.176), (.09842, .59865, -.1673)], 520, samples_per_seg=160)
+                          (.0975, .5925, -.176), (.09742, .59715, -.1673)], 520, samples_per_seg=160)
     u = np.linspace(0, 1, len(curve))
     end = np.minimum(u - .217, .816 - u)
     turns = np.cumsum(np.clip(end / .055, 0, 1))
@@ -917,7 +916,7 @@ def microphone_lead(fixed, anchor):
     fixed("CoilVinyl", "MicCable").sweep(cable, .00248, guides, 6)
     # The socket mounts in the right wall of the plinth. The front
     # edge of its nut just clears the rolled corner in 0407 and 0409.
-    seat = np.array([.08242, .59865, -.16095])
+    seat = np.array([.08142, .59715, -.16095])
     fixed("Brass", "MicJack").revolve(seat, X, [
         (-.002, .0072), (.0006, .0075), (.001, .0061), (.001, .0047)], 18)
     fixed("SatinNickel", "JackNut").revolve(seat, X, [
@@ -1170,6 +1169,12 @@ def tread(pedal, centre, up, port):
             across = unit(X + .0074*Y + .018*Z)
             rise = unit(up - .0097*Y)
         rise = unit(rise - np.dot(rise, across)*across)
+    # Midlines of the three rows in 0406 put the pilot casting 2.1 mm
+    # down the face, with a 29.4 mm pitch. Keep the separate heel land.
+    spacing = .02865
+    if centre[0] < 0:
+        pivot = pivot - .0021*rise
+        spacing = .0294
     face = np.cross(across, rise)
     plate = pedal("Scuffed", "Charcoal")
     sections = []
@@ -1180,7 +1185,7 @@ def tread(pedal, centre, up, port):
     plate.loft(sections)
     for row, pitch in enumerate((.02965, .0269, .02448)):
         for col in (-1.5, -.5, .5, 1.5):
-            p = pivot + col*pitch*across + (row-1)*.02865*rise
+            p = pivot + col*pitch*across + (row-1)*spacing*rise
             frame = (across, -face, rise)
             pedal("Retainer", "WornEdges").box(p-.002*face, (pitch-.002, .004, .026),
                                                 .0035, 2, frame, .001, seated=True)

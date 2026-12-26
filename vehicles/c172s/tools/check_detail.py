@@ -12,6 +12,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import numpy as np
+from check_panel_motion import verify_panel_motion
 from cabin_probes import receivers as light_counts
 from cabin_stations import PANEL_FRAME, PITCH_DEG, to_model, direction
 from pxr import Gf, Usd, UsdGeom, UsdShade
@@ -302,13 +303,15 @@ def panel_targets(stage, tail, surfaces):
             missing = sorted(set(label) - alphabet)
             check(not missing, f"unsupported placard characters {missing} at {path}")
     if tail == "n172sp":
-        check(len(dials) == 14 and not stage.GetPrimAtPath(AVIONICS[:-1]), "analog panel")
+        check(len(dials) == 11 and not stage.GetPrimAtPath(AVIONICS[:-1]), "analog panel")
         # A physical two-field LCD replaces the pack's rotary clock.
         for path in ("Environment", "Time", "DualBack", "SmallCases", "HourCounter"):
             check(bool(stage.GetPrimAtPath(PANEL + path)), f"missing auxiliary equipment {path}")
-        temp = dials[PANEL + "Instruments/aux_oil_temp/oil_temperature"]
-        pressure = dials[PANEL + "Instruments/aux_oil_pressure/oil_pressure"]
-        check(abs(np.linalg.norm(temp - pressure) - .0233) < 1e-6, "oil movements outside paired case")
+        check(not any("/Instruments/aux_" in path for path in dials), "obsolete auxiliary dial")
+        for side in ("Left", "Right"):
+            for i, mark in enumerate(("0", "13.25", "26.5")):
+                face = stage.GetPrimAtPath(f"{PANEL}Placards/Fuel{side}{i}")
+                check(face and face.GetAttribute("sim:placard").Get() == mark, "usable gallons")
         receivers = set()
         for path in radios:
             prim = stage.GetPrimAtPath(path)
@@ -316,7 +319,7 @@ def panel_targets(stage, tail, surfaces):
                 receivers.add(prim.GetAttribute("sim:receiver").Get())
         check(receivers == {"NAV1", "NAV2", "ADF", "DME", "XPDR"}, "radio receivers")
         check(len(radios) == 6 and PANEL + "Radios/MarkerLamps" in radios, "radio windows")
-        return dials, "14 live dials, clock/OAT housing and 5 radio readouts"
+        return dials, "11 live dials, 9 auxiliary hands, clock/OAT housing and 5 radio readouts"
     check(set(dials) == {PANEL + "Instruments/glareshield/compass"}, "only the wet compass is shared")
     for group in ("Radios", "InstrumentInsert"):
         check(not stage.GetPrimAtPath(PANEL + group), f"{tail} still has {group}")
@@ -448,6 +451,7 @@ def check_light_receiver(prim):
 
 def verify_stage(path):
     stage = Usd.Stage.Open(str(path))
+    verify_panel_motion(stage, path.stem)
     check(stage.GetDefaultPrim().GetAttribute("sim:enclosedCabin").Get(), "missing cabin")
     registration = stage.GetPrimAtPath("/C172/Cabin/InstrumentPanel/Placards/Registration")
     check(registration.GetAttribute("sim:placard").Get() == path.stem.upper(), "wrong registration")

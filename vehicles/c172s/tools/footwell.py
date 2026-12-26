@@ -26,9 +26,9 @@ def document_sleeves(part):
     # Four corners in order from the near end of the opening, clockwise
     # as seen from the seat. The returns taper into the kick plate below.
     for rim, sleeve in (
-        (((-437, 337, -328), (-423, 614, -283), (-425, 674, -528), (-439, 358, -535)),
-         ((-409, 390, -359), (-405, 553, -335), (-407, 577, -462), (-409, 409, -472))),
-        (((-431, 557, -280), (-432, 864, -227), (-421, 922, -480), (-433, 653, -538)),
+        (((-437, 337, -328), (-430, 606, -286), (-425, 674, -528), (-439, 358, -535)),
+         ((-409, 390, -359), (-409, 547, -347), (-407, 577, -462), (-409, 409, -472))),
+        (((-439, 550, -282), (-432, 864, -227), (-421, 922, -480), (-433, 653, -538)),
          ((-417, 660, -336), (-417, 889, -344), (-417, 900, -487), (-417, 691, -496))),
     ):
         for inner, corners in enumerate((rim, sleeve)):
@@ -64,7 +64,7 @@ def document_sleeves(part):
                 part("Pocket").sweep([b, c], .0023, X, 8)
     # 0406 shows the white certificate over a warmer, longer sheet.
     # Preserve the printed rules and contrasting paper where legible through the vinyl.
-    for x, ends in ((-.402, ((396, -361, 410, -461), (544, -349, 555, -452))),
+    for x, ends in ((-.402, ((397, -368, 410, -461), (540, -355, 555, -452))),
                     (-.407, ((703, -380, 731, -490), (885, -385, 890, -478)))):
         rim = []
         for a, b, c, d in ends:
@@ -349,6 +349,24 @@ def bead(part, p, q, radius):
     part("HelixWire", "DuctRibs").loft([p + rim, p + rim + .0012*axis])
 
 
+def firewall_looms(part):
+    """0406, paired insulated runs tucked behind the down hose at the side return."""
+    # The white chafe plate laps the sidewall. The inboard clamp is at the
+    # firewall. Keep the two runs off the spiral reinforcement on the duct.
+    part("Insulation", "ChafePlate").box(
+        (-.432, .873, .078), (.005, .158, .118), .002, 1)
+    route = np.array([[-431, 852, 32], [-421, 886, 49], [-410, 932, 66],
+                      [-388, 961, 78], [-348, 979, 94], [-307, 997, 109]])
+    for lift, material in ((0, "HelixWire"), (7, "Brushed")):
+        part(material, "FirewallLoom").sweep(.001*(route+lift*Z), .0036, Z, 8)
+    for a, b in ((1, 2), (4, 5)):
+        p = .001*(route[a]+3.5*Z)
+        part("Oxide", "LoomTie").bar(p, p+.006*unit(route[b]-route[a]), .008, 9)
+    part("CoilVinyl", "PanelFeed").sweep(
+        .001*np.array([[-427, 864, 65], [-421, 837, 69], [-428, 820, 89],
+                       [-435, 812, 126]]), .0028, X, 7)
+
+
 def linkage(part):
     """Visible above the pilot's pedals in 0406, forward of the switch bank."""
     # 0406 shows the fabric stopping at a torn edge below the upper
@@ -369,12 +387,13 @@ def linkage(part):
         part("Brushed").box(base+.012*Z, (.088, .012, .007), .002, 2)
     part("Brushed").bar(PEDAL + (-.426, .929, -.171), PEDAL + (-.013, .929, -.171), .004)
     for path in ([(-.374, .904, -.22), (-.381, .874, -.183), (-.393, .834, -.122),
-                  (-.401, .795, -.051)], [(-.425, .902, -.224), (-.445, .849, -.187),
-                                        (-.462, .806, -.163), (-.481, .764, -.165)]):
+                  (-.401, .795, -.051)], [(-.415, .898, -.239), (-.422, .861, -.193),
+                                        (-.431, .822, -.162), (-.476, .784, -.166)]):
         path = smooth_curve(PEDAL + path, 41)
         part("HardRubber", "Ducts").sweep(path, .0213, X, 14)
         for p, q in zip(path[::2], path[1::2]):
             bead(part, p, q, .023)
+    firewall_looms(part)
     # The SCAT hose turns inboard below the glove box in 0396.
     route = smooth_curve([(.391, .964, -.011), (.372, .858, .021),
                           (.327, .743, .007), (.258, .731, .013),
@@ -549,8 +568,8 @@ def carpet_edges(part):
                                                  (.009, .751, .009 + rise), .002, 2)
                 # The rounded running surfaces overhang the inboard
                 # flange. Their worn edges hide part of the drilled row.
-                crown = centre + sign*.00525*X + .0118*Z
-                part("Runner", "TrackLip").bar(crown-.374*Y, crown+.374*Y, .00168, 12)
+                crown = centre + sign*.0069*X + .0111*Z
+                part("Runner", "TrackLip").bar(crown-.374*Y, crown+.374*Y, .00215, 12)
 
 
 def yarn_ends(part):

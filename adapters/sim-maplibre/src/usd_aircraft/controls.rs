@@ -254,17 +254,18 @@ pub(super) fn from_wp3d(authored: &[sim_wp3d::Wp3dControlJoint]) -> Vec<ControlJ
 }
 
 /// The export stage has no mesh inventory. Use the centre and unit direction
-/// of the pin endpoints after switch_panel.py's inclined_fascia mount. The
+/// of the pin endpoints after inclined_fascia, PANEL_FRAME and the cabin
+/// installation in cabin_stations.py, in aircraft metres. The
 /// differential shift along the rail also turns the axis slightly. The open
 /// angle is the lowered survey pose in build_detail.py.
 pub(super) fn lid_matrix(art: &AirframeArticulation) -> DMat4 {
     ControlJoint {
         channel: ControlChannel::GloveBox,
-        origin: DVec3::new(0.38494475, 0.6022803798523253, -0.10526262999055992),
+        origin: DVec3::new(0.38194475, 0.6647662457740194, 0.05900337510865115),
         axis: DVec3::new(
             0.999682201376875,
-            0.02517716006460065,
-            -0.0012676203559207468,
+            0.025160154963218884,
+            -0.001569347798315762,
         ),
         per_unit: 98_f64.to_radians() + 0.087,
         rest: 0.,

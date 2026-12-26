@@ -183,15 +183,15 @@ def annunciator_panel(assembly, part, glass):
     part("DisplayOff").box(c - 0.0022 * Y, (0.108, 0.003, 0.0120), 0.0015, 2)
     # Mask lettering sits beneath a single smoked window. No warning
     # is energised by the material. Message groups follow MM 31-50-00.
-    for key, text, dx, width, resin in (
-        ("Fuel", "L LOW FUEL R", -36, 32, "AmberJewel"),
-        ("Oil", "OIL PRESS", -7, 23, "RedJewel"),
-        ("Vac", "L VAC R", 15, 18, "AmberJewel"),
-        ("Volts", "VOLTS", 35, 18, "RedJewel"),
+    for key, receiver, dx, width, resin in (
+        ("Fuel", "fuel", -36, 32, "AmberJewel"),
+        ("Oil", "oil", -7, 23, "RedJewel"),
+        ("Vac", "vacuum", 15, 18, "AmberJewel"),
+        ("Volts", "volts", 35, 18, "RedJewel"),
     ):
         p = c + dx*.001*X - .0038*Y
         part(resin).box(p, (.001*width, .0006, .007), .00025)
-        auxiliary_panel.ink(assembly, "Caution"+key, p-.00034*Y, .001*width, .0046, text)
+        auxiliary_panel.window(assembly, "Placards/Caution"+key, p-.00034*Y, .001*width, .0046, receiver)
     # Glossy protective acrylic window over the annunciator strip.
     glass.plate(c - 0.0042 * Y, 0.108, 0.0120)
     for side in (-1, 1):
@@ -511,8 +511,8 @@ def build_controls(assembly, lid_angle=0., *, parked_lead=False):
     for side in (-1, 1):
         panel_controls.yoke(assembly, fixed, side, COLUMN_TRAVEL_M, WHEEL_TURN_RAD,
                             parked_lead=parked_lead)
-    with switch_panel.inclined_fascia(assembly):
-        switch_panel.lower_panel(assembly, fixed, lid_angle)
+    with switch_panel.inclined_fascia(assembly, lid_angle):
+        switch_panel.lower_panel(assembly, fixed)
         panel_controls.power_controls(assembly, fixed, FASCIA, POWER_TRAVEL_M, FLAP_STEP_M)
     panel_controls.trim_controls(assembly, fixed, FASCIA, TRIM_POINTER_M, TRIM_TURN_RAD)
     panel_controls.pedals(assembly, PEDAL_TRAVEL_M)

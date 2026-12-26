@@ -1,0 +1,151 @@
+"""Front seat running gear, in the floor survey frame (0418–0419)."""
+
+import numpy as np
+import seat_trim
+from cabin_stations import FLOOR_FRAME, survey_y
+from surfaces import X, Y, Z, rounded, smooth_curve, unit
+
+
+def track(part, p, side):
+    """A rolled tee with a broad polished crown above the mounting flange."""
+    part("Runner", "Rails").box(p, (.035, .754, .010), .002, 3, bevel=.001)
+    part("Alloy").box(p + .006*Z, (.007, .747, .009), .001)
+    part("Runner", "RailHead").box(p + .010*Z, (.015, .750, .006), .002, 3, bevel=.0013)
+    groove = p + .0051*Z + side*.010*X
+    part("Scuffed", "TrackGroove").box(groove, (.004, .748, .00045), .0002)
+    rng = np.random.default_rng(418 if abs(p[0]) < .2 else 419)
+    for _ in range(9):
+        u, v = rng.uniform([-.006, -.375], [.006, .295])
+        a = p + u*X + v*Y + .013*Z
+        part("Brushed", "Polish").bar(a, a + rng.uniform(.009, .078)*Y, .00013, 5)
+    if abs(p[0]) < .2:
+        # The inboard flange has dark open holes interleaved with flush fasteners.
+        for j, y in enumerate(np.linspace(-.345, .345, 27)):
+            c = p + y*Y + .005*Z - side*.011*X
+            c[1] = survey_y(c[1] + FLOOR_FRAME[1], c[2] + FLOOR_FRAME[2]) - FLOOR_FRAME[1]
+            if j % 2:
+                part("Brushed", "RailPins").bar(c, c+.00025*Z, .00195, 8)
+            else:
+                part("Scuffed", "TrackHoles").bar(c, c+.00025*Z, .00195, 8)
+
+
+def truck(part, c, side, inner):
+    """Twin cheeks rise from the roller, splaying outboard below the pan."""
+    part("Scuffed", "Shoes").box(c, (.031, .051, .020), .004, 2, bevel=.002)
+    # The stamped leg has a long flat, with rubbed metal at the return.
+    top = c + .156*Z - .053*Y + side*(.030 if inner else -.041)*X
+    part("FramePaint", "Legs").sweep([c, top], 1., X, section=rounded(.031, .041, .003, 2))
+    for sign in (-1, 1):
+        cheek = c + .015*sign*X + .004*Z
+        part("FramePaint", "FootEars").box(cheek, (.003, .044, .028), .001)
+        part("Brushed", "FootBolts").bar(cheek, cheek + sign*.005*X, .005, 10)
+    edge = c + .016*side*X + .019*Y
+    part("Alloy", "LegWear").bar(edge, edge+.14*(top-c), .00055, 5)
+
+
+def crank(part, rod, angle):
+    """Pilot height adjuster. Turn the dogleg around the shaft, preserving its throw."""
+    pivot = rod + .104*X - .0105*Y + .026*Z
+    forward = np.cos(angle)*Y + np.sin(angle)*Z
+    up = np.cross(X, forward)
+    # In 0418 the first straight moves inboard, then the grip returns
+    # towards the seat centre. Hold short tangents either side of the bend.
+    points = [(0, 0), (62, -8), (80, -11), (87, -11), (96, -6),
+              (146, 31), (157, 37), (165, 38)]
+    arm = smooth_curve([pivot+.001*(u*forward-v*X) for u,v in points], 24)
+    part("FramePaint", "Crank").sweep(arm, 1., up, section=rounded(.014, .0165, .003, 2))
+    part("BluedSteel").bar(pivot-.014*X, pivot+.037*X, .010)
+    part("Brushed").bar(pivot-.015*X, pivot-.013*X, .007, 12)
+    part("Alloy", "CrankWear").bar(arm[13]+.007*up, arm[21]+.007*up, .00045, 6)
+    # The grip turns freely on its fore-and-aft stub at the second bend.
+    tip = arm[-1]
+    part("Retainer", "Grip").revolve(tip, forward, [
+        (-.005, .008), (-.002, .011), (.017, .011), (.020, .010)], 16)
+    part("Alloy", "GripCap").revolve(tip, forward, [
+        (.019, .0101), (.021, .0101), (.022, .009), (.021, .008)], 16)
+
+
+def release(part, rod):
+    """Spool and steel retaining band above the transverse latch rod."""
+    part("Alloy").bar(rod-.145*X, rod+.145*X, .004)
+    for sign in (-1, 1):
+        part("Retainer").bar(rod+sign*.128*X, rod+sign*.061*X, .005)
+    handle = rod + np.sign(rod[0])*.025*X - .008*Y + .044*Z
+    axis = unit(X + .045*Y - .16*Z)
+    part("FramePaint", "Spool").revolve(handle, axis, [
+        (-.043,.015), (-.040,.016), (-.027,.010), (-.020,.009),
+        (.020,.009), (.027,.010), (.040,.016), (.043,.015)], 18)
+    part("Brushed", "ReelBand").bar(handle-.005*axis, handle+.005*axis, .0107, 16)
+    part("Brushed", "ReelBand").box(handle-.004*Y+.046*Z, (.011,.003,.096), .001, 2,
+                                     (X, unit(Y+.31*Z), unit(Z-.31*Y)))
+    part("Brushed").bar(handle-.033*X, rod-.094*X-.030*Y+.050*Z, .002, 8)
+    for offset in (.083, -.043):
+        part("BluedSteel").bar(rod+offset*X, handle+.14*offset*X, .0025, 8)
+
+
+def support(part, x, station, crank_angle):
+    """Only the shoes and furniture above them travel along the rails."""
+    side = np.sign(x)
+    front = station + (.112 if side < 0 else .070)
+    for dx in (.1275, .4147):
+        inner = dx < .2
+        rise = (.001 if side < 0 else .0015) if inner else .0084
+        track(part, np.array([side*dx, -.040, -.577+rise]), side)
+        for y in (station-.097, front):
+            c = np.array([side*(dx+.004), y, -.559+rise])
+            truck(part, c, side, inner)
+    rod = np.array([side*.2711, front, -.541])
+    release(part, rod)
+    if side < 0:
+        crank(part, rod, crank_angle)
+    else:
+        # The black box behind the inboard foot and the cable hanging
+        # below the cross rod appear in 0419. Depth follows the rail.
+        box = np.array([.246, -.065, -.526])
+        part("Scuffed").box(box, (.098, .046, .069), .005, 3, bevel=.003)
+        part("Retainer").box(box + .024 * Y, (.088, .004, .058), .001, 2)
+        plug = box + .049 * X + .007 * Y
+        part("Brass").bar(plug, plug + .005 * X, .006, 12)
+        lead = [plug, (.301, -.046, -.542), (.315, -.037, -.528), (.365, -.008, -.458)]
+        part("Runner").sweep(smooth_curve(lead, 20), .0025, Z, 8)
+        cable = [rod - .12 * X, (.189, .024, -.548), (.236, .015, -.578),
+                 (.228, .034, -.578), (.279, .037, -.578), (.359, .018, -.565),
+                 (.365, -.013, -.529), plug]
+        part("Yoke").sweep(smooth_curve(cable, 38), .0022, Z, 8)
+        part("Retainer").bar(rod - .105 * X, rod - .072 * X, .007, 10)
+    # Recess the stamped pan under the rolled apron, including the
+    # inboard turn visible either side of the extinguisher in 0419.
+    part("Scuffed").box((side*.254, station-.012, -.394), (.362, .377, .029), .010, 4, bevel=.005)
+
+
+def seat_pair(assembly, front, pilot_advance=0., passenger_advance=0.,
+              passenger_recline=0., passenger_lift=0., crank_angle=np.radians(-2.53)):
+    """Install the front trim on the two carriages. The rear bench has no rails."""
+    if not front:
+        seat_trim.seat_pair(assembly, False)
+        return
+    path = "Cabin/FrontSeats"
+    group = assembly.group(path)
+
+    def part(material, name=None):
+        assembly.origins[path + "/" + (name or material)] = FLOOR_FRAME
+        return group(material, name)
+
+    offset = passenger_advance - pilot_advance - .16*min(0., passenger_advance)
+    for side, y, angle, lift in ((-1, -.186+pilot_advance, 0., 0.),
+                                 (1, -.161+passenger_advance,
+                                  np.radians(passenger_recline), passenger_lift)):
+        x = side*.225
+        support(part, x, y, crank_angle)
+        back = seat_trim.reclined(np.array([x, y-.304, .001]), y, angle)
+        up = np.cos(angle)*seat_trim.UP - np.sin(angle)*seat_trim.AHEAD
+        frame = (-X, up, np.cross(up, X))
+        seat_trim.cushion(part("Sheepskin"), back, .419, .555, .122,
+                          back=True, fleece=True, frame=frame)
+        seat_trim.cushion(part("SeatPile"), np.array([side*.254, y, -.330]),
+                          .405, .479, .171, fleece=True)
+        stem = back.copy()
+        stem[0] = -.272 if side < 0 else .2694
+        stem -= (.043 if side < 0 else .066) * (np.cos(angle)*Y + np.sin(angle)*Z)
+        seat_trim.headrest(part, stem, .555, frame, lift)
+        seat_trim.restraints(part, side, True, y, offset, angle, lift)

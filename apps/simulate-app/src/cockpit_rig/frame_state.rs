@@ -238,6 +238,7 @@ impl CockpitRig {
                 panel,
                 runway.as_ref(),
             );
+            input.articulation.instrument_needles.apply_receiver_power();
             if render {
                 let (exposure, interval) =
                     self.presentation.schedule(&mut input, flight, idle, maps);

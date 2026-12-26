@@ -469,7 +469,7 @@ pub(super) fn instrument_part_shown(
     };
     match part.role {
         PartRole::InstrumentNeedle
-            if (120..=124).contains(&channel)
+            if (116..=124).contains(&channel)
                 && part
                     .prim_path
                     .starts_with("/C172/Cabin/InstrumentPanel/Auxiliary/") =>

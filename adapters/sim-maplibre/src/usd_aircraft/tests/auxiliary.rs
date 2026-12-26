@@ -70,3 +70,93 @@ fn auxiliary_hand_turns_at_its_local_journal_only_when_bound()
     }
     Ok(())
 }
+
+#[test]
+fn opposed_blades_use_four_distinct_installed_journals() -> Result<(), Box<dyn std::error::Error>> {
+    let asset = UsdAircraftAsset::embedded_c172s_n172sp()?;
+    let mut art = AirframeArticulation::default();
+    art.instrument_needles.auxiliary = Some(Default::default());
+    let check =
+        |art: &AirframeArticulation, degrees: [f64; 4]| -> Result<(), Box<dyn std::error::Error>> {
+            let draws = asset.evaluate_draws(art, SlotCameraRole::PilotEye);
+            let names = ["FuelLeft", "FuelRight", "OilTemp", "OilPressure"];
+            for (i, (name, angle)) in names.into_iter().zip(degrees).enumerate() {
+                let path = format!("/C172/Cabin/InstrumentPanel/Auxiliary/{name}");
+                let (index, hand) = asset
+                    .parts()
+                    .iter()
+                    .enumerate()
+                    .find(|(_, p)| p.prim_path == path)
+                    .ok_or(name)?;
+                assert_eq!(hand.needle_channel, Some(116 + i));
+                let pose = draws
+                    .iter()
+                    .find(|d| d.part_index == index)
+                    .ok_or(name)?
+                    .part_to_aircraft;
+                let expected = hand.rest_to_aircraft * DMat4::from_rotation_y(angle.to_radians());
+                assert!(pose.abs_diff_eq(expected, 1e-6), "{name}");
+            }
+            Ok(())
+        };
+    let mut bank = Movements {
+        usable_gal: [Some(18.), Some(23.)],
+        oil_temp_f: Some(180.),
+        oil_psi: Some(70.),
+        ..Default::default()
+    };
+    bank.pose(&mut art.instrument_needles);
+    let left = -121. + 62. * 18. / 26.5;
+    let right = 121. - 62. * 23. / 26.5;
+    let pressure = 121. - 62. * 70. / 120.;
+    check(&art, [left, right, -76.36, pressure])?;
+    bank.usable_gal = [None, Some(23.)];
+    bank.oil_temp_f = None;
+    bank.pose(&mut art.instrument_needles);
+    check(&art, [-126., right, -126., pressure])?;
+    Movements::default().pose(&mut art.instrument_needles);
+    check(&art, [-126., 126., -126., 126.])
+}
+
+#[test]
+fn installed_warning_shutters_and_glide_bugs_follow_validity()
+-> Result<(), Box<dyn std::error::Error>> {
+    let asset = UsdAircraftAsset::embedded_c172s_n172sp()?;
+    let mut art = AirframeArticulation::default();
+    let visible = |art: &AirframeArticulation| {
+        let draws = asset.evaluate_draws(art, SlotCameraRole::PilotEye);
+        [
+            "/turn/Plate5/0",
+            "/heading/Plate11/0",
+            "/heading/Plate10/0",
+            "/heading/Plate9/0",
+        ]
+        .map(|suffix| {
+            draws.iter().any(|d| {
+                asset
+                    .parts()
+                    .get(d.part_index)
+                    .is_some_and(|p| p.prim_path.ends_with(suffix))
+            })
+        })
+    };
+    assert_eq!(visible(&art), [true, true, true, false]);
+    let panel = &mut art.instrument_needles.analog;
+    panel.coordinator_rad_s = Some(0.);
+    panel.magnetic_rad = Some(0.6);
+    let [nav, _] = &mut panel.receivers;
+    nav.right = Some(0.3);
+    nav.up = Some(0.1);
+    assert_eq!(visible(&art), [false, false, false, true]);
+    art.instrument_needles.analog.turn_flag = true;
+    assert_eq!(visible(&art), [true, false, false, true]);
+    art.instrument_needles.analog.magnetic_rad = None;
+    assert_eq!(visible(&art), [true, true, false, true]);
+    let [nav, _] = &mut art.instrument_needles.analog.receivers;
+    nav.up = None;
+    assert_eq!(visible(&art), [true, true, false, false]);
+    art.instrument_needles.auxiliary = Some(Default::default());
+    art.instrument_needles.apply_receiver_power();
+    assert_eq!(visible(&art), [true, true, true, false]);
+    Ok(())
+}

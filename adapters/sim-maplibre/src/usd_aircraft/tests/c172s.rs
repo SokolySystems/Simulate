@@ -229,7 +229,7 @@ fn imported_172s_paint_keeps_the_trainer_panel() -> Result<(), TestError> {
         .ok_or("missing paint layer")?;
     let bundle = sim_pack::ExternalLiveryBundle::from_spec_and_usda_bytes(spec, overlay)?;
     let asset = UsdAircraftAsset::from_external_livery(&pack, &bundle)?;
-    check_panel(&asset, 14);
+    check_panel(&asset, 11);
     Ok(())
 }
 

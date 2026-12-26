@@ -2,7 +2,7 @@
   "datum": "Bezel footprint centre in panel tool metres, X right, Y forward, Z up. Tilt about +X, top aft. Sizes width then height in mm.",
   "position_source": "Cabin network bezel corners, fixed cameras, common rack centreline and zero tilt",
   "assumptions": "Assume parallel faces 10 mm proud, 20 mm main knob projection, existing shaft datum and measured bezel lands. Auxiliary bores, hidden depths, switch travel and finishes are assumed. Apertures estimated from IMG_0420 and IMG_0412.",
-  "registration": {"centre_m": [-0.0483, 0.6064, 0.1659], "size_mm": [38, 7.5], "source": "IMG_0412, IMG_0420 and IMG_0393 corners on sheet. About 1 mm uncertainty in X, Z and size. Assumed flush."},
+  "registration": {"centre_m": [-0.0473, 0.6064, 0.1651], "size_mm": [38, 7.5], "source": "IMG_0412, IMG_0420 and IMG_0393 corners on sheet. About 1 mm uncertainty in X, Z and size. Assumed flush."},
   "units": {
     "MainDisplay": {
       "centre_m": [-0.23568, 0.5988, 0.187], "tilt_deg": 0,

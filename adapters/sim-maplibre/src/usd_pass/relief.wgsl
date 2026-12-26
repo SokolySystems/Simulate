@@ -45,80 +45,35 @@ fn tweed_fleck(uv: vec2<f32>, pixel: f32) -> f32 {
     return strand * (1.0 - smoothstep(0.3, 1.0, pixel)) + 0.8 * slub * (1.0 - smoothstep(1.0, 3.0, pixel));
 }
 
-// Millimetres along and across the comb. Bend the whole lay around the
-// compressed centre before parting individual locks. Neighbours in a
-// flattened patch lean together and their lower edges run into one wave.
-fn pile_plane(uv: vec2<f32>, pixel: f32, pressure: f32) -> vec3<f32> {
-    let sweep = value_noise(vec3<f32>(uv / vec2<f32>(33.0, 42.0), 5.0)) - 0.5;
-    let roll = value_noise(vec3<f32>(uv / vec2<f32>(39.0, 24.0), 7.0)) - 0.5;
-    let mat = pressure * smoothstep(-0.39, 0.22, roll + 0.41 * sweep);
-    let lay = uv + vec2<f32>(15.0 * sweep, 9.0 * roll);
-    let bend = value_noise(vec3<f32>(lay / vec2<f32>(4.1, 6.5), 1.0)) - 0.5;
-    let curl = value_noise(vec3<f32>(lay / vec2<f32>(2.3, 2.9), 2.0)) - 0.5;
-    let p = lay + vec2<f32>(3.1 * bend + 1.2 * curl, 2.4 * curl - 1.1 * bend);
-    // Centre spacing is smaller than the lock width. Broader, flatter
-    // tips meet over the worn centre of the cushion.
-    let pitch = vec2<f32>(7.3, 8.35);
-    let row = floor(p.y / pitch.y);
-    var high = -100.0;
-    var overlap = 0.0;
-    var slope = vec2<f32>(0.0);
-    for (var j = -1; j <= 1; j++) {
-        let y = row + f32(j);
-        let stagger = fract(0.5 * y);
-        let col = floor(p.x / pitch.x - stagger);
-        for (var i = -1; i <= 1; i++) {
-            let key = vec2<f32>(col + f32(i), y);
-            let seed = fract(key.xyx * vec3<f32>(0.1031, 0.1137, 0.0973));
-            let s = seed + vec3<f32>(dot(seed, seed.yzx + vec3<f32>(34.11)));
-            let r = fract((s.xxyz + s.yzzy) * s.zyxz) - vec4<f32>(0.5);
-            let centre = (key + vec2<f32>(0.5 + stagger, 0.5) + 0.84 * r.xy) * pitch;
-            let q = p - centre;
-            // Some neighbouring crowns are combed out together.
-            let length_mm = 15.5 + 13.6 * r.z + 2.2 * mat;
-            let k = q.y * (2.0 / length_mm);
-            let lean = 0.87 * r.w + 0.37 * r.x * k + 0.73 * sweep;
-            let x = (q.x - lean * q.y) / (6.75 + 3.6 * r.y + 1.8 * mat);
-            let tip = max(0.0, k - 0.33);
-            let h = 0.28 * r.w + 0.28 * k - (x * x + k * k + 1.9 * tip * tip);
-            // Smooth union of locks. The soft maximum's derivative
-            // blends their normals through the parting as well.
-            let d = vec2<f32>(x, (k + 1.9 * tip - 0.14) * 0.82 - x * lean);
-            let a = clamp(0.5 + (h - high) * 0.9, 0.0, 1.0);
-            let crossfade = a * (1.0 - a);
-            slope = mix(slope, d, a);
-            overlap = overlap * (1.0 - a) + crossfade;
-            high = mix(high, h, a) + crossfade * (0.5 / 0.9);
-        }
+// Millimetre-scale tufts. Sample a volume so that turning a corner cuts
+// another section through the same locks, without a projection seam.
+// xyz is the downhill slope, w the relative height. A centre can move at most
+// .16 of a pitch, so only the eight adjacent sites can reach the sample.
+fn pile_locks(p: vec3<f32>) -> vec4<f32> {
+    let origin = floor(p);
+    var locks = vec4<f32>(0.0);
+    for (var i = 0u; i < 8u; i++) {
+        let offset = vec3<f32>(f32(i & 1u), f32((i >> 1u) & 1u), f32(i >> 2u));
+        let seed = fract((origin + offset) * vec3<f32>(0.1031, 0.1137, 0.0973));
+        let s = seed + vec3<f32>(dot(seed, seed.yzx + vec3<f32>(34.11)));
+        let jitter = fract((s.xxy + s.yzz) * s.zyx) - vec3<f32>(0.5);
+        let d = fract(p) - offset - 0.32 * jitter;
+        let k = max(0.0, 1.0 - 1.42 * dot(d, d));
+        // Equal likelihood of a raised or compressed tuft prevents
+        // a regular field of shadows between lattice sites.
+        let density = 2.0 * fract((s.x + s.z) * s.y) - 1.0;
+        locks += density * k * k * vec4<f32>(d * 8.52, k);
     }
-    // Only a low meeting of crowns exposes roots. Sub-lock fibres
-    // perturb their slope and soften the parting, never stain the tips.
-    let near = 1.0 - smoothstep(0.24, 0.92, pixel);
-    let tufts = 1.0 - smoothstep(1.17, 2.68, pixel);
-    let fibre = vec2<f32>(value_noise(vec3<f32>(p / vec2<f32>(0.54, 1.21), 4.0)),
-                          value_noise(vec3<f32>(p / vec2<f32>(0.92, 0.75), 6.0))) - vec2<f32>(0.5);
-    // Follow the splay of the comb, splitting into finer sprays along a
-    // lock. The split peters out where the two sprays pack back together.
-    let spray = p + vec2<f32>(curl, bend) + near * 1.3 * fibre;
-    let fork = value_noise(vec3<f32>(spray / vec2<f32>(1.55, 3.2), 8.0)) - 0.5;
-    let lip = value_noise(vec3<f32>(spray / vec2<f32>(2.5, 1.38), 9.0)) - 0.5;
-    let depth = 1.0 - smoothstep(-0.89, 0.15, high + tufts * (0.46 * fork + 0.27 * lip));
-    let parting = depth * (0.71 + 0.66 * overlap);
-    let gap = parting * (1.0 - 0.28 * mat);
-    // Follow the curl of the fibres around the soft centre of each tuft.
-    let fan = vec2<f32>(fork + 0.32 * bend, lip + 0.32 * curl);
-    let twist = vec2<f32>(-slope.y, slope.x) * (curl + 0.44 * bend);
-    let nap = (0.32 * slope + 0.21 * twist + 0.34 * fan) * tufts + 0.49 * near * fibre;
-    let comb = (1.0 - 0.31 * mat) * nap + vec2<f32>(sweep, roll) * (0.030 + 0.075 * mat);
-    return vec3<f32>(comb * inverseSqrt(1.0 + 9.0 * dot(comb, comb)), gap);
+    // Feather the crowns and scale the slope by the derivative of
+    // the same soft limit. This keeps the low gaps rounded too.
+    let soft = inverseSqrt(1.0 + 4.0 * locks.w * locks.w);
+    return vec4<f32>(locks.xyz * (soft * soft * soft), locks.w * soft);
 }
 
-// Down the back and apron, forward over the seat. The three projections
-// share one linear reflectance even as the wool turns under the hem.
-fn shearling(finish: Finish, local: vec3<f32>, n: vec3<f32>, footprint: f32) -> Finish {
+// The upholstery keeps one dye as the pile turns under the hem.
+fn shearling(finish: Finish, local: vec3<f32>, n: vec3<f32>, pixel: f32) -> Finish {
     let eye = -(draw.enu_from_part * vec4<f32>(local, 1.0)).xyz;
     let range = length(eye);
-    let pixel = max(footprint, min(range, 2.0 * footprint));
     var out = finish;
     let mm = local * 1000.0;
     // The untouched return has a longer, lighter nap. Soil and pressure
@@ -136,31 +91,32 @@ fn shearling(finish: Finish, local: vec3<f32>, n: vec3<f32>, footprint: f32) -> 
     let wrap = max(0.0, 0.29 - dot(out.normal, view));
     out.normal = normalize(out.normal + wrap * smoothstep(0.0, 0.23, wrap) * view);
     if (pixel >= 3.6) { return out; }
-    let power = n * n * n * n;
-    let w = power / (power.x + power.y + power.z);
-    let pan = smoothstep(0.3, 0.8, abs(n.z));
-    let centre = abs(mm.x) - mix(225.0, 254.0, pan);
-    let pressure = (1.0 - smoothstep(47.0, 166.0, abs(centre))) *
-        mix(1.0 - smoothstep(85.0, 267.0, abs(mm.z + 35.0)), 1.0, pan);
-    var x = vec3<f32>(0.0);
-    var y = vec3<f32>(0.0);
-    var z = vec3<f32>(0.0);
-    if (w.x > 0.03) { x = w.x * pile_plane(vec2<f32>(mm.y, -mm.z), pixel, pressure); }
-    if (w.y > 0.03) { y = w.y * pile_plane(vec2<f32>(mm.x, -mm.z), pixel, pressure); }
-    if (w.z > 0.03) { z = w.z * pile_plane(mm.xy, pixel, pressure); }
-    let gap = x.z + y.z + z.z;
-    // The same wool extends into the gaps. Limit root shading
-    // in diffuse light and filter back to the area mean at distance.
-    let resolve = 1.0 - smoothstep(1.37, 3.25, pixel);
-    out.albedo *= mix(1.0, 1.0 + (0.058 - 0.270 * min(gap, 1.0)) * (1.0 - 0.24 * return_nap), resolve);
-    out.roughness = mix(finish.roughness, 0.89 + 0.060 * gap, resolve);
-    let v = vec3<f32>(y.x + z.x, x.x + z.y, -x.y - y.y);
-    // The unsupported apron hangs in longer, less compressed locks.
-    // Tilt the tips down along the return. In raking light their normals
-    // turn away from the beam, while diffuse fill still reaches them.
-    let loose = (1.0 - smoothstep(-325.0, -263.0, mm.z)) * (1.0 - pan);
-    let down = n.z * n - vec3<f32>(0.0, 0.0, 1.0);
-    let nap = (2.16 + loose * 0.88 + 1.52 * (back - return_nap)) * (v - dot(v, n) * n) + (0.11 + 0.39 * gap) * loose * down;
+    // Offset and rotate the smaller locks relative to the larger ones.
+    // This orthogonal map preserves lengths. Transform the slope back
+    // before projecting on the actual tangent to the cover.
+    let spin = mat3x3<f32>(vec3<f32>(2., 2., -1.), vec3<f32>(-1., 2., 2.), vec3<f32>(2., -1., 2.)) * (1. / 3.);
+    let fine = 1.0 - smoothstep(0.35, 1.15, pixel);
+    let mid = 1.0 - smoothstep(0.75, 2.15, pixel);
+    let broad = 1.0 - smoothstep(1.55, 3.6, pixel);
+    // The bed bends gradually under pressure. Move the centres by
+    // only a fraction of a lock, without stretching the smaller fibres.
+    let bed = mm / 13.0;
+    let pile = mm + 4.2 * (vec3<f32>(value_noise(bed), value_noise(bed.yzx + vec3<f32>(3.6)),
+                                      value_noise(bed.zxy + vec3<f32>(7.2))) - vec3<f32>(0.5));
+    let grain = mat3x3<f32>(vec3<f32>(6., -2., 3.), vec3<f32>(3., 6., -2.), vec3<f32>(-2., 3., 6.)) * (1. / 7.);
+    let a = pile_locks(grain * pile / 7.9 + vec3<f32>(9.7, 6.8, 4.7));
+    let b = pile_locks(spin * pile / 4.32);
+    let c = pile_locks(transpose(grain) * pile / 2.25 + vec3<f32>(11.3, 2.4, 13.1));
+    // Loose tips over the larger tufts. Resolve these only at close
+    // range, before the footprint covers a single fibre bundle.
+    let ends = 1.0 - smoothstep(0.21, 0.59, pixel);
+    let tips = ends * (value_noise(spin * mm / 1.08) - 0.5);
+    let height = 0.234 * broad * a.w + 0.38 * mid * b.w + 0.295 * fine * c.w + 0.23 * tips;
+    out.albedo *= 1.0 + height * inverseSqrt(1.0 + 10.0 * height * height) + 0.85 * height * height;
+    let slope = 0.111 * broad * (transpose(grain) * a.xyz)
+        + 0.165 * mid * (transpose(spin) * b.xyz) + 0.147 * fine * (grain * c.xyz);
+    let tangent = slope - dot(slope, n) * n;
+    let nap = tangent * inverseSqrt(1.0 + 8.0 * dot(tangent, tangent));
     let tilt = (draw.enu_from_part * vec4<f32>(nap, 0.0)).xyz;
     // Viewed edge-on, the near tips screen those turning away. Soften
     // the slope before a grazing lock can present a back face to the eye.
@@ -292,6 +248,29 @@ fn relieved(finish: Finish, kind: i32, pitch: f32, local: vec3<f32>, local_norma
     let dx = dpdx(p);
     let dy = dpdy(p);
     let pixel = max(length(dx), length(dy));
+    // The floor's 2.4 mm loop yarn carries dye variation even where the
+    // smaller normal detail averages away. Sample in metres on the installed
+    // fabric, including the rolled edges. Each frequency fades independently.
+    if (kind == RELIEF_FLEECE && pitch > 0.002) {
+        let footprint = sqrt(0.5 * (dot(dx, dx) + dot(dy, dy)));
+        let drift = value_noise(p * 0.19) - 0.5;
+        let yarn = p + vec3<f32>(0.45 * drift, 0.63 * drift, 0.0);
+        let wool = value_noise(yarn * 2.14);
+        let tuft = smoothstep(0.28, 0.73, wool) - 0.5;
+        let tips = value_noise(yarn.yzx * 3.62 + vec3<f32>(9.5)) - 0.5;
+        let fine = 1.0 - smoothstep(0.10, 0.36, footprint);
+        let coarse = 1.0 - smoothstep(0.24, 0.72, footprint);
+        let ground = 1.0 - smoothstep(0.94, 2.8, footprint);
+        let heel = (abs(local.xy) - vec2<f32>(0.247, 0.572)) / vec2<f32>(0.132, 0.096);
+        let wear = (1.0 - smoothstep(0.25, 1.45, length(heel))) * step(0.0, local.y);
+        let shade = (0.52 * tuft * coarse + 0.93 * tips * fine) * (1.0 - 0.38 * wear);
+        out.albedo *= 1.0 + 0.12 * drift * ground + shade + wear * 0.13;
+        out.roughness -= wear * 0.096;
+        let grain = vec3<f32>(tips, tuft, drift);
+        let lift = (draw.enu_from_part * vec4<f32>(grain, 0.0)).xyz;
+        out.normal = normalize(out.normal + (lift - dot(lift, out.normal) * out.normal) * 0.21 * fine);
+        return out;
+    }
     if (kind == RELIEF_HANDLED) {
         // Broad painted panels show the slight waviness of the substrate
         // between supports. Filter the fine slope before it can sparkle.

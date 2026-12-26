@@ -86,11 +86,11 @@ def copilot_outlet(part):
         (-.0004, .0198), (.0008, .0187), (.0008, .0178), (-.001, .0176),
         (-.021, .017),
     ], 40, True)
-    part("Alloy").revolve(throat, axis, [
+    part("ValvePearl").revolve(throat, axis, [
         (-.018, .018), (-.0005, .018), (0., .017), (-.001, .0165),
         (-.008, .0163), (-.012, .015), (-.014, .010), (-.0155, .004),
     ], 40)
-    part("Retainer").revolve(throat, axis, [
+    part("ValvePearl").revolve(throat, axis, [
         (-.016, .0046), (-.0145, .0046), (-.0138, .0038), (-.0136, .002),
     ], 24)
 
