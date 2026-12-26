@@ -404,7 +404,7 @@ def pressure_mark(ink, leg, lap_shift):
             u, v = np.asarray(loop).T
             xy = lap_shift[:2] + [.1361, -.0118] + np.outer((u + left) / 38, [.0005, -.0226])
             xy += np.outer(v, [.00054, -.00001])
-            rings.append(np.array([leg.point(p, 1, .00027) for p in xy]))
+            rings.append(np.array([leg.point(p, 1, .00068) for p in xy]))
         patch(ink, rings[0], rings[1:])
 
 
@@ -883,19 +883,19 @@ def tail_root_covers(assembly):
         # Sample both flanks from the actual tangent. Keep the spacing
         # tight through the bend and let it grow on the straight returns.
         tip = distance[nose[:, 1].argmax()]
-        t = np.linspace(0, 1, 23)
+        t = np.linspace(0, 1, 30)
         t = t*(.36+.64*t)
         stations = tip + np.r_[-tip*t[:0:-1], (distance[-1]-tip)*t]
         path = np.stack([np.interp(stations, distance, q) for q in nose.T], 1)
         # 0469. A broad bedding strip sits against the cone.
         # The white rolled hem on its outboard edge is much narrower.
         weight = _nose_weight(path[:, 1])
-        wear = .00037*np.sin(stations*530)+.00023*np.sin(stations*347)
-        rubber = .0034 + (.0067+wear)*weight
+        wear = .00018*np.sin(stations*188)+.00011*np.sin(stations*117)
+        rubber = .0035 + (.0068+wear)*weight
         # Broad weathered bedding on the cone, with a slim outboard flange.
         gasket = path + (.0012+.0011*weight[:,None])*side*X
         hw("DoorSeal", "RootGasket").sweep(gasket, rubber, X, 12)
-        hw("WhitePaint", "RootFlange").sweep(path + (.005+.0068*weight[:,None])*side*X, .00085, X, 4)
+        hw("WhitePaint", "RootFlange").sweep(path + (.0052+.0078*weight[:,None])*side*X, .00066, X, 8)
         dorsal_saddle(hw, side, section, fixed, wall, fin)
 
 

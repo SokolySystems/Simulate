@@ -141,6 +141,58 @@ def install(assembly):
             n[take] = unit(n[take]+weight[take, None]*(outward[take]-n[take]))
     follow(meshes, np.vstack(samples))
     chin(meshes)
+    fair_filter(meshes["Airframe/NoseBowl/WhitePaint"], meshes["Airframe/NoseBowl/FilterReturn"])
+
+
+def fair_filter(outer, frame):
+    """Bend the cheek up to the filter on a continuous tangent field."""
+    p,n = outer.points[-1],outer.normals[-1]
+    rim = len(outer.points[0])//7
+    first = rim + sum(len(row)//7 for row in outer.points[1:3])
+    last = first + len(frame.points[0])//2
+    # Use the actual cut and boundary to carry the broad lower roll.
+    x,_,z = p.T
+    weight = ease((-.246-z)/.08)*ease((.238-abs(x))/.071)
+    weight[:last] = 0
+    region = np.flatnonzero(weight>0)
+    anchors = p[np.r_[0:rim,first:last]]
+    keep = (anchors[:,2]<-.15)&(abs(anchors[:,0])<.34)
+    anchors = anchors[keep]
+    def basis(a):
+        chart = a[:,::2]
+        d = ((chart[:,None]-anchors[None,:,::2])**2).sum(2)
+        return np.c_[d*np.log(d+1e-15),chart,np.ones(len(a))]
+    lhs = basis(anchors)
+    lhs[:,:len(anchors)] += .00006*np.eye(len(anchors))
+    coef = np.linalg.solve(np.vstack((lhs,np.c_[lhs[:,-3:].T,np.zeros((3,3))])),
+                           np.r_[anchors[:,1],0,0,0])
+    patch = p[region]
+    height = basis(patch)@coef
+    delta = np.clip(height-patch[:,1],-.012,.012)
+    p[region,1] += .87*weight[region]*delta
+    dx,dz = [(basis(patch+axis*.0001)@coef-height)*1e4 for axis in np.eye(3)[::2]]
+    normal = unit(np.c_[-dx,np.ones(len(dx)),-dz])
+    n[region] = unit(n[region]+weight[region,None]*(normal-n[region]))
+
+    # The roll and the front patch share positions but have independent
+    # parameterizations. Blend a common tangent over both sides of that
+    # edge, stopping clear of the split and the turned frame.
+    points = np.vstack((outer.points[0],p))
+    normals = np.vstack((outer.normals[0],n))
+    region = (points[:,2]<-.175)&(abs(points[:,0])<.32)
+    xyz = points[region]
+    x,y,z = xyz.T
+    blend = ease((-.237-z)/.075)*ease((.276-abs(x))/.09)
+    # Downweight the tightly packed vertices of the return and the
+    # rounded frame corners so neither dominates the free sheet.
+    gap = ((xyz[:,None]-xyz)**2).sum(2)
+    density = np.exp(-gap/.00045).sum(1)
+    shade = normals[region]
+    kernels = np.exp(-gap/.0025)/density
+    field = unit(kernels@shade)
+    normals[region] = unit(shade+.96*blend[:,None]*(field-shade))
+    outer.normals[0][:] = normals[:len(outer.points[0])]
+    n[:] = normals[len(outer.points[0]):]
 
 
 def chin(meshes):

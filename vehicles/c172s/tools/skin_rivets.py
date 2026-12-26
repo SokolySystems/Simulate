@@ -63,6 +63,10 @@ def tail_ports(assembly):
     for run_name in ("portUpper", "starUpper", "portLower", "starLower"):
         row = sorted((q[0], q[1] - .009, side) for key, (side, q) in marks.items()
                      if key.startswith(run_name + "."))
+        if run_name == "portUpper":
+            # Port lap below the last rivet row, independently seated
+            # on the cone. Feather the offset into the forward joint.
+            row = [(y,z-.0055*np.clip((-y-3.37)/.58,0,1),hand) for y,z,hand in row]
         if run_name == "starLower":
             # In 0453 the lap runs under the stabilizer past its last head.
             first, second = np.array(row[:2])
@@ -139,7 +143,7 @@ def cap_rows(assembly):
             dz = .006 if key == "fin" else .009
             start, end = row[0] - [0, dz], row[3] - [0, dz]
             direction = (end - start) / abs(end[0] - start[0])
-            lap(group("Seam", seam), host, side, start - direction * .012, end + direction * .014)
+            lap(group("Seam", seam), host, side, start - direction * .012, end + direction * .014, step=.0065)
 
 
 def cap_hardware(assembly, fin):
@@ -399,10 +403,16 @@ def diagonal_laps(assembly, fin, seam, rows):
         route = .001*np.array([[float(r["y_mm"]),float(r["z_mm"])] for r in rows
                               if r["surface"]=="Airframe/Fin" and int(r["side"])==side])
         foot = .498
-        route = np.vstack(([-4.195,foot],[-4.195,.509],[-4.196,.513],
-                           [-4.198,.517],[-4.201,.521],route[1:]))
-        for a,b in zip(route,route[1:]):
-            lap(seam,fin,side,a,b,.77,.018)
+        # A single sheared edge from the cap to the short upright
+        # turn. Keep the knuckle tangent to both cuts.
+        route = np.vstack(([-4.195,foot],[-4.195,.511],[-4.196,.516],
+                           [-4.199,.521], route[-1]))
+        run = np.vstack((route[:-1],np.linspace(*route[-2:],161)[1:]))
+        across = np.gradient(run,axis=0)[:,::-1]*[-1,1]
+        across /= np.linalg.norm(across,axis=1)[:,None]
+        grid(seam,[[fin.point(q+d*v,side,h) for q,v in zip(run,across)]
+                   for d,h in ((0,-.00012),(.00014,.00053),(.0006,.00055),(.00131,.00018))],
+             side < 0)
         # The two sets of 32 buttons were punched before the final section
         # width was applied. Identify them by the original forming line.
         x,y,h = p.mean(axis=1).T

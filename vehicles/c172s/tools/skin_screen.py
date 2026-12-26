@@ -36,7 +36,9 @@ def notch(post):
 def wrap(sill, post):
     """Loft the front and cheek on a common grid, terminating at the wing nose."""
     lower, upper = notch(post[-1])
+    finished = sill.copy()
     sill = sill - skin_shoulder.allowance()
+    sill[:30] -= skin_shoulder.CORNER
     base = sill[:TURN+1]
     radius = base[:, 0] / base[-1, 0]
     # The outer columns carry the tighter radius at the coaming into the bend.
@@ -120,7 +122,7 @@ def wrap(sill, post):
         arc = band[0]+t*chord+t*(1-t)*(tangent-chord)
         band[:,1:] += .58*skin_shoulder.ease((i-8)/3)*(arc-band)[:,1:]
     skin_shoulder.temper(rows)
-    return rows
+    return skin_shoulder.installed(rows, finished)
 
 
 def _form_jamb(old):
@@ -298,7 +300,9 @@ def glazing(old, assembly):
     _fair_apron(assembly, sill-old[0,32:])
     _fair_wall(assembly)
     sill += skin_shoulder.allowance()
+    sill[:30] += skin_shoulder.CORNER
     half = wrap(sill, post)
+    skin_shoulder.apron(assembly, half)
     rows = [np.vstack((r[:0:-1]*[-1, 1, 1], r)) for r in half]
     faces = []
     start = 0
@@ -339,47 +343,34 @@ def crown(assembly, old, loops):
 
 
 def foot_retainer(assembly, outer, rows):
-    """Fold the outer shoe over the pane, then return onto the actual apron."""
-    # Read the first course on each side of the slot. The cheek carries
-    # only the rubber from the ends of the shoe to the post (0435, 0457).
-    pan = assembly.meshes["Airframe/NoseCowlingWhite"]
-    left, right = sorted((p.reshape(8,33,3) for p in pan.points[:2]),
-                         key=lambda g: g[0,-1,0])
+    """Capture the cut under the centre and bed both cheeks flush in rubber."""
     sill = rows[0]
-    deck = np.vstack((left[1,:0:-1],right[1]))
-    run = unit(deck-sill)
+    half = [r[32:] for r in rows[:2]]
+    left = skin_shoulder.edge(half,-1)
+    line = np.vstack((left[:0:-1]*[-1,1,1],skin_shoulder.edge(half,1)))
+    t = unit(_tangent(line,0))
     up = unit(rows[1]-sill)
-    t = unit(_tangent(sill,0))
-    out = unit(np.cross(t,run))
     n = unit(np.cross(up,t))
-    # Set the overlap by vertical rise, measured at each formed station.
-    # The overlap narrows as the strip turns around the shoulder.
-    # Sight the exposed retainer, not the concealed cut. The port
-    # doubler shows below it in 0435. The right strip rides higher in
-    # 0457. They share the crown and die away at the two side seals.
-    height = np.interp(np.arange(-32,33),
-                       [-32,-29,-24,-20,-17,-15,-13,-10,-7,-3,0,5,8,10,12,14,16,18,21,25,32],
-                       [1,1,1,1,4,10,17,21,20,19,18,15,18,25,30,29,20,9,1,1,1])
-    reach = .001*height/np.maximum(.35,up[:,2])
-    line = sill + reach[:,None]*up
-    # Black bedding between the white folded edge and the clear face
-    # keeps the underside of the flange dark when seen over the deck.
-    bed = np.stack((sill[12:53],line[12:53]+.001*up[12:53]))
-    grid(outer("DoorSeal","SillBond"),bed-.00065*n[None,12:53])
-    edge = sill + .019*run
-    lip = line + .0018*n
-    heel = sill + .0017*unit(out+n)
-    end = edge + .0012*out
-    shoe = np.stack([edge-.001*out,end,heel,lip,line-.001*n,sill-.001*unit(out+n)],1)
-    section(outer("WhitePaint"),shoe[14:53])
-    for p,axis in zip((sill+.011*run+.0014*out)[20:45:2],out[20:45:2]):
-        stud(outer("Enamel"),p,axis,.003)
-    # Keep the folded lip over the glass down to the low portion of
-    # the side band. The new outer strip carries its own lower return.
-    # One narrow bedding bead. Its visible edge runs continuously around
-    # the two lower corners, including the stepped ends of the metal.
+    grid(outer("DoorSeal","SillBond"),np.stack([sill-.0006*n,line+.0008*up-.0006*n]))
+    # The underside returns to the original coaming flange.
+    inner = sill.copy()
+    inner[32:62] -= skin_shoulder.CORNER
+    inner[:32] = inner[:32:-1]*[-1,1,1]
+    grid(outer("WhitePaint","ApronStrip"),np.stack([inner-.004*n,sill-.002*n]))
+    # Lower rebate behind the crown of the overlap, tucked under the deck.
+    tongue = sill[21:44]
+    base = tongue - .0008*n[21:44]
+    grid(outer("WhitePaint","ApronStrip"),[base, tongue+.025*Y-.012*Z-.009*n[21:44]])
+    # A thin buried flange grips the physical edge below the exterior seal.
+    seat = slice(18,47)
+    surround(outer("DoorSeal"),sill[seat],unit(np.cross(t,n))[seat],n[seat],
+             [(-.0006,-.001),(-.0006,.00067),(.0006,.00067),(.0006,-.001)])
+    for end in (slice(0,4),slice(-4,None)):
+        # The rear seal turns up into the post at the last two stations.
+        surround(outer("DoorSeal"),line[end],unit(np.cross(t,n))[end],n[end],
+                 [(-.002,-.002),(-.002,.0009),(.004,.0009),(.004,-.002)])
     surround(outer("DoorSeal"),line,unit(np.cross(t,n)),n,
-             [(-.002,-.001),(-.002,.0012),(.003,.0013),(.004,-.001)])
+             [(-.0013,-.001),(-.0013,.0009),(.001,.0011),(.001,-.001)])
 
 
 def retainers(assembly, rows, loops):
