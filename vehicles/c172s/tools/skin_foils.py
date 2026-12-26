@@ -55,7 +55,7 @@ def bead_shoulders(mesh, section, dies):
                 normals[j, raised] = flank[raised] * np.sign(align[raised, None])
 
 
-def foil(mesh, rows, reverse=False, breaks=(), open_tip=False, coves=(), pressings=None):
+def foil(mesh, rows, reverse=False, breaks=(), open_tip=False, coves=(), pressings=None, lining=None):
     """Bridge opposite sides at the ends. Keep the thin trailing face flat shaded."""
     rows = np.asarray(rows)
     start = 0
@@ -71,7 +71,7 @@ def foil(mesh, rows, reverse=False, breaks=(), open_tip=False, coves=(), pressin
         else:
             grid(mesh, section, reverse)
         if (start,end) in coves:
-            survey.cove(mesh, section, (start,end)==coves[0], reverse)
+            survey.cove(mesh, section, (start,end)==coves[0], reverse, lining)
         elif open_tip and end == len(rows) - 1:
             tip_return(mesh, section, reverse)
         else:
@@ -267,7 +267,9 @@ def flight_surfaces(assembly, base):
                     static_wick(
                         part, np.array([s * x, wing_edges(x)[1], wing_control(x, False)[3]]) - origin, "StaticWick" + label
                     )
-        foil(wing, panels, s < 0, np.ravel(coves), coves=coves)
+        liner = assembly.group("Airframe/WingServices", "wing_structure")
+        foil(wing, panels, s < 0, np.ravel(coves), coves=coves,
+             lining=liner("InletDark", "CoveReturn"))
 
 
 # Open clevis pockets across the rolled nose. IMG_0474, 0476, 0477.

@@ -146,7 +146,9 @@ def front(assembly, glass, wall, blank, side):
     n = side*X
     # The painted radius covers the first millimetre of the 2.5 mm rebate.
     land = .61*cut + .39*edge - .0004*n
-    grid(fixed("Enamel","EntryReturn"),[cut,land],side<0,True)
+    # Shallow roll into the door gap. Keep the cut and the seal seats.
+    shoulder = .44*cut+.56*land+.00015*n
+    grid(fixed("Enamel","EntryReturn"),[cut,shoulder,land],side<0,True)
     grid(rebate,[cut,cut-.003*n,edge-.003*n],side<0,True)
     grid(leaf("DoorSeal","DoorRebates"),[edge-.003*n,edge],side<0,True)
     grid(fixed("Enamel","EntryReturn"),[cut-.003*n,cut-.025*n,throat],side<0,True)

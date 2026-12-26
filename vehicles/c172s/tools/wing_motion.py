@@ -95,7 +95,9 @@ def flap_wells(part,mesh,rows,slots,entries,side):
                 t = np.clip((row[8:17,1]-row[8,1])/.039,0.,1.)
                 row[8:17,0] += side*.001*(bias-.15+.86*t)
                 row[8:17,1] += .001*(-.50+1.51*t)
-                row[8:17,2] += .001*(-3.36+.37*t)
+                # Match the turned shoulder at the mouth to the survey.
+                row[8:17,2] += .001*np.array([-3.01,-2.98,-2.93,-2.69,-2.28,-1.78,-.93,1.65,-2.99])
+                row[15,1] -= .0013+.014*np.clip(u-.9906,-.16,.16)
                 row[8:17,0] -= side*sign*(inset+np.array([.0032,.00095,0,0,0,0,0,0,0]))
             low = row[start:3:-1]+.00165*Z
             low[:,0] = row[0,0]

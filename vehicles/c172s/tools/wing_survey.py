@@ -311,6 +311,7 @@ def fixed(x,name):
     # The 0434 ray grazes the first interval above the nose. The
     # 0432/33 rays see the next three. Keep the screw seats and the
     # extreme leading point. Blend out before the light opening.
+    centre = 0.
     if k > 0:
         centre = np.clip(min((x-.79)/.365,(2.49-x)/.45),0.,1.)
         root = np.clip((1.84-x)/.62,0.,1.)
@@ -322,6 +323,26 @@ def fixed(x,name):
         dz[:4] += bay*bay*(3-2*bay)*np.array([.8,2.25,2.65,1.45])
         row[18:24,2] += .001*centre**2*(3-2*centre)*dz
     row[:,2] += outer_crown(x,row)
+    # The 0443-45 and 0454-55 shoulders share a high tangent near
+    # the strut. Fade the correction into the carry-through and tip.
+    # Preserve the light perimeter, front radius, and aft spar.
+    span = np.clip(min((x-.80)/1.02,(4.95-x)/2.32),0.,1.)
+    drop = .0153*span**2*(3-2*span)
+    row[21:31,2] -= drop*np.array([0,.40,.76,1,.88,.76,.59,.37,.18,.045])
+    # The 0455 tangent is farther forward. Ease across the shoulder,
+    # finishing before the aperture and the instrumented nose radius.
+    t = np.clip(min((x-1.18)/.61,(2.57-x)/.42),0.,1.)
+    row[19:25,2] -= .001*t*t*(3-2*t)*np.array([.44,2.7,6.55,7.64,5.4,1.25])
+    # Roll the first nose interval more tightly towards the probe
+    # (0434), keeping the forward extremum and the lens rail fixed.
+    turn = np.clip((x-1.63)/.17,-1.,1.)
+    row[17,1] -= .00088*turn*centre
+    row[19,2] += .00033*centre
+    if flap:
+        # Return the upper sheet gently to the doubled, turned edge.
+        f = np.clip(min((x-.665)/.38,(2.33-x)/.32),0.,1.)
+        lift = .0024+.00048*np.cos((x-1.05)*np.pi/.46)
+        row[-3:,2] += lift*f*f*(3-2*f)*np.array([.13,.6,1])
     return jig(row)
 
 
@@ -416,6 +437,20 @@ def moving(x,flap,bead):
         lo = np.vstack((lo[:8],nose, [x,base[1]+d,base[2]+.039]))
     else:
         lo[-1,2] = (lo[-1,2]+hi[-1,2])/2
+    if flap:
+        # Follow the WS39 lower edge with a constant clearance on the
+        # turned nose. Keep the roller path and the projected area fixed.
+        taper = np.clip(abs(x)-.9906,-.16,.16)
+        lo[8:16,2] -= .001*np.array([.35,.37,.40,.55,.85,1.32,2.15,4.65])
+        lo[15,1] += .0013+.014*taper
+        lo[15,2] += .004*taper
+        # The broad aft pressing is shallowly cambered. Ease the
+        # correction to zero ahead of the first complete exposed bead.
+        drop = .0039+.0032*np.clip((abs(x)-1.06)/1.31,0.,1.)
+        roll = np.clip((abs(x)-2.01)/.42,0.,1.)
+        drop += .0046*roll**2*(3-2*roll)
+        for face in (lo,hi):
+            face[:5,2] -= drop*np.array([1,.91,.47,.065,0])
     return jig(np.vstack([lo,hi[-2::-1]]))
 
 
@@ -433,7 +468,7 @@ def lower_band(mesh, rows, reverse):
         mesh.add(p,faces[:,::-1] if flip else faces)
 
 
-def cove(mesh, rows, flap, reverse):
+def cove(mesh, rows, flap, reverse, lining):
     """Return both skins onto the rear web and close the end ribs of the recess."""
     from skin_mesh import grid
     ribs = []
@@ -458,7 +493,10 @@ def cove(mesh, rows, flap, reverse):
                      top[1]-[0,0,.005],bottom+[0,0,.005],*hem,row[0]])
     ribs = np.array(ribs)
     for j in range(ribs.shape[1]-1):
-        grid(mesh,ribs[:,j:j+2],reverse)
+        # The short inside turn is in shade. Leave the deeper wall
+        # white where the straight lip shows behind the gap in 0478.
+        target = lining if flap and j == 6 else mesh
+        grid(target,ribs[:,j:j+2],reverse)
     # The end rib shares the diagonal from the upper fold to the lower cut.
     for rib,flip in ((ribs[0],reverse),(ribs[-1],not reverse)):
         from skin_mesh import patch

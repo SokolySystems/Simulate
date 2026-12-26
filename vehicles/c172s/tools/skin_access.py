@@ -41,7 +41,11 @@ def install(assembly):
     aerial.bar(p,p+.077*n, .010, 10, .005)
     wing = Cast(meshes["Airframe/HighWingTrim"],2)
     fixed = assembly.group("Airframe/WingServices","wing_hardware")
-    for sign,hand in ((1,"Right"),(-1,"Left")):
+    from airframe_hardware import fuel_vent_tube
+    fuel_vent_tube(assembly, assembly.stage, mounted=wing)
+    belly_valves(service, keel)
+    for sign in (1,-1):
+        root_strip(fixed, wing, sign)
         cut = {r.id for r,_,_ in layout.circles(sign)}
         for r in layout.records(sign,-1,('cover',)):
             if r.id not in cut:
@@ -128,8 +132,21 @@ def filler(hw, host, side):
     hw("Heat", "FuelCap").revolve(p, n, [
         (-.002, .035), (.0032, .035), (.005, .032),
     ], 28)
-    hw("Oxide", "CapHandle").box(p + .012*n, (.031, .051, .016), .004, 3,
-                                  (x, y, n), bevel=.0018)
+    # Folded grip above the black disc. The small break in the
+    # skyline between the two feet is clearest from aft in 0445.
+    grip = hw("Oxide", "CapHandle")
+    grip.box(p+.018*n, (.031,.051,.005), .0019, 3, (x,y,n), bevel=.0012)
+    for sign in (-1,1):
+        grip.box(p+.010*n+sign*.012*x, (.005,.047,.013), .0016, 2, (x,y,n), bevel=.0008)
+    # Narrow broken rubs where the nozzle drags across the collar.
+    for start, stop, radius in ((.46, .95, .054), (.62, .85, .056),
+                                (2.9, 3.38, .0545), (4.32, 4.53, .0535)):
+        a = np.linspace(start,stop,9)
+        trace = np.column_stack((side*np.cos(a),np.sin(a)))
+        lines = [[host.point(uv+q*(radius+dr*f),1,.00013)
+                  for q,f in zip(trace,[.18,.52,.71,1.,.76,.94,.67,.38,.12])]
+                 for dr in (0.,.0014)]
+        grid(hw("Patina","FillerWear"),lines,side>0)
     for u,v in zip(*circle(6)):
         q = p + .044*(u*x + v*y)
         hw("BrakeSteel", "FillerScrews").bar(q+.001*n, q+.0027*n, .0037, 8)
@@ -150,3 +167,40 @@ def tank_screws(hw, host, side, cover):
         hw("BrakeSteel", "TankScrews").revolve(p,n,[
             (-.001, .0055), (.0008, .0055), (.0014, .0041), (.001, .0012)
         ], 8)
+
+def root_strip(hw, host, side):
+    """Fairings 0520016-3/-4. IPC 57-00-00 Fig 01 items 86 to 89."""
+    from skin_mesh import stud
+    from skin_rivets import lap
+    # The three aft finishing washers are visible in 0399. Complete
+    # the forward run with the same pitch on the straight portion.
+    for x, y in [(623,212),(623,62),(623,-87),(622.5,-239),(618.7,-388),(616.7,-507)]:
+        p, n = host.seat([side*x*.001,y*.001],-1)
+        hw("BareAlloy","FilletWashers").revolve(p,n,[
+            (-.001,.0108),(.00065,.0108),(.0013,.0088),
+            (.00125,.0052),(.00055,.0049),(-.001,.0049)
+        ],20,True)
+        stud(hw("Baffle","FilletScrews"),p,n,.0052)
+    # The smaller rear fixing sits astride the short overlap.
+    stud(hw("Heat","FilletEndScrews"),*host.seat([side*.6366,-.479],-1),.0049)
+    mesh = hw("PaintLap","FilletSeam")
+    for a,b in [((.637,.245),(.637,-.318)),((.637,-.318),(.629,-.362)),
+                ((.629,-.362),(.629,-.463)),((.629,-.463),(.634,-.484)),
+                ((.634,-.484),(.674,-.533))]:
+        lap(mesh,host,-1,(side*a[0],a[1]),(side*b[0],b[1]),.43,.018)
+
+
+def belly_valves(hw, keel):
+    """Early selector, reservoir and strainer. MM 28-20-00, IPC 28-21/22."""
+    # The selector is under the cabin lever. Approximate the rectangular
+    # collector and firewall strainer stations from the plumbing diagram.
+    for name, xy in (("Selector",(0,.510)), ("Reservoir",(-.130,.690)),
+                     ("Strainer",(-.150,1.090))):
+        p,n = keel.seat(xy,-1)
+        hw("BareAlloy",name+"Seat").revolve(p,n,[
+            (-.002,.013),(.0009,.013),(.002,.011),(.002,.006),(-.002,.006)
+        ],16,True)
+        hw("Brass",name+"Valve").revolve(p,n,[
+            (0,.0068),(.006,.0068),(.006,.0036),(.002,.0036)
+        ],6,True)
+        hw("Oxide",name+"Drain").bar(p,p+.003*n,.00365,10)
