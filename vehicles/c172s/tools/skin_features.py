@@ -47,11 +47,88 @@ def cheek(meshes):
     return Cast(body)
 
 
+def apron_form(meshes, shape=True):
+    """Carry a single tangent field across the two chart edges below the screen."""
+    from skin_shoulder import ease
+    for label in ("CabinWhite","NoseCowlingWhite"):
+        sheet = meshes["Airframe/"+label]
+        for p,n in zip(sheet.points,sheet.normals):
+            x,y,z = p.T
+            # The lower edge of the retainer crosses the deck/side boundary.
+            # Blend the two copies identically on the almost vertical web.
+            weight = ease((y-.597)/.076)*ease((.985-y)/.086)*ease((abs(x)-.479)/.045)
+            # Carry the turn forward with the rising bottom of the strip.
+            crest = .267 + .045*ease((y-.72)/.14)
+            weight *= ease((z-.093)/.049)*ease((crest-z)/.031)
+            width = .556 - .038*(y-.618) - .206*(y-.64)**2 - .024*(z-.207)
+            start = .221 + .048*ease((y-.62)/.23)
+            d = np.maximum(z-start,0.)
+            sign = np.sign(x)
+            if shape:
+                x += weight*(sign*(width-4*d*d)-x)
+            ds = np.clip((y-.62)/.23,0,1)
+            slope = .038+.412*(y-.64) - 8*d*(.048/.23)*6*ds*(1-ds)
+            field = unit(np.column_stack((sign,slope,.024+8*d)))
+            n[:] = unit(n + weight[:,None]*(field-n))
+
+
+def apron_ends(assembly, wall):
+    """Form the cheek extensions on diagonal sections, retaining a rolled free rim."""
+    from skin_mesh import grid
+    group = assembly.group("Airframe/WindowSurrounds","cabin_exterior")
+    for side in (-1,1):
+        pan = assembly.meshes["Airframe/NoseCowlingWhite"]
+        g = next(p.reshape(8,33,3) for p in pan.points[:2] if p[32,0]*side>0)
+        # Project toward the corner bisector. Neither vertical nor horizontal
+        # rays alone can follow this bend all the way to the pane.
+        axis = unit(side*X+Z)
+        chart = np.stack((axis,Y,unit(side*X-Z)))
+        sheet = Mesh()
+        points = wall.tri.reshape(-1,3) @ chart.T
+        sheet.add(points,np.arange(len(points)).reshape(-1,3),wall.normals.reshape(-1,3) @ chart.T)
+        former = Cast(sheet)
+        edge = np.array([[.616,.244],[.638,.245],[.671,.247],[.705,.252],
+                         [.741,.263],[.776,.276],[.809,.294],[.838,.310],[.861,.324]])
+        # The sill has the final glass edge, prior to the bedding overlap.
+        upper = g[0,21:12:-1].copy()
+        upper[0] = .57*upper[0]+.43*g[0,22]
+        lower = np.array([wall.point(q,side) for q in edge])
+        # End the outer strip at the central retainer.
+        join = g[0,12] + .016*unit(g[1,12]-g[0,12])
+        lower = np.vstack((lower,join))
+        upper = np.vstack((upper,g[0,12]))
+        # Round the two rear corners without rounding off the square end.
+        sections = []
+        for a,b in zip(upper,lower):
+            section = []
+            for u in (0.,.045,.13,.25,.375,.50,.625,.75,.87,.955,1.):
+                q = ((1-u)*a+u*b) @ chart.T
+                q[1] += max(0,.623-a[1])*max(0,1-min(u,1-u)*8)**2
+                if u == 0.:
+                    p = a
+                else:
+                    p = former.point(q[1:],1) @ chart
+                section.append(p)
+            sections.append(section)
+        skin = np.array(sections)
+        # The face and its returns have different normals at the lip.
+        slope = unit(np.cross(*np.gradient(skin,axis=(0,1))))
+        slope *= np.sign(slope @ axis)[...,None]
+        top = skin + .00175*slope
+        metal = group("WhitePaint","ApronStrip")
+        grid(metal,top,side<0)
+        rim = np.vstack((top[0,:-1],top[:-1,-1],top[-1,:0:-1],top[:0:-1,0]))
+        grid(metal,[rim,rim-.0035*axis],side<0,True)
+        path = np.vstack((top[0,:-1],top[:,-1]))-.00118*axis
+        group("LapEdge","ApronSeam").sweep(path,.00056,axis,7)
+    return Cast(group("WhitePaint","ApronStrip"))
+
+
 def splices(seams, wall, side, marks):
     """Follow the lower stringer from the jamb and turn up at the doubler."""
     for a, b in (("lap.10", "lap.0"), ("lap.0", "lapF.0"), ("lapF.0", "lap0.0")):
-        lap(seams, wall, side, marks[a] - [0, .007], marks[b] - [0, .007])
-    lap(seams, wall, side, marks["post.4"] - [.014, 0], marks["post.0"] - [.014, 0])
+        lap(seams, wall, side, marks[a] - [0, .007], marks[b] - [0, .007], scale=.55, step=.028)
+    lap(seams,wall,side,[.677,.0588],[.671,.248],scale=.55,step=.021)
     if side > 0:
         rim = [marks[f"outline.{i}"] for i in range(16)]
         for a, b in zip(rim, np.roll(rim, -1, axis=0)):
@@ -68,38 +145,37 @@ def oil_button(cowl, deck, uv, radius):
 
 
 def hinge_leaf(part, door, side, pin, marks, name):
-    """Place a stamped leaf relative to its hinge pin, including the tapered end."""
+    """Swage the door leaf down to its panel and roll up the spine of the pressing."""
     n = side * X
-    base = door.point(pin[1:] - [.090, 0], side, .0072)
-    origin = np.array([base[0], pin[1], pin[2]])
     seats = [uv for key, uv in marks.items() if key.startswith(name + ".")]
-    length = -min(y for y, _ in seats) + .010
+    length = -min(y for y, _ in seats) + .013
     lower = name == "hingeLower"
-    # The port leaf centreline is offset from the pin in the oblique
-    # exposure. Keep the bearing fixed and align the stamped web with it.
-    inset = (.013 if lower else -.006) if side < 0 else 0.
-    origin += inset * Z - .002 * Y
-    drop = (-.006 if lower else -.008) if side < 0 else -.005 if lower else 0.
-    spans = ((0., .024), (.5, .024), (.76, .021), (.93, .014), (1., .006)) if lower else (
-        (0., .021), (.6, .020), (.82, .017), (.94, .011), (1., .005)
-    )
-    # Clear the fixed A post at the pin, then taper into the pressed
-    # skin. The painted stiffener and its rivets share the same plane.
-    along = -length*Y - .0035*n
-    sections = []
-    for t, radius in spans:
-        ring = rounded(.005, 2 * radius, .0021, 3)
-        center = origin - .0025 * n + t * along + drop * t * Z
-        sections.append(center + np.outer(ring[:, 0], X) + np.outer(ring[:, 1], Z))
-    part("WhitePaint").loft(sections)
-    end = origin + along + drop * Z
-    part("Enamel").bar(origin + .001 * n - .012 * Y, end + .001 * n + .024 * Y,
-                       .006, 12, .002)
-    for y, z in seats:
-        head = origin - y / length * along + (z - inset) * Z
-        part("Enamel", "HingeHeads").revolve(head, n, [
-            (-.001, .00315), (.0002, .00315), (.00047, .0027),
-            (.00047, .00228), (.00008, .00202)], 12)
+    # The upper strap bridges the raked cut. Reference the sheet beyond it.
+    taper = .024 if lower else .021
+    def surface(d):
+        q = pin[1:] - [max(.079,d),0]
+        host = door.point(q,side)
+        f = np.clip((d-.007)/(.027 if lower else .081),0,1)
+        return pin-d*Y + n*((1-f)*(-.0025) + f*(side*(host[0]-pin[0])+.0022))
+
+    leaf, rib = [], []
+    for t,k in ((.035,1),(.12,1),(.23,1),(.4,1),(.56,.99),(.73,.89),
+                (.85,.74),(.94,.53),(.983,.35),(1,.17)):
+        ring = rounded(.0027, 2*taper*k, .0011, 2)
+        center = surface(t*length) - .00095*n
+        leaf.append(center+np.outer(ring[:,0],X)+np.outer(ring[:,1],Z))
+        if t <= .85:
+            phi = np.linspace(-np.pi/2,np.pi/2,9)
+            bulge = max(.08,1-(t/.86)**3)
+            rib.append(center + np.outer(.0055*bulge*np.cos(phi),n)
+                       + np.outer(.0068*np.sqrt(bulge)*np.sin(phi),Z))
+    part("WhitePaint","HingeLeaf").loft(leaf)
+    part("Enamel","PressingsRib").loft(np.asarray(rib)[:,::side])
+    for y,z in seats:
+        offset = z - ((.012 if lower else -.005) if side < 0 else 0.)
+        head = surface(max(.011,-y)) + offset*Z
+        part("Enamel","HingeHeads").revolve(head,n,[
+            (-.0004,.00335),(.0008,.00335),(.0017,.0026),(.0021,.0013)],10)
 
 
 def static_placard(hw, wall, center):
@@ -108,7 +184,7 @@ def static_placard(hw, wall, center):
         return wall.point(center + q * [-.001, .001], -1, depth)
 
     rim = rounded(29., 16., 3., 3)
-    hw("Enamel", "StaticPlacard").cap(np.array([lift(q, .0005) for q in rim]))
+    hw("PaintLap", "StaticPlacard").cap(np.array([lift(q, .0005) for q in rim]))
     ink = hw("Oxide", "StaticLegend")
     # Local millimetres. Both the stock and the ink follow the curved cheek.
     strokes = {
@@ -120,10 +196,10 @@ def static_placard(hw, wall, center):
     }
     for letter, x in zip("STATIC", (-7.1, -4.1, -1.1, 1.9, 4.2, 6.5), strict=True):
         for line in strokes[letter]:
-            path = np.asarray(line) + [x, 0]
+            path = 1.13*(np.asarray(line) + [x, 0])
             for a, b in zip(path, path[1:]):
                 d = b - a
-                v = .225 * d[::-1] * [-1, 1] / np.linalg.norm(d)
+                v = .280 * d[::-1] * [-1, 1] / np.linalg.norm(d)
                 ink.cap(np.array([lift(q, .00068) for q in (a - v, b - v, b + v, a + v)]))
 
 
@@ -148,7 +224,37 @@ def baggage(assembly, wall, frames):
     luggage_latch(assembly.group(path, "cabin_exterior"), fixed, door, marks)
 
 
-def supplemental_rows(frames, wall):
+# White lands and exposed button centres in the forward belt, 0435/36 and 0457.
+# Keep the survey IDs as the keys so paint wear never moves a fastener.
+WORN = {
+    "post": (7,8,9,11,12,13), "jamb": (0,1,3,4,5,6,7,8),
+    "double": (1,2), "mid": range(6), "belt": range(6), "belt0": range(4),
+    "FireLow": range(3,8), "fireLow": range(1,8), "hatch": range(3),
+    "cheekForward": (1,2), "cowlBelt": (1,3), "fireDoubler": range(4),
+}
+
+
+def button(heads, alloy, key, p, n, radius):
+    """Keep one seat per head. The chipped enamel surrounds a shallow alloy dome."""
+    fields = key.split(".")
+    if len(fields) != 3 or fields[1] not in WORN or int(fields[2]) not in WORN[fields[1]]:
+        heads.head(p,n,radius)
+        return
+    from surfaces import frame
+    u,v,w = frame(n)
+    radial = np.outer(heads.c,u) + np.outer(heads.s,v)
+    r = np.clip(radius*1.58,.0051,.00625)
+    rings = [p + w*h + a*radial for h,a in
+             ((-.00016,r),(.00094,r*.92),(.00118,r*.52))]
+    normals = [unit(w+k*radial) for k in (2.6,.33,-.18)]
+    heads.mesh.add(np.vstack((*rings,p+.00012*w)),heads.faces,np.vstack((*normals,w)))
+    rim = p + .00112*w + .55*r*radial
+    i = np.arange(len(rim))
+    faces = np.column_stack((i,np.roll(i,-1),np.full_like(i,len(i))))
+    alloy.add(np.vstack((rim,p+.00245*w)),faces,np.vstack((unit(w+.97*radial),w)))
+
+
+def supplemental_rows(frames, wall, alloy):
     """Resolve the lower cowl and quarter rows separately from the fixed jamb survey."""
     heads = Fasteners(frames("Rivet", "CheekAndQuarter"))
     path = Path(__file__).resolve().parents[1] / "design/supplemental_features.csv"
@@ -156,7 +262,7 @@ def supplemental_rows(frames, wall):
         for row in csv.DictReader(stream):
             side = -1 if row["id"].startswith("P.") else 1
             uv = .001 * np.array([float(row["y_mm"]), float(row["z_mm"])])
-            heads.head(*wall.seat(uv, side), .001 * float(row["radius_mm"]))
+            button(heads,alloy,row["id"],*wall.seat(uv,side),.001*float(row["radius_mm"]))
 
 
 def pitot_flange(assembly):
@@ -199,6 +305,74 @@ def oil_crown(points):
     return points + np.outer(w, [.008, .0017, .0053])
 
 
+def bonnet(meshes):
+    """Loft the exterior-only crown from the upper firewall to the bowl roll.
+
+    Use actual loft stations to carry both faces of the removable panels.
+    The x² term sets the crossfall, fading with zero slope at the cheeks.
+    No projection from a cabin eye enters these coefficients.
+    """
+    points = np.vstack([p for name in ("NoseCowlingWhite", "NoseBowl/WhitePaint")
+                        for p in meshes["Airframe/"+name].points])
+    x, y, z = points.T
+    centre = points[(abs(x)<1e-5) & (z>.2) & (y>.97)]
+    rows = np.unique(centre[:,1])
+    datum = [centre[centre[:,1]==r,2].max() for r in rows]
+
+    def smooth(t):
+        t = np.clip(t,0,1)
+        return t*t*(3-2*t)
+
+    def lift(x,y):
+        t = np.clip((y-1.021555)/.96265, -.06, 1)
+        crown = .40726 - .112*t - .05227*t**2 - .01625*t**4 - .0055*t**9
+        u = x/(.440-.135*smooth((y-1.55)/.31))
+        rise = crown-np.interp(y,rows,datum)+u*u*(.012-.00386*(2*t-1))
+        return np.maximum(1-u*u,0)**2 * rise
+
+    # Keep the full straight hinge line on a single tangent plane.
+    a,b = .255,1.214
+    h = lift(a,b)
+    dx = (lift(a+.001,b)-lift(a-.001,b))*500
+    dy = (lift(a,b+.001)-lift(a,b-.001))*500
+
+    def form(p):
+        x,y,z = p.T
+        plane = h + dx*(x-a) + dy*(y-b)
+        w = smooth((.075-abs(x-.275+.301*(y-1.148)))/.060)
+        w *= smooth((.136-abs(y-b))/.06)
+        dz = (w*plane+(1-w)*lift(x,y))*smooth((y-.968)/.048)*smooth((z-.162)/.063)
+        # Roll the last station over the spinner, leaving the inlet ledges still.
+        dy_roll = .009*smooth((y-1.895)/.089)*smooth((z-.138)/.067)
+        dy_roll *= np.maximum(1-(x/.207)**2,0)**2
+        return np.column_stack((x,y+dy_roll,z+dz))
+
+    paths = [name[9:] for name in meshes if name.startswith((
+        "Airframe/NoseCowling", "Airframe/NoseBowl/", "Airframe/Doors/Oil/",
+        "Airframe/CowlHardware/", "Airframe/ExteriorHardware/Bowl"))]
+    fair_section(meshes, paths, form)
+    apron = meshes["Airframe/NoseCowlingWhite"]
+    original = Cast(apron,2)
+    for p,n in zip(apron.points[:2],apron.normals[:2]):
+        # The shoe sits on the first course. Run from there to the upper
+        # firewall seam with a horizontal start and the new exit slope.
+        grid = p.reshape(8,33,3)
+        a,b = grid[1],grid[-1]
+        dy = b[:,1]-a[:,1]
+        t = (grid[2:-1,:,1]-a[:,1])/dy
+        fair = a[:,2]+(b[:,2]-a[:,2])*t*t*(3-2*t)+.116*dy*t*t*(1-t)
+        grid[2:-1,:,2] += (fair-grid[2:-1,:,2])*smooth((.423-abs(b[:,0]))/.17)
+        tangents = np.gradient(grid,axis=(0,1))
+        normal = unit(np.cross(*tangents).reshape(-1,3))
+        n[:] = np.where((normal*n).sum(1,keepdims=True)>0,normal,-normal)
+    apron_form(meshes, False)
+    final = Cast(apron,2)
+    for p in meshes["Airframe/CowlHardware/Fasteners"].points:
+        uv = p.mean(0)[:2]
+        if .98 < uv[1] < 1.021 and p[:,2].min()>.30:
+            p += final.point(uv,1)-original.point(uv,1)
+
+
 def fair_section(meshes, paths, section):
     """Apply the same displacement and inverse transpose on both sides of each cut."""
     for path in paths:
@@ -237,9 +411,26 @@ def inlet_shoulders(meshes):
 
 def install(assembly):
     """Seat the measured runs and fittings on their fixed or moving hosts."""
+    from skin_shoulder import ease
     meshes = assembly.meshes
     inlet_shoulders(meshes)
+    # Continue the line of the last two screws through the three-way
+    # seam. Move the common corner, including both recessed returns.
+    def split(p):
+        x,y,z = p.T
+        weight = np.clip((1.070-y)/.043,0,1)*np.clip((y-.947)/.074,0,1)
+        weight *= np.clip((.061-abs(z-.032))/.054,0,1)
+        turn = ease((-.028-z)/.066) * ease((z+.445)/.135)
+        turn *= ease((y-.938)/.101) * ease((1.28-y)/.131)
+        # Offset of the lower lap from the firewall, fading out at the keel.
+        return (p - np.outer(weight*np.where(x < 0,.0085,.011),Z)
+                - np.outer(turn*np.where(x < 0,.0064,.004),Y))
+
+    fair_section(meshes, ("NoseCowlingWhite","NoseCowlingStripe",
+                          "CowlHardware/DoorSeal","CabinWhite"), split)
+    apron_form(meshes)
     wall = cheek(meshes)
+    apron = apron_ends(assembly,wall)
     deck = Cast(meshes["Airframe/NoseCowlingWhite"], 2)
     frames = assembly.group("Airframe/Rivets", "cabin_exterior")
     heads = Fasteners(frames("Rivet", "Frames"))
@@ -261,7 +452,8 @@ def install(assembly):
         stud(hw("Fasteners", "ChinScrews"), p, n, .0039)
     pitot_flange(assembly)
     baggage(assembly, wall, frames)
-    supplemental_rows(frames, wall)
+    alloy = hw("BareAlloy","ExposedHeads")
+    supplemental_rows(frames, wall, alloy)
     features = survey()
     static_placard(hw, wall, features["P.placard.0"][0])
     for key, (uv, kind, radius, xy) in features.items():
@@ -271,24 +463,32 @@ def install(assembly):
             continue
         side = -1 if key.startswith("P.") else 1
         host, sign = (deck, 1) if xy else (wall, side)
+        if ".trim." in key:
+            host = apron
         p, n = host.seat(uv, sign)
         if sign * n[host.axis] <= 0:
             raise ValueError(f"Wrong face for {key}")
         if kind == "rivet":
-            heads.head(p, n, radius)
+            button(heads, alloy, key, p, n, radius)
         elif kind == "screw":
             stud(cowl("Fasteners"), p, n, radius)
         else:
-            hw("Brushed").bar(p - .002 * n, p + .002 * n, radius, 24)
-            hw("Oxide").bar(p, p + (.0025 if side < 0 else .021) * n, .0025, 10)
+            if side < 0:
+                hw("Brushed","StaticPlate").revolve(p,n,[
+                    (-.001,radius),(.0011,radius),(.0018,radius-.001),
+                    (.0018,.002),(.001,.0014),(-.001,.0014)],32,True)
+                hw("Oxide").bar(p-.0006*n,p+.0006*n,.0016,12)
+            else:
+                hw("Brushed").bar(p-.002*n,p+.002*n,radius,24)
+                hw("Oxide").bar(p,p+.021*n,.0025,10)
     for prefix, side, hand in (("P.", -1, "Left"), ("S.", 1, "Right")):
         marks = {k[2:]: v[0] for k, v in features.items() if k.startswith(prefix)}
         path = "Airframe/Doors/" + hand
         part = assembly.group(path, "cabin_exterior")
         door = Cast(meshes[path + "/CabinStripe"])
         door_latch(part, door, side, marks)
-        skin_doors.hinges(part,hw,wall,side)
-        for z,name in ((.195,"hingeUpper"),(-.254,"hingeLower")):
+        skin_doors.hinges(part, hw, side)
+        for z, name in zip(skin_doors.PIN_HEIGHTS, ("hingeUpper", "hingeLower"), strict=True):
             pin = skin_doors.PIN*[side,1,1]+z*Z
             hinge_leaf(part, door, side, pin, marks, name)
         grab_handle(cowl, side, *(wall.point(marks[f"grip.{i}"], side) for i in (1, 0)))
@@ -297,3 +497,4 @@ def install(assembly):
     paths = [name[9:] for name in meshes if name == "Airframe/NoseCowlingWhite"
              or name.startswith(("Airframe/Doors/Oil/", "Airframe/CowlHardware/"))]
     fair_section(meshes, paths, oil_crown)
+    bonnet(meshes)

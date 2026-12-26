@@ -393,13 +393,25 @@ def lining(stage, m):
         p, f = verify_mesh(stage.GetPrimAtPath("/C172/Airframe/WindowSurrounds/" + finish))
         outer.append(p[f])
         outer.extend(m[f"Doors/{hand}/WindowSurrounds/{finish}"] for hand in ("Left", "Right"))
+    for name in ("WingServices/RootNose", "WindowSurrounds/Enamel", "WindowSurrounds/RootSeal"):
+        p, f = verify_mesh(stage.GetPrimAtPath("/C172/Airframe/" + name))
+        outer.append(p[f])
     outer = np.vstack(outer)
     outer = outer[(outer[:, :, 1].max(1) > 0) & (outer[:, :, 1].min(1) < 0.65)]
     low, high = outer.min(1), outer.max(1)
     tested = 0
-    for name in ("Lining", "WindowReveals/Windscreen"):
+    # The split lining puts the brow and posts on their own meshes.
+    # DoorTrim then denotes only the foot panel and aft jamb.
+    screen = "WindowReveals/Windscreen/"
+    if stage.GetPrimAtPath("/C172/Cabin/" + screen + "HeaderReturn"):
+        names = [screen + n for n in ("HeaderReturn", "HeaderFelt", "HeaderStrip",
+                                       "PostCover", "PostFlange", "PostSeal", "PostCrown")]
+    else:
+        names = ["Lining/DoorTrim", screen + "DoorTrim"]
+    for name in names:
+        previous = tested
         roots = ("", "/Airframe/Doors/Left", "/Airframe/Doors/Right")
-        trim = [stage.GetPrimAtPath(f"/C172{root}/Cabin/{name}/DoorTrim") for root in roots]
+        trim = [stage.GetPrimAtPath(f"/C172{root}/Cabin/{name}") for root in roots]
         parts = [verify_mesh(prim)[0] for prim in trim if prim]
         check(parts, f"missing {name} door trim")
         pts = np.vstack(parts)
@@ -412,7 +424,7 @@ def lining(stage, m):
             hit = intersections(point, np.eye(3)[axis] * np.sign(point[axis]), outer[mask])
             check(len(hit) and hit.max() >= -0.0001, f"{name} exposed at {point}")
             tested = tested + 1
-    check(tested > 0, "missing trim")
+        check(tested > previous, f"missing trim samples on {name}")
     print(f"{tested} front header and door post samples inside")
 
 

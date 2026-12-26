@@ -55,7 +55,10 @@ SHUT = [[263,651],[-582,651],[-578,-354],[426,-418]]
 FRAME = [[226,632],[-548,630],[-548,255],[286,259]]
 # POH 6-10, table 6-4. Dimensions are to the extended tangents at the webs.
 CLEAR = [[255.5,637],[-570,640],[-570,-350.6],[369.8,-391.7]]
-PIN = np.array([.582,.379,0.])
+# One pivot through both bearings. The lower rebate at Y 403 mm and
+# the sweep past the strut constrain the short reveal beside the pin.
+PIN = np.array([.573, .396, 0.])
+PIN_HEIGHTS = (.196, -.252)
 
 
 def loop(corners, radii):
@@ -141,6 +144,9 @@ def front(assembly, glass, wall, blank, side):
     patch(wall,rim,[cut],(1,2),side<0,guides=guides)
     rebate = assembly.meshes["Airframe/DoorRebates"]
     n = side*X
+    # The painted radius covers the first millimetre of the 2.5 mm rebate.
+    land = .61*cut + .39*edge - .0004*n
+    grid(fixed("Enamel","EntryReturn"),[cut,land],side<0,True)
     grid(rebate,[cut,cut-.003*n,edge-.003*n],side<0,True)
     grid(leaf("DoorSeal","DoorRebates"),[edge-.003*n,edge],side<0,True)
     grid(fixed("Enamel","EntryReturn"),[cut-.003*n,cut-.025*n,throat],side<0,True)
@@ -180,28 +186,43 @@ def pivots(stage):
         door.AddTranslateOp(UsdGeom.XformOp.PrecisionDouble,"back").Set(-pin)
 
 
-def hinges(part, fixed, wall, side):
-    """Support the two measured straps on one vertical bearing line."""
+def hinges(part, fixed, side):
+    """0511280 upper and 2417003 lower straps share one straight pin line."""
     n = side*X
-    for z in (.195,-.254):
+    for z in PIN_HEIGHTS:
         pin = PIN*[side,1,1]+z*Z
-        # Leave an annulus around the pin and axial clearance at knuckle ends.
-        fixed("Chrome","HingePins").bar(pin-.027*Z,pin+.027*Z,.0032,12)
+        fixed("PinSteel","HingePins").bar(pin-.023*Z,pin+.023*Z,.0021,10)
+        start = .009 if z < 0 else .005
+        depth = .5666 if z < 0 else .5582
         for j in (-1,0,1):
             host = fixed if j==0 else part
-            a = pin+j*.017*Z
+            a = pin+j*.0145*Z
+            if j:
+                fixed("PinSteel","HingeWashers").revolve(pin+j*.00725*Z,Z,[
+                    (-.0004,.0023),(-.0004,.0043),(.0004,.0043),(.0004,.0023)
+                ],12,True)
             host("WhitePaint","Knuckles").revolve(a,Z,[
-                (-.0077,.0036),(-.0077,.007),(.0077,.007),(.0077,.0036)
-            ],16,True)
-            flag = 1 if j==0 else -1
-            host("WhitePaint","HingeWeb").box(a+flag*.009*Y,(.005,.009,.013))
-            depth = .005 if j == 0 else .009
-            host("WhitePaint","HingeWeb").box(a+flag*.012*Y-depth*n,(2*depth+.001,.004,.013))
-        base = wall.point(pin[1:]+[.049,0],side,.0025)
-        # The lower leaf sweeps under the web. Extend the fixed pad
-        # outward at its aft edge, clear of the leading corner.
-        fixed("WhitePaint","HingeWeb").box(pin+.022*Y-.008*n,(.004,.024,.013))
-        fixed("WhitePaint","HingeWeb").box(pin+.033*Y-.014*n,(.015,.005,.013))
-        fixed("WhitePaint","HingePads").box(base,(.045,.006,.044),.014,5,(-side*Y,n,Z),.001)
-        for dy,dz in ((.028,.012),(.045,.006),(.035,-.013)):
-            stud(fixed("Fasteners"),base+.003*n+(dy-.038)*Y+dz*Z,n,.0047)
+                (-.00675,.0024),(-.00675,.0043),(.00675,.0043),(.00675,.0024)
+            ],12,True)
+            # Dog-leg outboard from the plate, then tangent to the eye.
+            if j == 0:
+                bend = a+(start+.004)*Y
+                foot = bend-(PIN[0]-depth-.0014)*n
+                web = host("WhitePaint","HingeWeb")
+                web.box((bend+a)*.5+.0015*Y-.002*n,(.003,start+.001,.012))
+                web.box((bend+foot)*.5,(PIN[0]-depth-.001,.003,.012))
+            else:
+                host("WhitePaint","HingeWeb").box(a-.006*Y-.002*n,(.003,.006,.012))
+        # Rounded forward land, squared along the pin. Three conspicuous
+        # painted heads and the small inner attachment next to the eye.
+        base = depth*n + (pin[1]+start)*Y + z*Z
+        loops = []
+        for t,r in ((0,20),(25,20),(31,18.9),(36,15.6),(39,11),(40,6)):
+            center = base + t*.001*Y
+            loops.append([center+h*n+d*r*.001*Z for h,d in
+                          ((-.0006,-1),(-.0006,1),(.0018,1),(.0018,-1))])
+        fixed("WhitePaint","HingePads").loft(np.asarray(loops)[:,::side])
+        for dy,dz in ((12,12),(27,4),(23,-11),(6,-10)):
+            p = base + .001*(dy*Y+dz*Z)
+            fixed("Enamel","HingeHeads").revolve(p,n,[
+                (.0016,.0039),(.0024,.0039),(.0034,.003),(.0039,.0015)],10)

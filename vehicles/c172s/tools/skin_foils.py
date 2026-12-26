@@ -129,9 +129,11 @@ BEAD = wd.loft.pressing
 
 
 def stamps(a, b, count):
-    """Flap hem centres from the overlapping leading and trailing rows in 0445/0454/0455."""
+    """Chordwise bead centres. 0445/0454/0455 overlap on the flap, GLLCH spans the aileron."""
     if count == FLAP_BEADS:
         return wd.flap.first_pressing + np.arange(count) * wd.flap.pitch
+    if count == wd.aileron.pressings and a == wd.CONTROLS["Aileron"][0]:
+        return wd.aileron.first_pressing + np.arange(count) * wd.aileron.pitch
     return np.linspace(a, b, count + 2)[1:-1]
 
 
@@ -781,15 +783,17 @@ def build(assembly, base):
 def form_tips(assembly):
     """Fit shoe fasteners after the WS 208 return has reached aircraft coordinates."""
     wing = assembly.meshes['Airframe/HighWingTrim']
-    # The access seam encircles the shoe, distinct from the WS 208 splice.
+    # The access seam aft of the shoe is distinct from the WS 208 splice.
     host = Cast(wing)
     from skin_rivets import lap
     part = assembly.group("Airframe/WingLights","wing_hardware")
     path = wd.survey.lamp + np.asarray(wd.tip.seam_mm)*.001
     for side in (-1,1):
-        for a,b in zip(path,path[1:]):
-            lap(part("LapEdge","EndCapJoint"),host,side,a,b,.60,step=.008)
+        # 0456 shows a hairline at the aft return. It disappears into
+        # the socket lip instead of enclosing a second, larger lens.
+        for a,b in zip(path[5:13],path[6:14]):
+            lap(part("PaintLap","EndCapJoint"),host,side,a,b,.34,step=.006)
         for station in wd.tip.seam_fasteners:
             i = int(station)
             hit = path[i]+(station-i)*(path[i+1]-path[i])
-            stud(part("Fasteners","EndCapScrews"),*host.seat(hit,side),.0038)
+            stud(part("Fasteners","EndCapScrews"),*host.seat(hit,side),.0036,recessed=True)

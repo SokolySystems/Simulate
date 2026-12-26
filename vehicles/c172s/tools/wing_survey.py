@@ -133,11 +133,12 @@ def reach(flap,x=None):
         # upper and lower cuts. The drive enters through the upright nose.
         lost = (cut+4*wd.fixtures['flap_track']['rim_half_mm']*.001)/2
         return (g.pair_area_m2/2-lost*g.slot_stop)/(b-a-lost)
-    average = (g.pair_area_m2/2-cut*g.slot_stop)/(b-a-cut)
+    # The lower return now runs to 32 mm behind the leading edge. The
+    # turned-in face makes up the difference to the upper relief in plan.
+    average = (g.pair_area_m2/2+cut*.032)/(b-a)
     if x is None:
         return average
-    # Linear taper, integrated over the span remaining after slot removal.
-    center = (.5*(b*b-a*a)-2*g.slot_half_width*sum(slots(flap)))/(b-a-cut)
+    center = (a+b)/2
     slope = (depth(b,flap)-depth(a,flap))/(b-a)
     return average + slope*(abs(x)-center)
 

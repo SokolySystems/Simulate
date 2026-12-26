@@ -129,7 +129,11 @@ def _body(y, z):
     # Firewall jog. Keep both seating faces straight, then fade through
     # the cheeks and bonnet. This also moves the screw rows on the lap.
     face = _blend(y,.62,1.085)*_blend(y,1.71,1.13)
-    dy = _mix(dy,-ws(3.375)*_blend(z,-.135,-.008),face)
+    # The rolled S below the upper split turns onto the longeron
+    # over ~145 mm in 0436/0457. Limit the change to the firewall.
+    jog = _mix(_blend(z,-.135,-.008), _blend(z,-.180,-.035),
+               _blend(y,.995,1.095)*_blend(y,1.28,1.12))
+    dy = _mix(dy,-ws(3.375)*jog,face)
     # Narrow the high part of the hatch and true the rear face.
     hatch = _blend(-y,1.04,1.29)*_blend(y,-1.94,-1.74)*_blend(z,.146,.018)
     aft = np.clip((-y-1.30)/.43,0,1)

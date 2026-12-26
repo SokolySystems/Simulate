@@ -251,7 +251,12 @@ def grab_handle(part, side, a, b):
     normal = unit(side * 0.62 * X + Z)
     delta = b - a
     for foot in [a, b]:
-        part("WhitePaint").bar(foot - 0.004 * normal, foot + 0.002 * normal, 0.008, 12)
+        axis = unit(np.cross(normal,delta))
+        part("WhitePaint").revolve(foot, normal, [
+            (-.005,.011),(.0014,.011),(.0026,.0098),(.0032,.0068)],16)
+        for sign in (-1,1):
+            screw = foot+.00235*normal+sign*.0081*axis
+            part("Brushed","GripScrews").bar(screw-.001*normal,screw+.0004*normal,.00145,8)
     curve = [
         a + t * delta + h * normal
         for t, h in [
@@ -267,4 +272,7 @@ def grab_handle(part, side, a, b):
             (1, -0.003),
         ]
     ]
-    part("WhitePaint").sweep(curve, 0.0046, X, 10)
+    part("WhitePaint").sweep(curve, [.00565]*3 + [.005]*4 + [.00565]*3,X,14)
+    # Worn black top of the grip under the port window in 0462.
+    if side < 0:
+        part("DryRubber","HandleWrap").sweep(curve[3:7], [.0057,.00594,.00594,.0057],X,14)
