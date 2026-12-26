@@ -4,47 +4,46 @@ Airframe/TailServices/FilletBolts,1,Airframe/Fin,-1,-4211.4,833,0473+0448,P.finE
 Airframe/TailServices/FilletBolts,2,Airframe/Fin,-1,-4245.4,870.9,0473+0448,P.finF
 Airframe/TailServices/FilletBolts,3,Airframe/Fin,-1,-4283.9,908.9,0473+0448,P.finG
 Airframe/TailServices/ShoeBolts,0,Airframe/TailServices/FinShoe,-1,-4151.35,489.15,0473,P.finBase
-Airframe/TailServices/ShoeBolts,2,Airframe/TailServices/FinShoe,-1,-4141.12,363.32,0473,P.finC
-Airframe/Rivets/Tail,40,Airframe/TailServices/StabilizerLip,1,-1528.657,-4724.026,0474,P.hanger6
-Airframe/Rivets/Tail,39,Airframe/TailServices/StabilizerLip,1,-1507.51,-4726.07,0474,P.hanger7
-Airframe/Rivets/Tail,38,Airframe/TailServices/StabilizerLip,1,-1461.658,-4728.004,0474,P.hanger9
-Airframe/Rivets/Tail,43,Airframe/Stabilizer,1,-1529.413,-4698.896,0474,P.hanger12
-Airframe/Rivets/Tail,-1,Airframe/Stabilizer,1,-1553.067,-4702.956,0474,P.hanger10
-Airframe/TailServices/HornBolts,0,Airframe/TailServices/StabilizerLip,1,-1485.55,-4728.089,0474,P.hanger8
-ControlSurfaces/Elevator/Pressings,136,ControlSurfaces/Elevator/Surface,1,-1533.928,-17.2,0474,P.hanger14
-ControlSurfaces/Elevator/Pressings,135,ControlSurfaces/Elevator/Surface,1,-1505.658,-16.341,0474,P.hanger15
-ControlSurfaces/Elevator/Pressings,134,ControlSurfaces/Elevator/Surface,1,-1481.665,-20.867,0474,P.hanger16
-ControlSurfaces/Elevator/Pressings,127,ControlSurfaces/Elevator/Surface,1,-1442.804,-19.373,0474,P.hanger17
-ControlSurfaces/Elevator/Pressings,137,ControlSurfaces/Elevator/BalanceHorn,1,-1569.474,-9.513,0474,P.hanger19
-ControlSurfaces/Elevator/Pressings,-1,ControlSurfaces/Elevator/BalanceHorn,1,-1631.279,-11.772,0474,P.hanger18
-ControlSurfaces/Elevator/Pressings,-2,ControlSurfaces/Elevator/Surface,1,-1556.735,-22.465,0474,P.hanger13
-ControlSurfaces/Elevator/Pressings,-3,ControlSurfaces/Elevator/BalanceHorn,1,-1679.381,-69.629,0474,P.hanger20
-ControlSurfaces/Elevator/Pressings,-5,ControlSurfaces/Elevator/Surface,1,-1461.179,-64.207,0474,P.hanger22
-Airframe/Rivets/Tail,268,Airframe/TailServices/StabilizerLip,1,472.037,-4722.062,0476,S.innerLipA
-Airframe/Rivets/Tail,270,Airframe/TailServices/StabilizerLip,1,532.57,-4722.48,0476,S.innerLipB
-Airframe/Rivets/Tail,271,Airframe/TailServices/StabilizerLip,1,593.121,-4722.905,0476,S.innerLipC
-Airframe/Rivets/Tail,273,Airframe/TailServices/StabilizerLip,1,650.673,-4724.31,0476,S.innerLipD
-Airframe/Rivets/Tail,301,Airframe/Stabilizer,1,592.504,-4688.53,0476,S.innerLipE
-Airframe/Rivets/Tail,-2,Airframe/Stabilizer,1,592.278,-4666.201,0476,S.innerLipF
-ControlSurfaces/Elevator/Pressings,187,ControlSurfaces/Elevator/Surface,1,657.849,-28.726,0476,S.in13
-ControlSurfaces/Elevator/HingeScrews,17,ControlSurfaces/Elevator/Surface,1,525.346,-29.849,0476,S.in5
-ControlSurfaces/Elevator/HingeScrews,21,ControlSurfaces/Elevator/Surface,1,578.499,-29.574,0476,S.in6
-ControlSurfaces/Elevator/HingeScrews,19,ControlSurfaces/Elevator/Surface,1,497.852,-30.282,0476,S.in7
-ControlSurfaces/Elevator/HingeScrews,23,ControlSurfaces/Elevator/Surface,1,605.214,-29.32,0476,S.in8
-Airframe/Rivets/Tail,275,Airframe/TailServices/StabilizerLip,1,717.527,-4720.119,0477,S.midLipA
-Airframe/Rivets/Tail,277,Airframe/TailServices/StabilizerLip,1,776.17,-4721.03,0477,S.midLipB
-Airframe/Rivets/Tail,278,Airframe/TailServices/StabilizerLip,1,834.788,-4721.933,0477,S.midLipC
-Airframe/Rivets/Tail,279,Airframe/TailServices/StabilizerLip,1,857.687,-4721.842,0477,S.midLipD
-Airframe/Rivets/Tail,282,Airframe/TailServices/StabilizerLip,1,962.574,-4721.245,0477,S.midLipE
-ControlSurfaces/Elevator/Pressings,195,ControlSurfaces/Elevator/Surface,1,733.466,-23.204,0477,S.mid19
-ControlSurfaces/Elevator/Pressings,199,ControlSurfaces/Elevator/Surface,1,757.972,-22.163,0477,S.mid14
-ControlSurfaces/Elevator/Pressings,209,ControlSurfaces/Elevator/Surface,1,907.92,-22.66,0477,S.mid13
-ControlSurfaces/Elevator/Pressings,213,ControlSurfaces/Elevator/Surface,1,957.85,-23.35,0477,S.mid17
-ControlSurfaces/Elevator/Pressings,217,ControlSurfaces/Elevator/Surface,1,982.834,-23.772,0477,S.mid18
-ControlSurfaces/Elevator/HingeScrews,25,ControlSurfaces/Elevator/Surface,1,830.264,-19.179,0477,S.mid5
-ControlSurfaces/Elevator/HingeScrews,29,ControlSurfaces/Elevator/Surface,1,861.184,-18.568,0477,S.mid6
-ControlSurfaces/Elevator/HingeScrews,27,ControlSurfaces/Elevator/Surface,1,809.15,-22.65,0477,S.mid7
-ControlSurfaces/Elevator/HingeScrews,31,ControlSurfaces/Elevator/Surface,1,883.019,-22.404,0477,S.mid8
+Airframe/TailServices/ShoeBolts,2,Airframe/TailServices/FinShoe,-1,-4144,364,0473 0469 0449 0448 0450,P.finC
+Airframe/Rivets/Tail,40,Airframe/TailServices/StabilizerLip,1,-1539,-4730.1,0474 0449,P.hanger6
+Airframe/Rivets/Tail,39,Airframe/TailServices/StabilizerLip,1,-1518.1,-4730,0474 0449,P.hanger7
+Airframe/Rivets/Tail,38,Airframe/TailServices/StabilizerLip,1,-1464.4,-4729,0474 0449,P.hanger9
+Airframe/Rivets/Tail,43,Airframe/Stabilizer,1,-1539.5,-4705.3,0474 0449,P.hanger12
+Airframe/TailServices/HornBolts,0,Airframe/TailServices/StabilizerLip,1,-1492.9,-4729.9,0449,P.hanger8
+ControlSurfaces/Elevator/Pressings,136,ControlSurfaces/Elevator/Surface,1,-1540.8,-20.7,0474 0449,P.hanger14
+ControlSurfaces/Elevator/Pressings,135,ControlSurfaces/Elevator/Surface,1,-1512.5,-20.8,0474 0449,P.hanger15
+ControlSurfaces/Elevator/Pressings,134,ControlSurfaces/Elevator/Surface,1,-1485.3,-26.3,0474 0449,P.hanger16
+ControlSurfaces/Elevator/Pressings,127,ControlSurfaces/Elevator/Surface,1,-1437.8,-26.3,0474 0449,P.hanger17
+ControlSurfaces/Elevator/Pressings,137,ControlSurfaces/Elevator/BalanceHorn,1,-1581.5,-25.1,0474 0449,P.hanger19
+ControlSurfaces/Elevator/Pressings,-1,ControlSurfaces/Elevator/BalanceHorn,1,-1633,-24.7,0474 0449,P.hanger18
+ControlSurfaces/Elevator/Pressings,-2,ControlSurfaces/Elevator/Surface,1,-1556.4,-22.7,0474 0449,P.hanger13
+ControlSurfaces/Elevator/Pressings,-3,ControlSurfaces/Elevator/BalanceHorn,1,-1657.1,-69.3,0474 0449,P.hanger20
+ControlSurfaces/Elevator/Pressings,-5,ControlSurfaces/Elevator/Surface,1,-1463.5,-57.1,0474 0449,P.hanger22
+Airframe/Rivets/Tail,268,Airframe/TailServices/StabilizerLip,1,471,-4719.4,0451 0475 0476,S.innerLipA
+Airframe/Rivets/Tail,270,Airframe/TailServices/StabilizerLip,1,530.9,-4718.8,0451 0475 0476,S.innerLipB
+Airframe/Rivets/Tail,271,Airframe/TailServices/StabilizerLip,1,591.5,-4719.3,0451 0475,S.innerLipC
+Airframe/Rivets/Tail,273,Airframe/TailServices/StabilizerLip,1,649.7,-4720.4,0451 0475 0476,S.innerLipD
+Airframe/Rivets/Tail,301,Airframe/Stabilizer,1,591.2,-4685.7,0451 0475 0476,S.innerLipE
+Airframe/Rivets/Tail,-2,Airframe/Stabilizer,1,590.9,-4663.5,0451 0475 0476,S.innerLipF
+ControlSurfaces/Elevator/Pressings,187,ControlSurfaces/Elevator/Surface,1,655.2,-23.7,0451 0475 0476,S.in13
+ControlSurfaces/Elevator/HingeScrews,17,ControlSurfaces/Elevator/Surface,1,525.1,-26.5,0451 0475 0476,S.in5
+ControlSurfaces/Elevator/HingeScrews,21,ControlSurfaces/Elevator/Surface,1,577.7,-25.9,0451 0475,S.in6
+ControlSurfaces/Elevator/HingeScrews,19,ControlSurfaces/Elevator/Surface,1,498,-27,0451 0475 0476,S.in7
+ControlSurfaces/Elevator/HingeScrews,23,ControlSurfaces/Elevator/Surface,1,603.9,-25.5,0451 0475 0476,S.in8
+Airframe/Rivets/Tail,275,Airframe/TailServices/StabilizerLip,1,716,-4723,0451 0475 0477,S.midLipA
+Airframe/Rivets/Tail,277,Airframe/TailServices/StabilizerLip,1,775,-4723.4,0451 0475,S.midLipB
+Airframe/Rivets/Tail,278,Airframe/TailServices/StabilizerLip,1,834.3,-4724.2,0451 0475 0477,S.midLipC
+Airframe/Rivets/Tail,279,Airframe/TailServices/StabilizerLip,1,857.6,-4724.3,0451 0475 0477,S.midLipD
+Airframe/Rivets/Tail,282,Airframe/TailServices/StabilizerLip,1,963,-4723.4,0451 0475 0477,S.midLipE
+ControlSurfaces/Elevator/Pressings,195,ControlSurfaces/Elevator/Surface,1,733,-26.3,0451 0475 0477,S.mid19
+ControlSurfaces/Elevator/Pressings,199,ControlSurfaces/Elevator/Surface,1,757.4,-25.7,0451 0475 0477,S.mid14
+ControlSurfaces/Elevator/Pressings,209,ControlSurfaces/Elevator/Surface,1,908.8,-25,0451 0475,S.mid13
+ControlSurfaces/Elevator/Pressings,213,ControlSurfaces/Elevator/Surface,1,958.6,-25,0451 0475 0477,S.mid17
+ControlSurfaces/Elevator/Pressings,217,ControlSurfaces/Elevator/Surface,1,984,-25,0451 0477,S.mid18
+ControlSurfaces/Elevator/HingeScrews,25,ControlSurfaces/Elevator/Surface,1,830.3,-22.8,0451 0475 0477,S.mid5
+ControlSurfaces/Elevator/HingeScrews,29,ControlSurfaces/Elevator/Surface,1,861.7,-21.8,0451 0475 0477,S.mid6
+ControlSurfaces/Elevator/HingeScrews,27,ControlSurfaces/Elevator/Surface,1,809.6,-26,0451 0475 0477,S.mid7
+ControlSurfaces/Elevator/HingeScrews,31,ControlSurfaces/Elevator/Surface,1,883.8,-25.5,0451 0475 0477,S.mid8
 Airframe/Rivets/Tail,300,Airframe/Stabilizer,1,469.914,-4690.657,0476,0476.t300
 Airframe/Rivets/Tail,280,Airframe/TailServices/StabilizerLip,1,898.123,-4722.813,0477,0477.t280
 Airframe/Rivets/Tail,-3,Airframe/Stabilizer,1,833.202,-4693.788,0477,0477.t-3
@@ -54,12 +53,13 @@ Airframe/Rivets/Tail,272,delete,,,,0476,blank lip between heads
 Airframe/Rivets/Tail,276,delete,,,,0477,blank lip between heads
 Airframe/Rivets/Tail,281,delete,,,,0477,blank lip between heads
 Airframe/Rivets/Tail,283,delete,,,,0477,blank lip between heads
-ControlSurfaces/Rudder/Pressings,11,ControlSurfaces/Rudder/Surface,-1,-148.875,475.845,0450,0450.r11
-ControlSurfaces/Rudder/Pressings,12,ControlSurfaces/Rudder/Surface,-1,-162.139,502.294,0450,0450.r12
-ControlSurfaces/Rudder/Pressings,13,ControlSurfaces/Rudder/Surface,-1,-173.461,528.03,0450,0450.r13
-ControlSurfaces/Rudder/Pressings,14,ControlSurfaces/Rudder/Surface,-1,-184.749,553.644,0450,0450.r14
-ControlSurfaces/Rudder/Pressings,15,ControlSurfaces/Rudder/Surface,-1,-196.029,579.337,0450,0450.r15
-ControlSurfaces/Rudder/Pressings,16,ControlSurfaces/Rudder/Surface,-1,-208.115,606.589,0450,0450.r16
+ControlSurfaces/Rudder/Pressings,10,delete,-1,,,0448 0449 0450 0473,rudder opening
+ControlSurfaces/Rudder/Pressings,11,ControlSurfaces/Rudder/Surface,-1,-116.34,438.79,0450 0448 0449 0473,0450.r11
+ControlSurfaces/Rudder/Pressings,12,ControlSurfaces/Rudder/Surface,-1,-133.9,474.4,0450 0448 0449 0473,0450.r12
+ControlSurfaces/Rudder/Pressings,13,ControlSurfaces/Rudder/Surface,-1,-150.7,510.84,0450 0448 0449 0473,0450.r13
+ControlSurfaces/Rudder/Pressings,14,ControlSurfaces/Rudder/Surface,-1,-167.43,546.88,0448 0449 0473,0450.r14
+ControlSurfaces/Rudder/Pressings,15,ControlSurfaces/Rudder/Surface,-1,-185.01,582.44,0450 0448 0449 0473,0450.r15
+ControlSurfaces/Rudder/Pressings,16,ControlSurfaces/Rudder/Surface,-1,-201.5,618.3,0450 0448 0473,0450.r16
 ControlSurfaces/Rudder/Pressings,17,ControlSurfaces/Rudder/Surface,-1,-221.748,639.669,0450,continuation
 ControlSurfaces/Rudder/Pressings,18,ControlSurfaces/Rudder/Surface,-1,-235.359,672.734,0450,continuation
 ControlSurfaces/Rudder/Pressings,19,ControlSurfaces/Rudder/Surface,-1,-248.955,705.796,0450,continuation
@@ -79,8 +79,9 @@ Airframe/Rivets/Bulkheads,-2,Airframe/TailCone,-1,-4145.263,120.37,0469,corner.-
 Airframe/Rivets/Bulkheads,-3,Airframe/TailCone,-1,-4148.6,141.7,0469,corner.-3
 Airframe/Rivets/Bulkheads,-4,Airframe/TailCone,-1,-4151.999,164.057,0469,corner.-4
 Airframe/Rivets/Bulkheads,-5,Airframe/TailCone,-1,-4152.859,192.558,0469,corner.-5
-Airframe/TailServices/SaddleScrews,2,Airframe/TailServices/FinShoe,-1,-4424.0,479.7,0473,P.finB
-Airframe/TailServices/SaddleScrewsDark,0,Airframe/TailServices/Saddle,-1,-4709.2,386.9,0473,P.finCorner
+Airframe/TailServices/SaddleScrews,2,Airframe/TailServices/FinShoe,-1,-4423.7,479.5,0473 0449 0448 0450,P.finB
+Airframe/TailServices/SaddleScrewsDark,0,Airframe/TailServices/BearingEar,-1,-4754.2,403.6,0448 0449 0450 0473,P.rootPivot
+Airframe/TailServices/SaddleScrewsDark,1,Airframe/TailServices/BearingEar,1,-4754.2,399.0,0451 0475,S.rootPivot
 Airframe/Rivets/Tail,-10,Airframe/TailServices/FinShoe,-1,-4178.096,493.489,0473,foot.0
 Airframe/Rivets/Tail,-11,Airframe/TailServices/FinShoe,-1,-4216.774,491.427,0473,foot.1
 Airframe/Rivets/Tail,-12,Airframe/TailServices/FinShoe,-1,-4253.037,489.404,0473,foot.2
@@ -117,7 +118,7 @@ Airframe/TailServices/SaddleScrews,0,delete,,,,0473,blank above saddle hem
 Airframe/TailServices/SaddleScrews,1,delete,,,,0473,blank above saddle hem
 Airframe/TailServices/SaddleScrews,3,delete,,,,0473,blank above saddle hem
 Airframe/TailServices/SaddleScrews,4,delete,,,,0473,blank above saddle hem
-ControlSurfaces/Elevator/HornButtons,0,delete,,,,0474,blank below hinge
+ControlSurfaces/Elevator/HornButtons,0,ControlSurfaces/Elevator/BalanceHorn,1,-1565,11,0474 0449,P.hanger11
 ControlSurfaces/Elevator/BalanceBolts,5,ControlSurfaces/Elevator/BalanceHorn,1,1705.0,151.0,0451 0475,tip.BalanceBolts5
 ControlSurfaces/Elevator/BalanceBolts,7,ControlSurfaces/Elevator/BalanceHorn,1,1640.23,103.131,0451 0475,tip.BalanceBolts7
 ControlSurfaces/Elevator/Pressings,-10,ControlSurfaces/Elevator/BalanceHorn,1,1642.656,40.605,0451,tip.Pressings-10
@@ -136,13 +137,47 @@ ControlSurfaces/Elevator/Pressings,-17,ControlSurfaces/Elevator/BalanceHorn,1,-1
 ControlSurfaces/Elevator/BalanceBolts,0,ControlSurfaces/Elevator/BalanceHorn,1,-1575.619,158.154,0449,tip.BalanceBolts0
 ControlSurfaces/Elevator/HornButtons,2,ControlSurfaces/Elevator/BalanceHorn,1,-1577.18,115.074,0449,tip.HornButtons2
 ControlSurfaces/Elevator/HornButtons,1,ControlSurfaces/Elevator/BalanceHorn,1,-1578.972,73.703,0449,tip.HornButtons1
-ControlSurfaces/Elevator/Pressings,-18,ControlSurfaces/Elevator/BalanceHorn,1,-1581.424,33.915,0449,tip.Pressings-18
+ControlSurfaces/Elevator/Pressings,-18,ControlSurfaces/Elevator/BalanceHorn,1,-1566.7,48,0474 0449,P.hanger10
 ControlSurfaces/Elevator/Pressings,-19,ControlSurfaces/Elevator/BalanceHorn,1,-1674.92,52.407,0449,tip.Pressings-19
-ControlSurfaces/Elevator/BalanceBolts,3,ControlSurfaces/Elevator/BalanceHorn,1,-1677.412,-9.67,0449,tip.BalanceBolts3
+ControlSurfaces/Elevator/BalanceBolts,3,ControlSurfaces/Elevator/BalanceHorn,1,-1647,-15.7,0474 0449,P.hanger30
 ControlSurfaces/Elevator/BalanceBolts,2,ControlSurfaces/Elevator/BalanceHorn,1,-1653.954,-43.573,0449,tip.BalanceBolts2
 ControlSurfaces/Elevator/Pressings,-20,ControlSurfaces/Elevator/BalanceHorn,1,-1672.067,-310.071,0449,tip.Pressings-20
-ControlSurfaces/Elevator/Pressings,-21,ControlSurfaces/Elevator/BalanceHorn,1,-1630.689,-49.83,0474,tip.Pressings-21
-ControlSurfaces/Elevator/Pressings,123,ControlSurfaces/Elevator/Surface,1,-1426.984,-18.588,0474,P.hanger23
+ControlSurfaces/Elevator/Pressings,-21,ControlSurfaces/Elevator/BalanceHorn,1,-1627.3,-58.7,0474 0449,P.hanger24
+ControlSurfaces/Elevator/Pressings,123,ControlSurfaces/Elevator/Surface,1,-1413.4,-26.7,0474 0449,P.hanger23
+Airframe/Rivets/Tail,0,Airframe/Stabilizer,1,-143.3,-4702.3,0450 0448,0450.t0
+Airframe/Rivets/Tail,1,Airframe/Stabilizer,1,-175.6,-4702.7,0450 0448,0450.t1
+Airframe/Rivets/Tail,2,Airframe/Stabilizer,1,-207.1,-4703.8,0450 0448,0450.t2
+Airframe/Rivets/Tail,3,Airframe/Stabilizer,1,-237.8,-4705,0450 0448,0450.t3
+Airframe/Rivets/Tail,4,Airframe/Stabilizer,1,-268,-4707,0450 0448,0450.t4
+Airframe/Rivets/Tail,5,Airframe/Stabilizer,1,-328,-4710.2,0450 0448,0450.t5
+ControlSurfaces/Elevator/Pressings,12,ControlSurfaces/Elevator/Surface,1,-94.3,-9.1,0450 0448 0449,0450.e12
+ControlSurfaces/Elevator/Pressings,13,ControlSurfaces/Elevator/Surface,1,-116,-8,0450 0448 0449,0450.e13
+ControlSurfaces/Elevator/Pressings,14,ControlSurfaces/Elevator/Surface,1,-92.8,-60.6,0450 0448 0449,0450.e14
+ControlSurfaces/Elevator/Pressings,15,ControlSurfaces/Elevator/Surface,1,-118,-125.4,0450 0448 0449,0450.e15
+ControlSurfaces/Elevator/Pressings,16,ControlSurfaces/Elevator/Surface,1,-139,-181.6,0450 0448 0449,0450.e16
+ControlSurfaces/Elevator/Pressings,20,ControlSurfaces/Elevator/Surface,1,-170.2,-10,0450 0448 0449,0450.e20
+ControlSurfaces/Elevator/Pressings,21,ControlSurfaces/Elevator/Surface,1,-196.1,-11,0448 0449,0450.e21
+ControlSurfaces/Elevator/Pressings,25,ControlSurfaces/Elevator/Surface,1,-249,-11.9,0450 0448 0449,0450.e25
+ControlSurfaces/Elevator/Pressings,29,ControlSurfaces/Elevator/Surface,1,-274,-12.6,0450 0448 0449,0450.e29
+ControlSurfaces/Elevator/Pressings,33,ControlSurfaces/Elevator/Surface,1,-324.5,-14.4,0450 0448 0449,0450.e33
+Airframe/Rivets/Tail,-50,Airframe/TailServices/BearingLip,-1,-4753.19,458.35,0450 0448 0449 0473,0450.f0
+Airframe/Rivets/Tail,-51,Airframe/TailServices/BearingLip,-1,-4763.46,473.94,0450 0448 0449 0473,0450.f1
+Airframe/Rivets/Tail,-52,Airframe/TailServices/BearingLip,-1,-4774.23,495.09,0450 0448 0449 0473,0450.f2
+Airframe/Rivets/Tail,-53,Airframe/TailServices/BearingLip,-1,-4782.05,514.14,0450 0448 0449 0473,0450.f3
+Airframe/Rivets/Tail,-54,Airframe/TailServices/BearingLip,-1,-4790.49,532.16,0448 0449 0473,0450.f4
+Airframe/Rivets/Tail,-55,Airframe/TailServices/BearingLip,-1,-4799.31,549.6,0450 0448 0449 0473,0450.f5
+Airframe/Rivets/Tail,-56,Airframe/TailServices/BearingLip,-1,-4808.17,566.99,0450 0448 0449 0473,0450.f6
+Airframe/Rivets/Tail,-57,Airframe/TailServices/BearingLip,-1,-4816.74,584.9,0450 0448 0449 0473,0450.f7
+Airframe/Rivets/Tail,-58,Airframe/TailServices/BearingLip,-1,-4824.92,602.46,0450 0448 0449,0450.f8
+Airframe/Rivets/Tail,-59,Airframe/TailServices/BearingLip,-1,-4833.24,620.24,0450 0448 0449,0450.f9
+Airframe/Rivets/Tail,-60,Airframe/TailServices/BearingLip,-1,-4842.07,637.07,0450 0448 0449,0450.f10
+Airframe/Rivets/Tail,-61,Airframe/TailServices/BearingLip,-1,-4851.77,651.61,0450 0448 0449,0450.f11
+ControlSurfaces/Elevator/Pressings,-4,ControlSurfaces/Elevator/Surface,1,-1559.8,-76.4,0474 0449,P.hanger21
+ControlSurfaces/Elevator/Pressings,-22,ControlSurfaces/Elevator/BalanceHorn,1,-1606.4,-94.1,0474 0449,P.hanger25
+ControlSurfaces/Elevator/Pressings,-23,ControlSurfaces/Elevator/BalanceHorn,1,-1655.9,-115.6,0474 0449,P.hanger26
+ControlSurfaces/Elevator/Pressings,-24,ControlSurfaces/Elevator/Surface,1,-1488.6,-84,0474 0449,P.hanger27
+ControlSurfaces/Elevator/Pressings,-25,ControlSurfaces/Elevator/Surface,1,-1513.7,-118.7,0474 0449,P.hanger28
+ControlSurfaces/Elevator/Pressings,-26,ControlSurfaces/Elevator/Surface,1,-1559.6,-119,0474 0449,P.hanger29
 Airframe/TailServices/FilletBolts,6,Airframe/Fin,1,-4167,801.9,0473+0448,S.finD
 Airframe/TailServices/FilletBolts,7,Airframe/Fin,1,-4211.4,833,0473+0448,S.finE
 Airframe/TailServices/FilletBolts,8,Airframe/Fin,1,-4245.4,870.9,0473+0448,S.finF

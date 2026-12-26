@@ -1,5 +1,7 @@
 //! Articulation joint matrices for OpenUSD aircraft parts (`evaluate_draws_exposed`).
 
+mod nose_links;
+
 use glam::{DMat4, DQuat, DVec3};
 use sim_core::AirframeArticulation;
 
@@ -115,6 +117,7 @@ pub(super) fn joint_delta_matrix(part: &UsdMeshPart, art: &AirframeArticulation)
                 * DMat4::from_rotation_x(-retract * 1.35)
                 * DMat4::from_rotation_z(-art.nosewheel_steer_rad)
                 * DMat4::from_rotation_x(-spin)
+                * nose_links::delta(&part.prim_path, comp_nose)
         }
         PartRole::WheelLeft | PartRole::WheelRight | PartRole::BrakeLeft | PartRole::BrakeRight => {
             let (comp, spin) = match part.role {
