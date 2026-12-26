@@ -335,7 +335,7 @@ def wheel_pad(group, wheel, center, side):
     rim = []
     for a, b, c in zip(np.roll(vertices, 1, 0), vertices, np.roll(vertices, -1, 0)):
         for t in np.linspace(0, 1, 5):
-            rim.append(b + .14 * ((a - b) * (1 - t)**2 + (c - b) * t**2))
+            rim.append(b + .212 * ((a - b) * (1 - t)**2 + (c - b) * t**2))
     u, v = np.array(rim).T
     # The bottom of the leather face projects farther aft than the crown.
     shield = np.outer(u, X) + np.outer(v, Z) + np.outer(.152 * (v - .064), Y)
@@ -348,9 +348,9 @@ def wheel_pad(group, wheel, center, side):
     if side > 0:
         # 0393 and 0411 expose the cast neck between the column and
         # the copilot pad. Its front seam is set back from the horns.
-        hub += .0085 * X + .015 * Y - .0083 * Z
+        hub += .0108 * X + .016 * Y - .0046 * Z
         shield[:, 0] += .03156 * shield[:, 2]
-        shield[:, 0] *= 1.08
+        shield[:, 0] *= 1.055
         # Rake of the upper seam from the 0393 and 0411 crowns.
         shoulder = np.maximum(height - .34, 0.) / .66
         shield -= np.outer(shoulder, (.0045, .00235, .00315))
@@ -359,7 +359,7 @@ def wheel_pad(group, wheel, center, side):
     wheel.loft([hub + y * Y + r * shield for y, r in
                 (((.019, .42), (.003, .62), (-.020, .86), (-.029, .91)) if side > 0 else
                  ((.031, .55), (.015, .97), (-.023, 1.03), (-.029, 1.00)))])
-    sections = ((.028, .96), (.031, 1), (.049, 1), (.052, .99),
+    sections = ((.028, .935), (.032, .995), (.047, 1), (.052, .982),
                 (.055, .96), (.057, .92), (.058, .89), (.0583, .84))
     group("HubLeather").loft([hub - d * Y + r * shield for d, r in sections])
     if side < 0:
@@ -454,9 +454,9 @@ def pad_pressing(group, hub):
     """Plain 18 by 13 mm bevel pressed into the lower pad."""
     up = unit(Z + .176 * Y)
     aft = np.cross(X, up)
-    origin = hub - .074 * Y - .0125 * Z
+    origin = hub - .0709 * Y - .0125 * Z
     loops = []
-    for depth, inset in ((-.003, 0.), (.0024, 0.), (.003, .00072)):
+    for depth, inset in ((-.004, 0.), (.0001, 0.), (.001, .00072)):
         u, v = rounded(.018 - 2*inset, .013 - 2*inset, .0026 - inset, 4).T
         loops.append(origin + depth * aft + np.outer(u, X) + np.outer(v, up))
     group("HubLeather", "Pressing").loft(loops)
@@ -590,12 +590,13 @@ def grip_section(center, hand, side, station, dimensions):
         dip = np.interp(station, [0, 1, 3, 5, 7, 9], [0., 2., 2., 4., 3., 0.])
         cap += .001 * dip * (-Z - .28 * X + .3 * Y)
         cap, tangent, across = inner_grip(station, cap, tangent, across)
+        cap += turn * (.0024 * Z - .00155 * X)
     if side > 0 and hand > 0 and turn > 0:
         # Crossfall of the blank cap and the switch rail behind it.
         tangent = unit((1 - turn) * tangent + turn * np.array([-.3359, .7742, .5364]))
         across = (1 - turn) * across - turn * np.array([.9207, .1498, .3603])
         across = unit(across - np.dot(across, tangent) * tangent)
-        cap += turn * np.array([-.000212, .004272, .004042])
+        cap += turn * np.array([.0012, .003, -.0012])
         depth -= 3. * turn
         width -= 5. * turn
     if side > 0 and hand > 0 and station < 10:
@@ -890,9 +891,15 @@ def microphone(assembly, fixed, fascia):
         w = .0134 * np.sqrt(1 - ((y + .010) / .019)**2)
         q = top + y * inward + (.00091 + .28 * y) * up
         fixed("HardRubber", "MicSlots").bar(q - w * right, q + w * right, .00039, 6)
-    # Blank identification plate on the handpiece.
-    fixed("SatinNickel", "MicPlate").box(p + .041 * up - .01265 * inward,
-                                        (.018, .00045, .008), .0008, 2, basis)
+    # Handset nameplate on the sloping face beside the trim wheel.
+    plate = p + .041 * up - .01265 * inward
+    fixed("HardRubber", "MicPlate").box(plate, (.018, .00045, .008), .0008, 2, basis)
+    path = "Cabin/Controls/MicLegend"
+    assembly.meshes[path].add([
+        plate - .00034 * inward + x * right + z * up
+        for x, z in ((-.006, -.002), (.006, -.002), (.006, .002), (-.006, .002))],
+        [(0, 1, 2), (0, 2, 3)])
+    assembly.metadata[path] = "HardRubber", "display_surface", (), "VOICE"
     microphone_lead(fixed, top - .115 * up)
 
 

@@ -132,6 +132,10 @@ def front(assembly, glass, wall, blank, side):
     # Follow the last few millimetres of rise in the lower wing skin.
     y,z = seam.T
     z += np.minimum(9.,.000040*(y-8)**2)*np.clip((z-555)/96,0,1)**2
+    # The post approaches the free window corner above the upper hinge.
+    # Keep the pivot, header and seal throat at the surveyed datums.
+    if side < 0:
+        y -= 6.3*np.clip((y-200)/60,0,1)*np.interp(z,[204,291,420,560],[0,1,1,0])
     cut, edge = [form(inset(seam,d),side) for d in (-1.25,1.25)]
     throat = form(loop(CLEAR,(85,92,107,132)),side,25)
     if not inside(throat[:,1:],edge[:,1:]).all():

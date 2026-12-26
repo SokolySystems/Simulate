@@ -38,6 +38,24 @@ def sections(part,name,samples,side,origin):
         entries.extend([(u-width,0),(u+width,0)])
     entries.sort()
     rows = np.array([foil.moving(side*x,flap,h)-origin for x,h in entries])
+    # Separate folded edge from the skin. Its visible return catches light
+    # from above and a recessed crease runs continuously along its top.
+    from skin_foils import rolled_edge
+    rolled_edge(part, rows, side)
+    # 0454 and 0455. A short, dark reveal where the die fades into
+    # the folded land. Follow the local crown even on a tapered panel.
+    for i in range(1,len(entries)-1):
+        a,b,c = [h for _,h in entries[i-1:i+2]]
+        if b <= a or b < c:
+            continue
+        p = rows[i:i+2,-1].mean(0)
+        crest = rows[i:i+2,-2].mean(0)
+        tangent = unit(crest-p)
+        lip = p+.31*(crest-p)+.00018*Z
+        across = .0037*X
+        part("LapEdge","DieReturn").cap(np.array([
+            lip-across, lip-.0013*tangent, lip+across, lip+.0026*tangent]))
+
     slots = [entries.index((x-width,0)) for x in centers]
     reverse = side<0
     if flap:

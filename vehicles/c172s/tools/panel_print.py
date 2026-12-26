@@ -89,7 +89,9 @@ def lettering(path, label, width, height):
     """Set extents in mm from the printed cap boxes in 0394, 0407–10."""
     name = path.split("/")[-1]
     if path.startswith("Cabin/ControlLock/Line"):
-        return width - 1., 4.1 if name in ("Line0", "Line1") else 3.5, 0.
+        # The last two lines are slightly condensed. All dimensions
+        # refer to the printed guard, independent of the pin attitude.
+        return width - 1., (4.54, 4.54, 4.48, 4.08, 4.01)[int(name[-1])], 0.
     if path.endswith("/Placards/Ignition") or name.startswith("Ignition") and name[-1].isdigit():
         return width - 1.2, 2.49, 0.
     if "/Breakers/Row" in path:
@@ -162,6 +164,9 @@ def lettering(path, label, width, height):
 # Endpoint corrections in millimetres, relative to the common type setting.
 # A positive pair translates a word right. Differences adjust its width.
 WORD_ENDS = {
+    "Guard2": ((.17, 2.5), (1.5, -.1)),
+    "Guard3": ((.25, 2.1), (2.15, 0.)),
+    "Guard4": ((.19, 1.2), (1.65, -.12)),
     "Line1": ((0., -.85), (.05, 0.)),
     "Line2": ((0., -.8), (.34, 0.)),
     "Line3": ((0., -1.65), (-.9, 0.)),
@@ -250,19 +255,22 @@ def edges(path, text, points, supports=None):
         return None
     extent, cap, pitch = sizes
     lines = text.splitlines()
-    tracking = 3.1
+    tracking = 3.72 if path.startswith("Cabin/ControlLock/Line") else 3.1
     spans = [sum(GLYPHS[c][0] + tracking for c in line) - tracking for line in lines]
     scale = min(.985 * width, extent) / max(spans)
     name = path.split("/")[-1]
     weight = .24 if name.startswith(("Bus", "Light", "Starter", "Speed", "Flaps")) else 0.
     if path.startswith("Cabin/ControlLock/Line"):
-        weight = .43
+        weight = .25 if text == "!" else .405
     if "/Breakers/Row" in path:
         # Measured vertical stems of the condensed tape and recessed numerals in 0408.
         weight = -.32 if name.endswith("Label") else -.20
     # Stroke-centre measurements on the least exposed view of each row.
     shift = .07 if name.startswith("Bus") else 0.
     strokes = []
+    # The inter-word spaces in the guard were left clear of ink.
+    if path.startswith("Cabin/ControlLock/Line"):
+        name = "Guard" + name[-1]
     for row, (line, span) in enumerate(zip(lines, spans, strict=True)):
         y = (row - (len(lines) - 1) / 2) * pitch / height
         for ch, x, step in word_fit(path.split("/")[-1], line, span, tracking, scale):

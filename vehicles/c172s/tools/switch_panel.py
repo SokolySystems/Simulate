@@ -441,8 +441,13 @@ def utility(assembly, part):
             part("Brushed").bar(p, p - .006 * Y, .010, 6)
         else:
             part("Alloy").revolve(p, -Y, [(0, .0103), (.001, .0103), (.002, .009)], 24)
-            part("Brushed").bar(p - .002 * Y, p - .0056 * Y, .0084, 6)
-            part("Chrome").revolve(p, -Y, [(.005, .0071), (.006, .0071), (.007, .0058)], 24)
+            # The bright castellated ring sits proud of a flat washer.
+            t = np.arange(36) * (np.pi / 18)
+            radial = np.outer(np.cos(t), X) + np.outer(np.sin(t), Z)
+            teeth = np.where(np.arange(36) % 3, .0088, .0081)[:, None]
+            part("SatinNickel", "Collars").loft([p - d * Y + radial * r for d, r in
+                                                  ((.002, teeth), (.0048, teeth), (.0056, .0079))])
+            part("Chrome").revolve(p, -Y, [(.005, .0072), (.006, .0072), (.007, .0058)], 24)
         tip = p - (.0177, .01818, .0257, .03699)[i] * Y
         part("PolishedRod", "Spindles").bar(p, tip, .0032)
         if i < 2:
@@ -454,9 +459,12 @@ def utility(assembly, part):
             part("SatinNickel", "KnobCaps").revolve(tip, -Y, [(.012, .0073), (.014, .0071),
                                                (.0153, .00655), (.0156, .00595)], 24)
         else:
-            part("BlackGloss").revolve(tip, -Y, [(-.004, .013), (0, .015), (.003, .015),
-                                                 (.006, .011), (.012, .010), (.013, .009)])
-            part("SatinNickel", "KnobCaps").revolve(tip, -Y, [(.012, .0081), (.015, .0081), (.016, .0073)])
+            part("BlackGloss").revolve(tip, -Y, [
+                (-.016, .0066), (-.012, .0079), (0., .0083), (.0005, .0132),
+                (.002, .0146), (.005, .0143), (.008, .011), (.010, .0083)], 20)
+            part("SatinNickel", "KnobCaps").revolve(tip, -Y, [
+                (.0098, .0075), (.0145, .0075), (.0157, .0067),
+                (.0157, .0059), (.01535, .0055)], 20)
         if i == 0:
             # Exposed locating pin below the upper skirt in 0407.
             stop = np.array([-.05256, DIMMER_FACE, -.0789])
@@ -657,7 +665,7 @@ def knee_roll(part, side, pattern):
             (side*(span+mitre*np.clip((top-z-1.7)/(top-bottom-4.), 0., 1.)), y, z)
             for y, z in section
         ])[::-side])
-    part("Crackle", "PaddedLip").loft(loops)
+    part("RollHide", "PaddedLip").loft(loops)
     for row, start, length in ((0, .14, .20), (0, .46, .09), (2, .05, .055)):
         edge = 4 if side > 0 else 8
         a, b = loops[row][edge], loops[row+1][edge]

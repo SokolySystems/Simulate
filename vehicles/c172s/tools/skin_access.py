@@ -9,16 +9,16 @@ from surfaces import Mesh, circle
 
 def plate(parts, host, uv, radius=.055, side=-1):
     """Seat an inspection lip with three captive screws on the local outer face."""
-    a = np.stack(circle(20), 1)
+    a = np.stack(circle(40), 1)
     def ring(r, height):
         return np.array([host.point(uv + r*p, side, height) for p in a])
     outer = ring(radius, .0008)
     edge = ring(radius-.0015, .0008)
     grid(parts("Seam", "InspectionSeam"), [outer, edge], side < 0, wrap=True)
     grid(parts("Enamel", "PanelEdge"), [edge, ring(radius-.003, -.0004)], side < 0, wrap=True)
-    for i in (0, 7, 13):
+    for i in (0, 14, 26):
         p,n = host.seat(uv + (radius-.007)*a[i], side)
-        parts("BrakeSteel", "InspectionScrews").bar(p-.0008*n, p+.001*n, .0032, 8)
+        parts("BrakeSteel", "InspectionScrews").bar(p-.0008*n, p+.001*n, .0032, 16)
 
 
 def install(assembly):
@@ -73,14 +73,14 @@ def upper_joints(assembly):
     # Across the two skins at the aft spar, then along the folded jamb.
     # The cover changes course around the base of the antenna (0454).
     reveal = group("PaintLap", "TankPanelReveal")
-    edge = fixed("LapEdge","UpperSkinJoints")
+    edge = fixed("PaintLap","UpperSkinJoints")
     roof = Cast(assembly.meshes["Airframe/CabinTrim"],2)
     for s in (-1,1):
         lap(edge,roof,1,(0,-.562),(s*.513,-.562),.68,.025)
         lap(edge,root,1,(s*.513,-.562),(s*.575,-.562),.68,.025)
         lap(edge,host,1,(s*.575,-.562),(s*.594,-.562),.68,.025)
-        lap(edge,host,1,(s*.594,-.562),(s*.600,-.571),.68,.006)
-        lap(edge,roof,1,(s*.452,-.563),(s*.471,-1.176),.63,.013)
+        lap(edge,host,1,(s*.594,-.562),(s*.600,-.579),.68,.006)
+        lap(edge,roof,1,(s*.452,-.563),(s*.467,-1.176),.63,.013)
         # 0454. Sealant edges the fixed return and turns onto the spar
         # extension. Match the closing rib without bridging the running gap.
         seal = fixed("HeaderBond","FlapJambSeal")
@@ -149,7 +149,7 @@ def filler(hw, host, side):
         grid(hw("Patina","FillerWear"),lines,side>0)
     for u,v in zip(*circle(6)):
         q = p + .044*(u*x + v*y)
-        hw("BrakeSteel", "FillerScrews").bar(q+.001*n, q+.0027*n, .0037, 8)
+        hw("BrakeSteel", "FillerScrews").bar(q+.001*n, q+.0027*n, .0037, 16)
 
 
 def tank_screws(hw, host, side, cover):
@@ -166,7 +166,7 @@ def tank_screws(hw, host, side, cover):
         p,n = host.seat(q, 1)
         hw("BrakeSteel", "TankScrews").revolve(p,n,[
             (-.001, .0055), (.0008, .0055), (.0014, .0041), (.001, .0012)
-        ], 8)
+        ], 20)
 
 def root_strip(hw, host, side):
     """Fairings 0520016-3/-4. IPC 57-00-00 Fig 01 items 86 to 89."""
