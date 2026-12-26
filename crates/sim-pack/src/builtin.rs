@@ -57,6 +57,10 @@ fn c172s_assets() -> &'static [(&'static str, &'static [u8])] {
             ("usd/c172.usdc", usd_layers::c172_usdc()),
             ("usd/c172s_airframe.usda", usd_layers::c172s_airframe_usda()),
             ("usd/c172s_detail.usdc", usd_layers::c172s_detail_usdc()),
+            (
+                "usd/c172s_parked.usdc",
+                include_bytes!("../../../vehicles/c172s/usd/c172s_parked.usdc"),
+            ),
             ("usd/c172s_skin.usdc", usd_layers::c172s_skin_usdc()),
             ("usd/n172sp.usda", usd_layers::n172sp_usda()),
             (
