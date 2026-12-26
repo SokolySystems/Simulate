@@ -1,7 +1,10 @@
 //! Extra movements on preprinted conventional faces and fixed-width text for
 //! their windows. The mesh supplies the journals, glass and graduated arcs.
 
-use sim_core::InstrumentNeedles;
+use sim_core::{InstrumentNeedles, TickSpan};
+
+mod receivers;
+pub use receivers::ReceiverMotion;
 use sim_core::analog::auxiliary::{Environment, TimeField, Timing, Windows};
 
 #[cfg(test)]
@@ -33,6 +36,10 @@ impl Movements {
     /// Use spare slots 29–31 of this installation, after its twelve
     /// shared layout slots. Never bind these channels on other panels.
     pub fn pose(self, needles: &mut InstrumentNeedles) {
+        write_angles(needles, self.targets());
+    }
+
+    fn targets(self) -> [f64; 9] {
         let sweep = |value: Option<f64>, low: f64, high: f64, side: f64| {
             let deg = value
                 .filter(|x| x.is_finite() && *x >= low)
@@ -40,26 +47,63 @@ impl Movements {
             (side * deg).to_radians()
         };
         let [left, right] = self.usable_gal;
-        needles.set(29, 0, sweep(left, 0., 26.5, -1.));
-        needles.set(29, 1, sweep(right, 0., 26.5, 1.));
         // Cold oil can legitimately be below the first graduation.
         let at_stop = |x: f64| if x.is_finite() { x.max(0.) } else { x };
-        needles.set(29, 2, sweep(self.oil_temp_f.map(at_stop), 0., 250., -1.));
-        needles.set(29, 3, sweep(self.oil_psi.map(at_stop), 0., 120., 1.));
-        // Provisional EGT endpoints, 18 unnumbered divisions, 25 °F each.
-        needles.set(30, 0, sweep(self.egt_f, 1200., 1650., -1.));
-        needles.set(30, 1, sweep(self.flow_gph, 0., 18., 1.));
-        needles.set(30, 2, sweep(self.suction_inhg, 3., 7., -1.));
         // The shunt is centre-zero with no current. Overload stops at the peg.
         let amps = self
             .battery_a
             .filter(|v| v.is_finite())
             .map_or(0., |v| v.clamp(-60., 60.));
-        needles.set(30, 3, sweep(Some(amps), -60., 60., 1.));
-        needles.set(
-            31,
-            0,
+        [
+            sweep(left, 0., 26.5, -1.),
+            sweep(right, 0., 26.5, 1.),
+            sweep(self.oil_temp_f.map(at_stop), 0., 250., -1.),
+            sweep(self.oil_psi.map(at_stop), 0., 120., 1.),
+            // Provisional EGT endpoints, 18 unnumbered divisions, 25 °F each.
+            sweep(self.egt_f, 1200., 1650., -1.),
+            sweep(self.flow_gph, 0., 18., 1.),
+            sweep(self.suction_inhg, 3., 7., -1.),
+            sweep(Some(amps), -60., 60., 1.),
             sweep(Some(f64::from(self.peak_divisions)), 0., 18., -1.),
+        ]
+    }
+}
+
+fn write_angles(needles: &mut InstrumentNeedles, angles: [f64; 9]) {
+    for (i, angle) in angles.into_iter().enumerate() {
+        needles.set(29 + i / 4, i % 4, angle);
+    }
+}
+
+/// Physical hand positions saved with the fitted bank.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct HandMotion {
+    angles: Option<[f64; 9]>,
+}
+
+impl HandMotion {
+    /// Follow independent movements after each plant step. Assume 120°/s
+    /// on the electrical movements. Leave the suction gauge, thermocouple
+    /// and manual reference on their independent drives.
+    pub fn step(&mut self, span: TickSpan, input: Movements) {
+        let targets = input.targets();
+        let travel = span.as_seconds() * 120_f64.to_radians();
+        let angles = self.angles.get_or_insert(targets);
+        for (i, (position, target)) in angles.iter_mut().zip(targets).enumerate() {
+            *position = if matches!(i, 4 | 6 | 8) {
+                target
+            } else {
+                *position + (target - *position).clamp(-travel, travel)
+            };
+        }
+    }
+
+    /// Project a frozen sample, parking absent movements.
+    pub fn pose(&self, needles: &mut InstrumentNeedles) {
+        write_angles(
+            needles,
+            self.angles
+                .unwrap_or_else(|| Movements::default().targets()),
         );
     }
 }

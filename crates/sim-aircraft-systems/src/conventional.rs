@@ -151,6 +151,12 @@ impl Bank {
         };
     }
 
+    /// Slave the heading card to a resolved magnetic sample after stepping.
+    /// Call once per batch of plant steps. A second call has no travel budget.
+    pub fn follow_heading(&mut self, magnetic_rad: Option<f32>) {
+        self.rotors.follow(magnetic_rad, &mut self.readings.gyros);
+    }
+
     fn registers(&self, warnings: Warnings) -> Windows {
         Windows {
             tach_tenths: self

@@ -139,16 +139,21 @@ def fittings(assembly, moving, fixed):
             metal.bar(point,point+.001*normal,.003,9,tip=.002)
         # Lower bearing, MM detail G. The fixed saddle cap returns around
         # the spindle. The arm follows the moving side of the cut.
-        cap = [(-4639,451),(-4640,381),(-4733,378),(-4744,400),
-               (-4757,430),(-4769,449),(-4766,456)]
+        cap = [(-4694,450),(-4696,397),(-4704,386),(-4722,380),
+               (-4730,381),(-4736,386),(-4744,400),(-4757,430),
+               (-4767,446),(-4768,451),(-4766,455),(-4761,457)]
         plate(fixed("Enamel","BearingApron"),cap,side*61.1,side*62.3,0)
         # The saddle hem below the opening is in shadow in both 0448 and 0473.
         seat = [(-4740,393),(-4749,410),(-4764,442),(-4768,444),
                 (-4763,427),(-4751,403)]
         plate(fixed("OldZinc","ApronHem"),seat,side*62.3,side*62.8,0)
-        arm = [(-4770,362),(-4780,395),(-4798,404),(-4814,393),(-4837,370),
-               (-4840,349),(-4818,348)]
+        # Radius the arm behind the fixed bearing. The forward toe
+        # wraps below the sleeve at the starboard and port stops.
+        arm = [(-4799,353),(-4802,361),(-4804,373),(-4803,383),
+               (-4800,389),(-4804,394),(-4811,394),(-4819,388),
+               (-4837,370),(-4840,363),(-4839,354),(-4835,350),
+               (-4827,348),(-4810,348)]
         plate(moving("DullAlloy","BearingArm"),arm,52*side,57*side,POST)
-        for y,h in ((-4.79,.373),(-4.83,.359)):
+        for y,h in ((-4.811,.373),(-4.83,.359)):
             pt = .057*normal+y*Y+h*Z-POST
             moving("BrakeSteel","ArmBolts").bar(pt-.015*normal,pt+.002*normal,.005,8,tip=.004)

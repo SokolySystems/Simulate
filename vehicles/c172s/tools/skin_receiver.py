@@ -79,7 +79,7 @@ def dorsal_receiver(part, hardware, cone):
     # The gasket is clamped to the curved sheet. The lid is a flat plane
     # through the three measured recesses, independent of the local camber.
     foot = np.array([cone.point(p[:2], 1, -0.0008) for p in rings[0]])
-    for i,t in enumerate((.16,.48,.71,.86,.96,1.)):
+    for i,t in enumerate((.085,.48,.71,.86,.96,1.)):
         rings[i][:,2] = foot[:,2] + t*(rings[-1][:,2]-foot[:,2])
     hardware("DoorSeal").loft([foot, rings[0]], caps=False)
     dome = part("Enamel", "DorsalReceiver")

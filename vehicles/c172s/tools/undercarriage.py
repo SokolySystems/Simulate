@@ -33,7 +33,7 @@ def tire(mesh, radius, width, bead):
         contour = casing(False)
         profile = [(-.002*x/width, .001*r) for x, r in contour]
     closed = profile + [(0, radius)] + [(-x, r) for x, r in reversed(profile)]
-    mesh.revolve(np.zeros(3), X, [(x * width / 2, r) for x, r in closed], 56 if radius == MAIN_RADIUS else 64, True)
+    mesh.revolve(np.zeros(3), X, [(x * width / 2, r) for x, r in closed], 92 if radius == MAIN_RADIUS else 64, True)
 
 
 def wheel(assembly, name, role, side):
@@ -52,17 +52,17 @@ def wheel(assembly, name, role, side):
         sw_profile = [(facing*x*.001,r*.001) for x,r in [(60,84),*raised,*inside]]
         if facing > 0:
             sw_profile = list(reversed(sw_profile))
-        group("Sidewall", "TireSidewall").revolve(np.zeros(3), X, sw_profile, 56, True)
+        group("Sidewall", "TireSidewall").revolve(np.zeros(3), X, sw_profile, 92, True)
     half = 0.052 if nose else 0.065
     # An annular hub with its axle bore and dished, turned lip.
     # The brake hides the inner dish. The outer dish is backed by
     # the vent ring and centre cover. Keep the flange rounds on both.
     group("Forging", "Hubcap").revolve(
         np.zeros(3), X, [
-            (-half,.014), (-half+.003,bead-.006), (-half-.003,bead-.001),
+            (-half,.014), (-half-.003,bead-.001),
             (-half-.003,bead+.004), (-half,bead+.006),
             (half,bead+.006), (half+.003,bead+.004), (half+.003,bead-.001),
-            (half-.003,bead-.006), (half,.014),
+            (half,.014),
         ], 48, True)
     for facing in (-1, 1) if nose else (side,):
         axis = facing * X

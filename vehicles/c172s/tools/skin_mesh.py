@@ -4,6 +4,31 @@ import numpy as np
 from surfaces import circle, frame, triangles, unit
 
 
+def fair_rim(points, closed=False, turn_step=.055):
+    """Retain measured knots with closer spacing around tight returns, in metres."""
+    from surfaces import catmull_rom
+
+    steps = 128
+    curve = catmull_rom(points, steps, closed=closed)
+    if closed:
+        curve = np.vstack((curve, curve[0]))
+    chords = np.diff(curve, axis=0)
+    lengths = np.linalg.norm(chords, axis=1)
+    tangent = chords / lengths[:, None]
+    turn = np.linalg.norm(np.diff(tangent, axis=0), axis=1)
+    end = np.linalg.norm(tangent[0] - tangent[-1]) if closed else 0
+    turn = (np.r_[end, turn] + np.r_[turn, end]) / 2
+    weight = np.maximum(turn / turn_step, lengths / .007)
+    spans = []
+    for i in range(0, len(weight), steps):
+        cost = np.r_[0., np.cumsum(weight[i:i + steps])]
+        u = np.linspace(0., cost[-1], int(np.ceil(cost[-1])), endpoint=False)
+        spans.append(np.column_stack([
+            np.interp(u, cost, axis) for axis in curve[i:i + steps + 1].T
+        ]))
+    return np.vstack(spans if closed else spans + [curve[-1]])
+
+
 def chain(points, pitch=0.06, loop=False):
     """Subdivide runs without changing a bend or rounding off datum points."""
     ends = list(points[1:]) + ([points[0]] if loop else [])
@@ -101,7 +126,7 @@ def recover(uv, faces, edges):
             raise ValueError("could not recover sheet edge")
 
 
-def patch(mesh, outline, holes=(), axes=(0, 1), flip=False, fill=None, pitch=0.064, guides=(), origin=None):
+def patch(mesh, outline, holes=(), axes=(0, 1), flip=False, fill=None, pitch=0.064, guides=(), origin=None, chart_scale=1):
     """Cut holes in a chart, returning the actual triangles used for hardware projection."""
     rings = [np.asarray(r) for r in (outline, *holes)]
 
@@ -140,7 +165,9 @@ def patch(mesh, outline, holes=(), axes=(0, 1), flip=False, fill=None, pitch=0.0
             rings.append(np.array([fill(*pt) for pt in xy]))
             coords = np.vstack((coords, xy))
     p = np.vstack(rings)
-    faces = delaunay(coords)
+    # Uniform scaling keeps sub-millimetre arcs above the determinant
+    # tolerance without changing the coordinates of the cut.
+    faces = delaunay(coords * chart_scale)
     recover(coords, faces, edge_ids)
     a, b, c = coords[faces].transpose(1, 0, 2)
     faces = faces[cross(b - a, c - a) > 1e-12]

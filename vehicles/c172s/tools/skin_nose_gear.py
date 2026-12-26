@@ -41,16 +41,16 @@ def wheel(group):
     shoulder = [(-x,r) for x,r in casing(True)]
     centre = np.zeros(3)
     lathe(group("Tread", "Tire"), centre, X,
-          shoulder + [(-x, r) for x, r in reversed(shoulder)], 72, True)
+          shoulder + [(-x, r) for x, r in reversed(shoulder)], 92, True)
     for s in (-1, 1):
         ax = s * X
         skin = [(x+.35,r) for x,r in casing(True)[1:5]]
         lathe(group("Sidewall", "TireSidewall"), centre, ax,
-              [(48,81), (52,115), (skin[-1][0]-1,skin[-1][1]), *skin[::-1]], 72, True)
+              [(48,81), (52,115), (skin[-1][0]-1,skin[-1][1]), *skin[::-1]], 92, True)
         # The return of the rim and the inner axle bore disappear
         # inside the casing and bearing. Share the turned lip profile.
         lathe(group("Forging", "Hubcap"), centre, ax,
-              [(.1,14), (.1,63.5), (46,63.5), (49,81.5), (52,81.5),
+              [(.1,14), (46,63.5), (49,81.5), (52,81.5),
                (48,64), (37,47), (42,41), (55,27), (55,15)], 56, True)
         lathe(group("Brushed"), centre, ax, [(54,14), (54,26), (57,25), (57,14)], 32, True)
         lathe(group("Oxide"), centre, ax, [(56,14), (56,21), (63,19), (63,14)], 28, True)

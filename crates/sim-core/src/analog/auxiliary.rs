@@ -173,6 +173,38 @@ impl crate::InstrumentNeedles {
     }
 }
 
+/// Mechanical positions during withdrawal. A visible remnant is never a valid radio sample.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Deflections {
+    /// Last physical lateral deviation in fractions of full scale.
+    pub right: f32,
+    /// Last physical vertical deviation in fractions of full scale.
+    pub up: f32,
+    /// Fraction of lateral needle exposed, complementary to the warning flag.
+    pub lateral: f32,
+    /// Fraction of vertical needle exposed, complementary to the warning flag.
+    pub vertical: f32,
+    /// Fraction of TO visible.
+    pub to: f32,
+    /// Fraction of FROM visible.
+    pub from: f32,
+}
+
+/// Presentation only, isolated from receiver validity and autopilot guidance.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Travel {
+    /// Relative direction finder needle angle clockwise from the nose.
+    pub bearing_rad: f32,
+    /// Fraction of the heading warning visible.
+    pub heading_flag: f32,
+    /// Fraction of the turn warning visible.
+    pub turn_flag: f32,
+    /// Fraction of the attitude warning visible.
+    pub attitude_flag: f32,
+    /// NAV1 and NAV2 movements.
+    pub nav: [Deflections; 2],
+}
+
 #[cfg(test)]
 mod tests {
     use super::Windows;

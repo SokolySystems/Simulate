@@ -14,7 +14,7 @@ from headliner import fascia, rail, TAIL, NOSE
 
 ROOT = Path(__file__).resolve().parents[1]
 # Composed tails differ in their instrument and control layers.
-LIMITS = {"n642sp": 284_000, "n172sp": 281_000}
+LIMITS = {"n642sp": 288000, "n172sp": 285000}
 
 
 def turns(points, faces):

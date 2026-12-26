@@ -5,8 +5,9 @@
 use std::cell::Cell;
 
 use sim_aircraft_systems::conventional::Bank;
-use sim_core::TickSpan;
 use sim_core::analog::auxiliary::Buttons;
+use sim_core::{EngineGauges, SystemControls, TickSpan};
+use sim_indicate::analog::auxiliary::{HandMotion, Movements};
 
 use super::PlantBlock;
 
@@ -15,10 +16,49 @@ use super::PlantBlock;
 pub(super) struct Installation {
     active: bool,
     bank: Bank,
+    hands: HandMotion,
     tapped: Cell<Buttons>,
 }
 
+impl Installation {
+    fn step(
+        &mut self,
+        span: TickSpan,
+        gauges: &EngineGauges,
+        sys: &SystemControls,
+        utc: Option<f64>,
+    ) {
+        self.bank.step(span, gauges, sys, utc);
+        let data = self.bank.read(None, None);
+        self.hands.step(
+            span,
+            Movements {
+                usable_gal: data.usable_gal,
+                oil_psi: data.oil_psi,
+                oil_temp_f: data.oil_temp_f,
+                egt_f: data.egt_f,
+                flow_gph: data.flow_gph,
+                suction_inhg: data.suction_inhg,
+                battery_a: data.battery_a,
+                peak_divisions: data.peak_divisions,
+            },
+        );
+    }
+}
+
 impl PlantBlock {
+    /// Follow the freshly resolved magnetic reference after a group of plant ticks.
+    pub(in crate::flight) fn follow_heading(&mut self, heading: Option<f32>) {
+        if let Some(fitted) = self.bank.as_mut().filter(|f| f.active) {
+            fitted.bank.follow_heading(heading);
+        }
+    }
+
+    /// Current physical positions of the fitted hands.
+    pub(in crate::flight) fn bank_hands(&self) -> Option<&HandMotion> {
+        self.bank.as_ref().filter(|f| f.active).map(|f| &f.hands)
+    }
+
     /// Keep a press visible for one tick if both keyboard events occur
     /// between steps. The plant still receives the final switch positions.
     pub(super) fn capture_clock_tap(&self, next: Buttons) {
@@ -56,7 +96,7 @@ impl PlantBlock {
         if let Some(sys) = self.plant.system_controls() {
             let fitted = self.bank.get_or_insert_with(Box::default);
             fitted.active = true;
-            fitted.bank.step(
+            fitted.step(
                 TickSpan::from_ticks(0),
                 &self.plant.articulation(0.).gauges,
                 &sys,
@@ -76,7 +116,7 @@ impl PlantBlock {
             keys.environment |= tap.environment;
             keys.select |= tap.select;
             keys.control |= tap.control;
-            fitted.bank.step(
+            fitted.step(
                 self.plant.period(),
                 &self.plant.articulation(0.).gauges,
                 &sys,

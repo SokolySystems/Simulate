@@ -106,10 +106,10 @@ def install(assembly):
     pins = fixed("Brushed")
     for h,r,depth in BAYS:
         pin = POST+(h-POST[2]-.003)*AXIS/AXIS[2]
-        pins.bar(pin-.017*AXIS,pin+.017*AXIS,.005,14)
+        pins.bar(pin-.010*AXIS,pin+.010*AXIS,.005,14)
         for t in (-.004,.004):
             centre = pin+t*AXIS
-            arm.box(centre+.017*Y,(.025,.055,.0027),.001,2,(X,unit(Y+RAKE*Z),AXIS))
+            arm.box(centre+.018*unit(Y+RAKE*Z),(.017,.047,.0027),.001,2,(X,unit(Y+RAKE*Z),AXIS))
         for s in (-1,1):
             # Return the sheet under each shoulder. Keep the shadow the
             # width of the opening when the nose rolls clear at full throw.
@@ -128,10 +128,11 @@ def install(assembly):
                 grid(sheet, np.array(rows)-POST, s>0)
             for dh in (-.003,.003):
                 point = pin+dh*AXIS
-                arm.bar(point+s*.009*X,point+s*(width(h)-.012)*X,.0018,8)
-                # The web is visible edge-on, level across the relieved bay.
-                p = s*(width(h)-.0067)*X+line(h)*Y+h*Z+dh*AXIS
-                arm.bar(p,p-depth*(Y+RAKE*Z),.00145,8)
+                arm.bar(point+s*.009*X,point+s*.012*X,.0018,8)
+                # The two thin returns belong to the rudder side of the
+                # bearing. Seat them on the liner and carry them with it.
+                p = inset+s*.001*X+line(h)*Y+h*Z+dh*AXIS-POST
+                moving("DullAlloy", "BayWeb").bar(p,p-depth*(Y+RAKE*Z),.0014,8)
     from skin_foot import fittings
     fittings(assembly, moving, fixed)
     cheeks(assembly, fixed, moving)

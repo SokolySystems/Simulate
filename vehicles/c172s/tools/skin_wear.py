@@ -40,7 +40,7 @@ def sidewall(group, nose):
     # point to its own section before applying the in-flight wheel pose.
     x, r = np.array(casing(nose)[:9 if nose else 8]).T
     x[:5] += .35
-    lands, count = ((98, 125), 72) if nose else ((139, 177), 56)
+    lands, count = ((98, 125), 92) if nose else ((139, 177), 92)
     ribs = group("MouldRubber", "Ribs/TireSidewall")
     dust = group("WheelDust", "Deposit/TireSidewall")
     for side in (-1, 1):

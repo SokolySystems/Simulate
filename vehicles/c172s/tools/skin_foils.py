@@ -4,14 +4,14 @@ import csv
 from pathlib import Path
 
 import numpy as np
-from surfaces import X, Y, Z, unit, triangles
+from surfaces import X, Y, Z, unit, triangles, catmull_rom
 from stations import INCH
 import wing_data as wd
 import wing_survey as survey
 import wing_motion
 import skin_post
 from wing_data import BREAK, CAP_EDGE, OUTER, ROOT, SPAN, TIP, TIP_STATION
-from skin_mesh import grid, stud, Cast
+from skin_mesh import fair_rim, grid, stud, Cast
 from airframe_hardware import static_wick
 
 TAIL = 136 * INCH
@@ -143,7 +143,13 @@ BEAD = wd.loft.pressing
 def stamps(a, b, count):
     """Chordwise bead centres. 0445/0454/0455 overlap on the flap, GLLCH spans the aileron."""
     if count == FLAP_BEADS:
-        return wd.flap.first_pressing + np.arange(count) * wd.flap.pitch
+        die = np.arange(count)
+        span = wd.flap.first_pressing + die * wd.flap.pitch
+        # Shared die layout on the two skins. Preserve the inboard
+        # track slots and the unpressed land beside the outer hem.
+        shift = np.interp(die, [0, 3, 9, 10, 12, 14, 16, 21, 22, 24, 25],
+                          [-1, 0, 0, -2, -2, 0, 1, 1, 10, 10, 5])
+        return span + .001 * shift
     if count == wd.aileron.pressings and a == wd.CONTROLS["Aileron"][0]:
         return wd.aileron.first_pressing + np.arange(count) * wd.aileron.pitch
     return np.linspace(a, b, count + 2)[1:-1]
@@ -697,6 +703,15 @@ def dorsal_turn(assembly):
     n /= np.maximum(1.e-12,np.linalg.norm(n,axis=2,keepdims=True))
     active = ((level>.40) & (level<1.82)) | (roll>0) | (weight>0) | np.any(np.abs(np.gradient(weight))>0,axis=0)
     normals[active] = n[active]
+    # At the lower lip the four millimetre return and the long flat
+    # land have different tangents. Use only the exterior chord on the
+    # painted side. The undercut must not pull a shadow across the fin.
+    for points, shades in ((rings, normals), (rings[:, ::-1], normals[:, ::-1])):
+        lip = points[:, 5]
+        plane = np.cross(points[:, 6]-lip, np.gradient(lip, axis=0))
+        plane *= np.sign(np.sum(plane*shades[:, 5], axis=1, keepdims=True))
+        zone = (lip[:, 2] > .445) & (lip[:, 2] < .745)
+        shades[zone, 5] = unit(plane[zone])
     _fin_heads(assembly, mesh)
 
 
@@ -740,6 +755,8 @@ def vertical_tail(assembly):
         (1.370, -5.196, 0.035), (1.390, -5.221, 0.033),
         (1.401, -5.238, 0.031), (1.406, -5.254, 0.029),
     ])
+    # Blend the short crown sections into the horizontal beacon seat.
+    profile = np.vstack([profile[:-5],catmull_rom(profile[-5:], 4)])
     for z in np.union1d(profile[:, 0], np.r_[np.linspace(-0.40, 0.15, 8),
                                               .2585,.260,.262,.264,.266,.268,.270,.275,.279,.282,
                                               np.linspace(0.59, 1.175, 11),1.383,1.396,1.404]):
@@ -848,10 +865,10 @@ def rudder(assembly):
         p[:, 2] += np.interp(lamp[1]-p[:, 1], [-.141, -.073, -.024, -.012],
                              [.021, .012, .009, .004])
     part("DoorSeal", "TailLightBoot").revolve(
-        lamp, -Y, [(-.016, .022), (-.013, .023), (-.010, .021)], 28, seated=True
+        lamp, -Y, [(-.016, .022), (-.013, .023), (-.010, .021)], 92, seated=True
     )
     part("Brushed", "TailLightRim").revolve(
-        lamp, -Y, [(-.011, .018), (-.009, .020), (-.006, .020), (-.005, .018)], 36, seated=True
+        lamp, -Y, [(-.011, .018), (-.009, .020), (-.006, .020), (-.005, .018)], 92, seated=True
     )
     # Lens retainer and the three small radial drive heads on the bezel.
     for angle in np.arange(3)*2*np.pi/3:
@@ -860,21 +877,24 @@ def rudder(assembly):
         part("OldZinc", "TailFerrule").bar(q,q+.002*n,.0014,7)
     for t, radius in ((.006,.0139),(.009,.0139),(.012,.0128),(.015,.0112),(.017,.0094)):
         part("CoverGlass", "LensFlutes").revolve(lamp,-Y,
-            [(t-.0007,radius-.00035),(t,radius+.00042),(t+.0006,radius-.00035)],36,closed=True)
-    part("DoorSeal", "TailLightSeal").bar(lamp + 0.001 * Y, lamp - 0.002 * Y, 0.0155, 36)
+            [(t-.0007,radius-.00035),(t,radius+.00042),(t+.0006,radius-.00035)],92,closed=True)
+    part("DoorSeal", "TailLightSeal").bar(lamp + 0.001 * Y, lamp - 0.002 * Y, 0.0155, 92)
     # The ring returns into the bowl. Leave the socket and bulb visible
     # through the fluted clear dome rather than capping the aperture.
     part("Brushed", "TailLightReflector").revolve(
         lamp, -Y, [(.0016,.014),(.0048,.014),(.005,.0126),
-                   (.0036,.010),(.0022,.006)],36,closed=True)
-    # Clear dome over a short socket and a separate pearl bulb.
+                   (.0036,.010),(.0022,.006)],92,closed=True)
+    # Clear dome over a short socket and a separate clear bulb.
     part("Brushed", "TailSocket").revolve(
         lamp,-Y,[(.0018,.0056),(.005,.0056),(.006,.004)],20)
-    part("LensClear", "TailBulb").revolve(
-        lamp,-Y,[(.0058,.003),(.009,.0045),(.011,.0038),(.0125,.0014)],20)
+    part("CoverGlass", "TailBulb").revolve(
+        lamp,-Y,[(.0058,.003),(.009,.0045),(.011,.0038),(.0125,.0014)],36)
+    # Keep a small luminous filament inside the glass envelope.
+    part("LensClear", "Filament").bar(lamp-.009*Y-.002*X,
+                                        lamp-.009*Y+.002*X,.00065,12)
     part("CoverGlass", "TailLight").revolve(
         lamp, -Y, [(0.003, 0.013), (0.008, 0.014), (0.014, 0.012),
-                   (0.018, 0.008), (0.020, 0.003)], 36, seated=True
+                   (0.018, 0.008), (0.020, 0.003)], 92, seated=True
     )
 
 
@@ -918,10 +938,11 @@ def form_tips(assembly):
     path = wd.survey.lamp + np.asarray(wd.tip.seam_mm)*.001
     for side in (-1,1):
         drip = tip_drip()*[side,1,1]
-        part("PaintLap","TipDrip").sweep(drip,.00069,Z,6)
+        part("PaintLap","TipDrip").sweep(drip,.00069,Z,4)
         # 0456 shows a hairline at the aft return. It disappears into
         # the socket lip instead of enclosing a second, larger lens.
-        for a,b in zip(path[5:13],path[6:14]):
+        joint = fair_rim(path[5:14])
+        for a,b in zip(joint,joint[1:]):
             lap(part("PaintLap","EndCapJoint"),host,side,a,b,.34,step=.006)
         for station in wd.tip.seam_fasteners:
             i = int(station)

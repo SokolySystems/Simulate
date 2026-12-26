@@ -6,6 +6,7 @@ use core::f32::consts::{FRAC_PI_2, PI, TAU};
 use super::{Input, law};
 use crate::{AircraftState, GaugeState, Sig};
 use serde::Deserialize;
+use sim_core::analog::auxiliary::{Deflections, Travel};
 use sim_core::analog::{Airframe, Panel, Receiver, Sense};
 
 /// Where the pointer of a direction finder rests without a bearing.
@@ -155,6 +156,62 @@ impl Link {
         }
     }
 
+    fn nav(self, travel: Travel) -> Deflections {
+        let [one, two] = travel.nav;
+        if self.input == Input::Nav2 { two } else { one }
+    }
+
+    /// Fraction of a mechanical flag or withdrawing pointer exposed. The
+    /// original binary visibility applies on all other installations.
+    #[must_use]
+    pub fn exposure(self, panel: &Panel) -> f32 {
+        let Some(t) = panel.travel else {
+            return 1.;
+        };
+        let nav = self.nav(t);
+        match self.drive {
+            Drive::HeadingFlag => t.heading_flag,
+            Drive::TurnFlag => t.turn_flag,
+            Drive::AttitudeFlag => t.attitude_flag,
+            Drive::NavFlag => 1. - nav.lateral,
+            Drive::GlideFlag => 1. - nav.vertical,
+            Drive::CourseBar | Drive::Lateral => nav.lateral,
+            Drive::Glide | Drive::GlideBugs => nav.vertical,
+            Drive::To | Drive::CourseTo => nav.to,
+            Drive::From | Drive::CourseFrom => nav.from,
+            _ => 1.,
+        }
+    }
+
+    fn position(self, panel: &Panel, mut radio: Receiver) -> Option<[f32; 3]> {
+        if let Some(t) = panel.travel {
+            if self.exposure(panel) <= 0. {
+                return None;
+            }
+            let nav = self.nav(t);
+            // Only the local pose sees the last deflection during withdrawal.
+            match self.drive {
+                // The only heading disc without a NAV input here is the
+                // direction finder. Supplement 6 Fig 1 items 13–16 specify
+                // a hand-set card. Leave N at the lubber for relative bearings.
+                Drive::Heading if self.input == Input::None => return Some([0.; 3]),
+                Drive::Bearing => return Some([t.bearing_rad, 0., 0.]),
+                Drive::TurnFlag
+                | Drive::HeadingFlag
+                | Drive::AttitudeFlag
+                | Drive::NavFlag
+                | Drive::GlideFlag
+                | Drive::To
+                | Drive::From => return Some([0.; 3]),
+                Drive::CourseTo | Drive::CourseFrom => return Drive::Course.position(panel, radio),
+                Drive::CourseBar | Drive::Lateral => radio.right = Some(nav.right),
+                Drive::Glide | Drive::GlideBugs => radio.up = Some(nav.up),
+                _ => {}
+            }
+        }
+        self.drive.position(panel, radio)
+    }
+
     /// Place this component, hiding an invalid pointer or a retracted flag.
     #[must_use]
     pub fn pose(self, panel: &Panel) -> Option<Pose> {
@@ -164,7 +221,7 @@ impl Link {
             Input::Nav2 => two,
             Input::None | Input::Adf | Input::Dme | Input::Transponder => Receiver::default(),
         };
-        let [turn, right, down] = self.drive.position(panel, radio)?;
+        let [turn, right, down] = self.position(panel, radio)?;
         let radius = self.radius_um as f32 * 1e-6;
         Some(Pose {
             rotation_rad: turn,
@@ -178,11 +235,11 @@ impl Drive {
     fn position(self, panel: &Panel, radio: Receiver) -> Option<[f32; 3]> {
         let fixed = [0.; 3];
         let angle = |a| [a, 0., 0.];
-        let heading = panel.magnetic_rad.unwrap_or_default();
+        let card = panel.held_heading_rad.or(panel.magnetic_rad);
+        let heading = card.unwrap_or_default();
         let course = radio.course_rad - heading;
         let valid = radio.right.is_some();
-        // The KI 208A/209A and KI 525A show TO on a usable front
-        // course. This is a flag position, independent of the OBS.
+        // A usable front course shows TO independently of the OBS.
         let show_to = valid && matches!(radio.sense, Sense::To | Sense::Localizer);
         let deviation = |v: f32| v.clamp(-1., 1.);
         match self {
@@ -204,7 +261,7 @@ impl Drive {
             }
             Self::Heading => Some(angle(-heading)),
             Self::Obs => Some(angle(-radio.course_rad)),
-            Self::Bug => Some(angle(panel.bug_rad? - panel.magnetic_rad?)),
+            Self::Bug => Some(angle(panel.bug_rad? - card?)),
             Self::Course => Some(angle(course)),
             Self::CourseBar => Some([course, 0.28 * deviation(radio.right?), 0.]),
             Self::CourseTo => show_to.then_some(angle(course)),

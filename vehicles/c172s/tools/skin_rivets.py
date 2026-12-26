@@ -304,8 +304,8 @@ def surveyed_tail(assembly):
     ear = assembly.group("Airframe/TailServices", "cabin_exterior")("Enamel", "BearingEar")
     for side in (-1, 1):
         reach = .072 if side < 0 else .077
-        ear.box(np.array([side*(reach+.048)/2, -4.749, .403]),
-                (reach-.048, .032, .022), .003, 3)
+        ear.box(np.array([side*(reach+.0655)/2, -4.749, .403]),
+                (.032, reach-.0655, .022), .010, 5, axes=(Y,-X,Z), bevel=.0012)
     surfaces = {}
     touched = set()
     table = Path(__file__).resolve().parents[1] / "design/tail_seats.csv"
