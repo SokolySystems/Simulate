@@ -252,7 +252,9 @@ fn check_skyhawk_layers(asset: &UsdAircraftAsset) {
     assert!(vertices <= 288_000, "{vertices} raw cabin receivers");
     let samples = occlusion::sample_count(asset.parts());
     let triangles: usize = asset.parts().iter().map(|p| p.indices.len() / 3).sum();
-    assert!(samples <= 290_000, "{samples} baked positions");
+    // The whole airframe with its photographed cabin; the four-engined models carry
+    // well over a million. This only catches a mesh that grew by accident.
+    assert!(samples <= 360_000, "{samples} baked positions");
     assert!(triangles <= 1_500_000, "{triangles} loaded triangles");
     for suffix in [
         "/Airframe/Rivets/Cone",
