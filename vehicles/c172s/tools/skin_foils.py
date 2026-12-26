@@ -587,6 +587,16 @@ def stabilizer_section(x, cap=False):
     mid = -.0139+.01471*np.sin(np.pi*v**1.32)**2-.0031*v**4
     mid -= .029*roll*t*t*(3-2*t)
     mid -= np.tan(np.deg2rad(3.5))*run
+    # The root roll terminates short of the access plate in 0469.
+    # Blend the fuller section back to the first clear bay before
+    # intersecting the sheet with the cone and seating the rubber.
+    reach = np.clip((.425-span)/.235, 0., 1.)
+    reach *= reach*(3-2*reach)
+    d = nose-run
+    root = reach*np.exp(-(d/.210)**2)
+    mid += root*(-.012+.0083*(1-np.exp(-d/.045)))
+    half += root*.012*np.minimum(half/.030, 1.)
+    run -= reach*.0164*np.exp(-(d/.120)**2)
     rows = [x*X + run[:, None]*Y + (mid+s*half)[:, None]*Z for s in (-1,1)]
     return np.vstack((rows[0][:0:-1],rows[1])) + ELEV
 
@@ -836,15 +846,15 @@ def rudder(assembly):
     # reflector has a short ledge before the rubber dust boot.
     skirt = part("WhitePaint", "TailLightShroud")
     skirt.revolve(lamp, -Y, [(-.141, .006), (-.073, .021), (-.024, .030),
-                              (-.014, .030), (-.012, .023)], 24)
+                              (-.014, .030), (-.012, .023)], 32, seated=True)
     for p in skirt.points:
         p[:, 2] += np.interp(lamp[1]-p[:, 1], [-.141, -.073, -.024, -.012],
                              [.021, .012, .009, .004])
     part("DoorSeal", "TailLightBoot").revolve(
-        lamp, -Y, [(-.016, .022), (-.013, .023), (-.010, .021)], 16
+        lamp, -Y, [(-.016, .022), (-.013, .023), (-.010, .021)], 28, seated=True
     )
     part("Brushed", "TailLightRim").revolve(
-        lamp, -Y, [(-.011, .018), (-.009, .020), (-.006, .020), (-.005, .018)], 24
+        lamp, -Y, [(-.011, .018), (-.009, .020), (-.006, .020), (-.005, .018)], 36, seated=True
     )
     # Lens retainer and the three small radial drive heads on the bezel.
     for angle in np.arange(3)*2*np.pi/3:
@@ -853,9 +863,9 @@ def rudder(assembly):
         part("OldZinc", "TailFerrule").bar(q,q+.002*n,.0014,7)
     for t, radius in ((.006,.0139),(.009,.0139),(.012,.0128)):
         part("CoverGlass", "LensFlutes").revolve(lamp,-Y,
-            [(t-.0007,radius-.00035),(t,radius+.00042),(t+.0006,radius-.00035)],20,closed=True)
-    part("DoorSeal", "TailLightSeal").bar(lamp + 0.001 * Y, lamp - 0.002 * Y, 0.0155, 24)
-    part("Chrome", "TailLightReflector").bar(lamp - 0.0018 * Y, lamp - 0.004 * Y, 0.014, 24)
+            [(t-.0007,radius-.00035),(t,radius+.00042),(t+.0006,radius-.00035)],36,closed=True)
+    part("DoorSeal", "TailLightSeal").bar(lamp + 0.001 * Y, lamp - 0.002 * Y, 0.0155, 36)
+    part("Chrome", "TailLightReflector").bar(lamp - 0.0018 * Y, lamp - 0.004 * Y, 0.014, 36)
     # Clear dome over a short socket and a separate pearl bulb.
     part("Brushed", "TailSocket").revolve(
         lamp,-Y,[(.0036,.007),(.006,.007),(.007,.005)],14)
@@ -863,7 +873,7 @@ def rudder(assembly):
         lamp,-Y,[(.0068,.003),(.011,.0052),(.014,.0045),(.016,.002)],16)
     part("CoverGlass", "TailLight").revolve(
         lamp, -Y, [(0.003, 0.013), (0.008, 0.014), (0.014, 0.012),
-                   (0.018, 0.008), (0.020, 0.003)], 24
+                   (0.018, 0.008), (0.020, 0.003)], 36, seated=True
     )
 
 

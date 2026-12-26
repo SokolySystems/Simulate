@@ -1091,28 +1091,44 @@ def title_strokes():
     }
 
 
+def block_title(y, z, h, w, side):
+    """Square terminals and concentric bowls, drawn before the common italic shear."""
+    def arc(cx, cy, radius, direction):
+        return [(cx + direction*radius*math.cos(a), cy + radius*math.sin(a))
+                for a in (math.pi*(.5-j/16) for j in range(17))]
+
+    def position(x, v):
+        u = x*w
+        return y+side*(u+.22*(v-.5)*h), z+v*h+.032*u
+
+    def letter_s(d):
+        return [(-.105,.847+d), *arc(-.635,.668,.179+d,-1),
+                *arc(-.393,.310,.179-d,1), (-.941,.131+d)]
+
+    def bowl(d):
+        return [(.258,.849+d), *arc(.571,.636,.213+d,1), (.258,.423-d)]
+
+    def stem(x):
+        return [(x,v) for v in (.075,.312,.534,.738,.960)]
+
+    paths = [(letter_s(.111), letter_s(-.111)), (stem(-.054), stem(.258)),
+             (bowl(.111), bowl(-.111))]
+    return [tuple([position(*pt) for pt in line] for line in pair) for pair in paths]
+
+
 def title_ribbons(word, y, z, h, w, stroke, side):
     """Offset in the plane of the fin to keep diagonals the same weight as stems."""
-    block = word == "SP"
-    if block:
-        glyphs = {
-            "S": [[(.79, .73), (.67, .86), (.36, .86), (.19, .76), (.21, .59),
-                   (.42, .51), (.72, .44), (.80, .29), (.68, .15), (.32, .15), (.18, .21)]],
-            "P": [[(.16, .13), (.16, .86), (.57, .86), (.73, .83), (.82, .74),
-                   (.82, .57), (.74, .48), (.58, .44), (.39, .44)]],
-        }
-        shear, rise = 0.22, 0.032
-        advances = (1, 1)
-    else:
-        glyphs = title_strokes()
-        shear, rise = 0.40, 0.113
-        advances = (1.67, .94, .80, .83, .83, 1.02, .91)
+    if word == "SP":
+        return block_title(y, z, h, w, side)
+    glyphs = title_strokes()
+    shear, rise = 0.40, 0.113
+    advances = (1.67, .94, .80, .83, .83, 1.02, .91)
 
     polys = []
     cursor = -sum(advances) / 2
     for ch, advance in zip(word, advances):
         for path in glyphs[ch]:
-            if not block and (ch == "S" or (ch in "ah" and len(path) > 3)):
+            if ch == "S" or (ch in "ah" and len(path) > 3):
                 path = catmull_rom_2d(path, 4)
             line = []
             for x, v in path:

@@ -7,6 +7,7 @@ from pathlib import Path
 import numpy as np
 from skin_doors import oil_flange
 from skin_body import cheek, crown, firewall, FW
+from skin_bowl import level_chin
 from skin_mesh import Cast, chain, grid, joint, patch, stud
 from surfaces import X, Y, Z, circle, frame, rounded, unit, catmull_rom
 from stations import INCH
@@ -601,6 +602,8 @@ def bowl(assembly):
     end[:, 2] = SPLIT + (end[:, 2] - SPLIT) * 0.94
     end[:, 1] = face_y(end[:, 0], end[:, 2])
     sections = shoulder_roll(start, end)
+    level_chin(sections)
+    end = sections[-1]
     grid(part("WhitePaint"), sections, True, True)
     holes = [inlet(part, s) for s in (-1, 1)] + [induction(part)]
     patch(part("WhitePaint"), end, holes, (0, 2), True, lambda x, z: (x, face_y(x, z), z), 0.016)

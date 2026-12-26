@@ -73,7 +73,7 @@ def window(leaf, path, side):
     head *= np.clip((.184-path[:,1:2])/.072, 0., 1.)
     for centre in (-.016-.0032*head,-.0095-.0016*head,-.003):
         for a in np.linspace(.0,np.pi,3,endpoint=False):
-            folds.append(lip+(centre-.00325*np.cos(a))*inside-(.012+.003*np.sin(a))*out)
+            folds.append(lip+(centre-.00325*np.cos(a))*inside-(.012+.0041*np.sin(a))*out)
     folds += [lip-.010*out,lip, path-.002*out,
               path-.018*radial-.004*out, lip-(.021+.003*toe)*inside-.008*out]
     closed(leaf("WindowTaupe","WindowRubber"),np.stack(folds,axis=1),(10,11,12,13))
@@ -132,7 +132,7 @@ def door_frame(part, side, flange):
     # Carry the hinge-side flange out to the back of the rubber.
     flare = .020*hinge_fillet(path) if side > 0 else 0.
 
-    def trim(mesh, profile, inset=0.):
+    def trim(mesh, profile, inset=0., facing=None):
         rings = np.stack([path + ((u+inset)*(1-.51*aft))*radial + v*out for u,v in profile],axis=1)
         # Reduce straight runs without moving the stitch and rivet datums.
         # Check every section corner against the replacement chord.
@@ -145,18 +145,46 @@ def door_frame(part, side, flange):
             gap = np.linalg.norm(np.cross(arm,unit(line)),axis=1)
             if gap.max() < .00056:
                 keep[i] = False
-        section(mesh,rings[keep])
-    # Press the exposed flange nearly flush. Locate the rivets on
-    # the actual flange face, along both sides of the corner radius.
+        if facing is None:
+            section(mesh,rings[keep])
+            return
+        # End the pale hinge facing at the foot of the riveted bend.
+        # Both parts are capped on the shared cross-section.
+        joint = np.flatnonzero((leg[:,0] > .75) & keep)[0]
+        section(mesh,rings[:joint+1][keep[:joint+1]])
+        section(facing,rings[joint:][keep[joint:]])
+    # Wide, flat front land in 0403. Turn the outboard edge under
+    # the soft dust binding, then narrow the land into the riveted
+    # flange in the top corner. The straight land between the
+    # two rolls remains visible end on through the opening.
+    leg = hinge_fillet(path) * np.clip((.600-path[:,2:3])/.046,0.,1.)
+    leg *= np.clip((path[:,2:3]-.34)/.10,0.,1.)
+    depth = .020 + .0105*leg
+    if side < 0:
+        # The rounded port hinge corner exposes the short riveted shelf.
+        curve = hinge_fillet(path)*np.clip((path[:,2:3]-.547)/.049,0.,1.)
+        # Retain the backing behind the top bend, where the leaf closes.
+        relief = np.clip((.617-path[:,2:3])/.022, 0., 1.)
+        depth -= (.005 + .004*relief)*curve
+        flare = -.0035*curve
     trim(part("FrameGrey","DoorFrame"),[
-        (-.012,.005),(-.010,.020),(.026+flare,.020),(.027+flare,.008),
-        (.025,.003),(.021,.001),(.007,.001)])
-    trim(part("WeltGrey","JambWelt"),[
+        (-.012,.005),(-.010,depth),(-.008,depth),(.024+flare,depth),
+        (.026+flare,depth-.001),(.026+flare,.005),
+        (.025+flare,.002),(.022,.001),(.007,.001)],
+        facing=part("JambGrey","DoorFrame/HingeFacing"))
+    welt += .005*leg
+    if side < 0:
+        welt -= .006*hinge_fillet(path)*np.exp(-((path[:,2:3]-.584)/.042)**2)
+    trim(part("PipingGrey","JambWelt"),[
         (-.010,.009),(-.010,.002),(-.009,-.002),(-.006,-.004),
         (0.,-.0048),(.005,-.004),(.008,-.002),(.009,.001),(.009,.009)], welt)
-    trim(part("RailPaint","JambRoll"),[
+    lining = [
         (-.025,.023),(-.025,-.002),(-.023,-.006),(-.013,-.006),
-        (-.011,-.005),(-.010,-.001),(-.010,.010)])
+        (-.011,-.005),(-.010,-.001),(-.010,.010)]
+    if side < 0:
+        lining = [(-.025,.018),(-.025,.006),(-.022,0.),(-.013,-.002),
+                  (-.011,0.),(-.010,.010)]
+    trim(part("PipingGrey","JambRoll"),lining)
     seam = path+(welt-.006)*radial-.00425*out
     length = np.r_[0.,np.cumsum(np.linalg.norm(np.diff(seam,axis=0),axis=1))]
     for s in np.arange(.001,length[-1]-.003,.0048):
@@ -165,7 +193,7 @@ def door_frame(part, side, flange):
     for i,margin in ((45,.014),(47,.014),(49,.014),(52,.014),(54,.014),(56,.014),(57,.022),(57,.013)):
         c = path[i]+margin*radial[i]+.001*out
         part("FrameGrey","FrameRivets/Fasteners").revolve(c, -out, [
-            (-.001,.00235),(.0002,.00235),(.0008,.0019),(.0013,.0008)],12)
+            (-.001,.00235),(.0002,.00235),(.0008,.0019),(.0013,.0008)],9)
 
 
 def dimple(part, p, n, radius=.00315):
@@ -247,16 +275,23 @@ def entry(part, fixings, side, flange):
     radius = .082
     a = np.linspace(0.,np.pi/2,13)
     elbow = np.column_stack((end+radius*(1-np.cos(a)), top-radius*(1-np.sin(a))))
+    # Along the port head the visible flange turns into the hinge
+    # behind the piping. Keep the row of heads on its flat underside.
+    run = np.r_[-.285, -.055, np.linspace(.008,.200,10)] if side < 0 else np.array([-.285,.06,.200])
     line = np.vstack(([end,-.247],[end,.02],[end,.235],[end,.47],elbow,
-                      [-.285,top],[.06,top],[.200,top]))
+                      np.column_stack((run, np.full_like(run,top)))))
     y,z = line.T
     normal = np.vstack((np.tile(Y,(4,1)),np.outer(np.cos(a),Y)-np.outer(np.sin(a),Z),
-                        np.tile(-Z,(3,1))))
+                        np.tile(-Z,(len(run),1))))
     j = np.clip((y-end)/radius,0.,1.)
     inner = .481 - .009*j - .009*np.clip((.24-z)/.22,0.,1.)
-    inner += .046*np.clip((y-.06)/.14,0.,1.)
+    bend = np.clip((y-.06)/.14,0.,1.)
+    inner += .046*(bend**3 if side < 0 else bend)
     outer = .545 - .010*np.clip((z-.49)/.15,0.,1.)
     face = y[:,None]*Y + z[:,None]*Z + .006*normal
+    if side < 0:
+        # Turn the painted shelf down to the flange at the A post.
+        face -= np.outer(.010*bend**3, Z)
     strips = []
     # The back of the roll laps over the entry return. In the bend
     # the quarter garnish sees the outside of this fold from behind.
@@ -264,7 +299,15 @@ def entry(part, fixings, side, flange):
     for u,v in ((0,lap[:,None]),(0,-.003),(.05,0.),(.96,0.),(1,-.002),(1,lap[:,None])):
         strips.append(face+np.outer(inner+u*(outer-inner),out)+v*normal)
     section(part("JambEnamel","JambFacing"),np.stack(strips,axis=1))
-    part("EdgeRubber","JambSeal").sweep(face+np.outer(inner+.002,out),.0065,out,8)
+    bead = face+np.outer(inner+.002,out)
+    gauge = np.full(len(face), .0065)
+    if side < 0:
+        # The dust bead is pressed into the rebate under the port
+        # channel. Bury its end before the flange turns away (0403).
+        seat = np.clip((y+.155)/.23,0.,1.)
+        bead += np.outer(seat,.005*Z-.0004*out)
+        gauge -= .0038*seat
+    part("EdgeRubber","JambSeal").sweep(bead,gauge,out,8)
     # Run the dust strip continuously around the elbow, moving it
     # towards the skin to clear the rear stile during initial travel.
     lip = face+np.outer(outer-.003+.0016*np.sin(np.pi*j),out)
@@ -288,17 +331,29 @@ def entry(part, fixings, side, flange):
     primer.box(.485*out-.349*Y+(top-.0061)*Z,(.003,.024,.0005),.00022,2)
     primer.box(.521*out+(end+.0139)*Y+.601*Z,(.008,.0006,.004),.0005,1)
     # Measured projected spacing on the forward-facing flange of 0399.
-    for y0 in np.arange(-.459,.141,.041):
+    for y0 in np.arange(-.459, 0. if side < 0 else .141, .041):
         p = (.505+.014*(y0+.46))*out+y0*Y+(top-.006)*Z
         dimple(part,p,-Z)
+    if side < 0:
+        # Broader rolled heads in the light-coloured hinge channel.
+        for y0 in (.059, .094, .129):
+            drop = .010*np.clip((y0-.060)/.14,0.,1.)**3
+            p = .491*out + y0*Y + (top-.006-drop)*Z
+            fixings("Ivory","Heads/Fasteners").revolve(p,-Z,[
+                (-.001,.00265),(.0002,.00265),(.00074,.0021),(.001,.0012)], 10)
     for i in (4,8,12,16):
         dimple(part,face[i]+.498*out,normal[i])
     for z0 in (.045,.237,.462):
         dimple(part,.491*out+(end+.006)*Y+z0*Z,Y,.0026)
     front = flange[(flange[:,1]>.21)&(flange[:,2]>.247)]
     front = front[np.argsort(front[:,2])]
-    section(part("JambEnamel","HingeReturn"),np.stack([
-        front+u*out+v*Y for u,v in [(-.029,.007),(-.029,.002),(.014,.002),(.014,.007)]],axis=1))
+    # A thin binding runs out under the metal at the hinge. Feather
+    # its return where the flange turns up under the roof (0404).
+    taper = np.clip((front[:,2:3]-.556)/.051, 0., 1.)
+    reach = .0175 - taper*.0135
+    section(part("PipingGrey","HingeReturn"),np.stack([
+        front+u*out+v*Y for u,v in [(-.029,.007),(-.029,.002),(.001,.002),
+                                     (reach-.002,-.001),(reach,.001),(reach,.007)]],axis=1))
     for p in front[1:-1:3]:
         dimple(part,p-.012*out+.002*Y,-Y)
     strike_hardware(part,fixings,out,end)
@@ -352,13 +407,15 @@ def channel(part, side):
         loops.append(np.array([side*(.474-.004*t**3),-.603-.003*t,.174+.483*t])
                      + np.outer(u,Y)+np.outer(v,X))
     section(part("PostVinyl","CentrePillar"),loops)
-    # Moulded shoulder-belt exit on the fixed post, between the
-    # rail return and the bevelled corner of the quarter light.
+    # Both active webs feed from above. In 0400 the unused shoulder
+    # aperture is closed with a flush cap in the pillar finish.
     out = side*X
     p = .457*out-.603*Y+.569*Z
-    part("WindowTaupe","BeltBezel").box(p,(.046,.006,.022),.007,3,(Y,-out,side*Z))
-    part("HardRubber","BeltPassage").box(p-.003*out,(.036,.003,.007),.003,2,(Y,-out,side*Z))
-    for z in (.29,.605):
+    part("PostVinyl","BeltBezel").box(p+.001*out,(.042,.0038,.018),.006,3,(Y,-out,side*Z))
+    part("PostVinyl","BeltPassage").box(p-.0009*out,(.034,.0006,.006),.002,2,(Y,-out,side*Z))
+    # Small pan head just beyond the door frame elbow.
+    screw(part, np.array([side*.458,-.587,.594]),-side*X,.0021)
+    for z in (.330,.605):
         x = .459-.004*((z-.174)/.483)**3
         screw(part, np.array([side*x,-.604,z]),-side*X,.003)
 
@@ -582,7 +639,7 @@ def guides(part):
     faces = np.vstack((face[:,::-1],face+2*n,triangles(left,right,right+n,left+n),
                        triangles(left+n,right+n,right+2*n,left+2*n)))
     # Keep the walls of the bores sharp, independent of the broad face.
-    plate = part("PostVinyl","BeltAnchor")
+    plate = part("GuideIvory","BeltAnchor")
     plate.add(base,face[:,::-1])
     plate.add(back,face)
     wall = faces[2*len(face):]
@@ -627,10 +684,13 @@ def build(assembly,rims):
 
 # Local trim recipes, linear colour, metal fraction and roughness.
 FINISHES.update({
+    "GuideIvory": ((.727,.713,.667),0.,.43),
+    "JambGrey": ((.564,.554,.541), .01,.65),
+    "PipingGrey": ((.381,.360,.352), 0.,.82),
     "JambEnamel": ((.432,.383,.349), .02,.49),
     "EdgeRubber": ((.199,.174,.163), 0.,.52),
     "Primer": ((.55,.416,.164), .04,.61),
     "StrikeSteel": ((.179,.168,.159), .55,.39),
     "Keeper": ((.243,.188,.114), .29,.51),
 })
-GRAIN_PITCH_M.update({"JambEnamel":.00049,"EdgeRubber":.00033})
+GRAIN_PITCH_M.update({"PipingGrey":.00024,"JambGrey":.00019,"JambEnamel":.00049,"EdgeRubber":.00033})

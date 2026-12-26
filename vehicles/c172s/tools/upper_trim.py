@@ -4,7 +4,7 @@ import numpy as np
 
 from cabin_stations import FLOOR
 from seat_trim import AHEAD, UP, BACK_SEAMS, leather
-from surfaces import Mesh, X, Y, Z, rounded, unit
+from surfaces import X, Y, Z, rounded, unit
 from windscreen_trim import bezier
 
 
@@ -31,49 +31,26 @@ def shoulder_welts(part, centre):
         stitch(side*u,np.full_like(u,weld+.0055),.00085)
 
 
-def lap_joint(assembly, part, datum):
-    """Span the central bolster with one length of web between the two lap fittings."""
-    # Both tails on the cushion belong to the same web. Route the whole
-    # named strap here so there is no second run buried inside the foam.
-    key = "Cabin/RearBench/Webbing"
-    assembly.meshes[key] = Mesh()
+def lap_joint(part, datum):
+    """Park the buckle and its slide on each end of the same continuous web."""
     arch = bezier([(.164,-.861,-.218),(.148,-.862,-.201),
                    (.084,-.847,-.197),(.006,-.841,-.191)], 11)
-    end = bezier([arch[-1],(-.065,-.839,-.190),(-.166,-.846,-.209),
-                  (-.189,-.847,-.240)], 12)
-    path = np.vstack((arch, end[1:]))
-    part("Webbing").sweep(path, 1., Y, section=rounded(.044,.0012,.00045,2))
-    for side, index in ((1,0), (-1,-1)):
-        p = datum + path[index]
-        u = unit(side*X - .72*Z)
-        v = np.cross(u,Y)
-        part("Brushed","LapSlide").box(p-.026*u+.004*Z,(.022,.039,.004),
-                                       .0018,2,(u,Y,v))
-        part("BlackGloss","LapTongue").box(p+.014*Z, (.043,.048,.017),
-                                           .008,3,(u,Y,v),.003)
-
-
-def upper_harness(part):
-    """Turn the stamped tongue over the doubled webbing at the rear shoulder loops."""
-    for side in (-1,1):
-        offset = .096 if side < 0 else 0.
-        c = np.array([side*(.240+offset),-.889,FLOOR+.502])
-        axis = unit(-side*.17*X-.35*Y+Z)
-        across = unit(np.cross(Y,axis))
-        normal = np.cross(axis,across)
-        centre = c+.020*axis
-        part("AnodizedBlack","TongueBar").bar(
-            centre-.022*across,centre+.022*across,.0032,10)
-        for sign in (-1,1):
-            corner = centre+sign*.021*across
-            part("AnodizedBlack","TongueBar").bar(corner,corner-.017*axis,.0026,8)
-        # A short sewn loop runs from the slider back onto the shoulder web.
-        line = bezier([centre+.003*normal,c+.037*axis+.004*Y,
-                       c+.056*axis-.004*Y,c+.072*axis-.010*Y],8)
-        part("Strap","BeltFold").sweep(line, 1., across, section=rounded(.036,.0012,.00045,2))
-        for q in line[4:6]:
-            a = q + .002*normal
-            part("Piping","WebStitch/Weave").bar(a-.016*across,a+.016*across,.00055,6)
+    end = bezier([arch[-1],(-.065,-.843,-.190),(-.164,-.859,-.200),
+                  (-.184,-.865,-.208)], 12)
+    path = datum + np.vstack((arch, end[1:]))
+    part("LapWeb","Webbing").sweep(path, 1., Y, section=rounded(.044,.0012,.00045,2))
+    for side, segment in ((1, path), (-1, path[::-1])):
+        p = segment[0]
+        u = unit(p-segment[3])
+        v = unit(np.cross(u,Y))
+        axes = (u, np.cross(v,u), v)
+        part("Brushed","LapSlide").box(p-.020*u+.003*Z, (.022,.039,.005),
+                                       .0018, 2, axes)
+        # The web goes into the casing. Seat the release on its upper face.
+        centre = p+.007*u+.005*Z
+        case = (.059,.046,.028) if side < 0 else (.046,.046,.025)
+        part("BlackGloss","LapTongue").box(centre, case, .010, 3, axes, .004)
+        part("Retainer").box(centre-.49*side*case[2]*v, (.027,.029,.003), .001, 2, axes)
 
 
 def slot_axis(x):
@@ -93,5 +70,4 @@ def build(assembly):
     part = assembly.group("Cabin/RearBench")
     datum = (FLOOR+.536)*Z
     shoulder_welts(part, datum + [0.,-1.054,-.020])
-    lap_joint(assembly, part, datum)
-    upper_harness(part)
+    lap_joint(part, datum)

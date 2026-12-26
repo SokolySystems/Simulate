@@ -1,0 +1,188 @@
+"""Installed engine bowl. Millimetre former shared by both cheek panels and nose."""
+
+import json
+from pathlib import Path
+
+import numpy as np
+from skin_shoulder import ease
+from surfaces import unit
+
+
+def basis(t, size):
+    """Cardinal cubic, with its first derivative in knot units."""
+    t = np.clip(t, 1., size - 2.000001)
+    j = t.astype(int)
+    f = t - j
+    g = 1. - f
+    b = np.column_stack((g**3, 4-6*f*f+3*f**3, 4-6*g*g+3*g**3, f**3))/6
+    d = np.column_stack((-g*g, 3*f*f-4*f, 4*g-3*g*g, f*f))/2
+    return j[:, None]+np.arange(-1, 3), b, d
+
+
+def former(net, u, z):
+    """Return Y+|X| and partials in the nonsingular chart (Y−|X|, Z)."""
+    knots = np.asarray(net["sum_mm"])
+    u0, z0 = net["origin_mm"]
+    du, dz = net["spacing_mm"]
+    i, a, da = basis((u-u0)/du, knots.shape[1])
+    j, b, db = basis((z-z0)/dz, knots.shape[0])
+    c = knots[j[:, :, None], i[:, None, :]]
+    v = np.einsum('ijk,ik->ij', c, a)
+    return ((v*b).sum(1), np.einsum('ijk,ij,ik->i', c, b, da)/du,
+            (v*db).sum(1)/dz)
+
+
+def form(net, p):
+    """Fair the return into the side at FS −20. Keep the rolled inlet edges fixed."""
+    x, y, z = (1000*p).T
+    u = y-abs(x)
+    # The upper detachable joint passes forward of the starboard screw
+    # in 0457. Slide the panel cut in the chart, keeping the side lap level.
+    slide = ease((x-140)/130)*ease((z+70)/95)*(6+31*ease((z-14)/160))
+    slide *= ease((y-1780)/100)*ease((1955-y)/56)
+    u = u + slide
+    v, du, dz = former(net, u, z)
+    q = .001*np.column_stack((np.sign(x)*(v-u)/2, (v+u)/2, z))
+    n = unit(np.column_stack((np.sign(x)*(1+du), 1-du, -dz)))
+    w = ease((y-1510)/155)*ease((abs(x)-133)/42)
+    w *= ease((z+413)/53)*ease((231-z)/35)
+    return (q-p)*w[:, None], n, w
+
+
+def level_chin(rows):
+    """Align the lower roll knots with the side cut before filling the face.
+
+    At the chin, the old radial grid staggered neighbouring samples by
+    up to 24 mm in height, enough to put a kink between two formers.
+    Re-sample along the original rings, including the front boundary.
+    """
+    start = rows[0]
+    for side in (-1, 1):
+        ids = np.flatnonzero(side*start[:, 0] > .145)[::side]
+        ids = ids[:np.argmin(abs(start[ids, 2]))]
+        z = start[ids, 2]
+        blend = ease((z+.397)/.036)*ease((-.064-z)/.054)
+        for ring in rows[1:]:
+            p = ring[ids]
+            target = p[:, 2] + blend*(z-p[:, 2])
+            ring[ids] = np.column_stack([np.interp(target, p[:, 2], col) for col in p.T])
+
+
+def regularize(rings, net):
+    """Distribute chord error across the roll.
+
+    Short, oblique quads at the chin sample successive ordinates at
+    different heights. Adjust knots along (±1,1,0) so the
+    horizontal section has the same turn on either side of each rib.
+    """
+    for sign in (-1, 1):
+        ids = np.flatnonzero(sign*rings[0, :, 0] > .145)
+        if sign < 0:
+            ids = ids[::-1]
+        p = rings[:, ids]*1000
+        x, y, z = p.transpose(2, 0, 1)
+        # Use the monotone interval before the deck turns over.
+        last = min(np.argmax(h) for h in z) + 1
+        z = z[:, :last]
+        u, v = (y-sign*x)[:, :last], (y+sign*x)[:, :last]
+        levels = np.arange(-350., min(205., z[:, -1].min()), 1.)
+        j = (z[:, None, :] <= levels[None, :, None]).sum(2).clip(1,last-1)
+        i = np.arange(7)[:, None]
+        t = (levels-z[i,j-1])/(z[i,j]-z[i,j-1])
+        basis = np.eye(z.size).reshape(7,last,-1)
+        b = (1-t[..., None])*basis[i,j-1]+t[..., None]*basis[i,j]
+        q = b@u.ravel()
+        h = np.diff(q,axis=0)
+        slopes = np.diff(b,axis=0)/h[..., None]
+        curve = np.diff(slopes,axis=0)*2/(h[1:]+h[:-1])[..., None]
+        # Approximate the chart's second derivative along each
+        # horizontal cut, with a small penalty on knot displacement.
+        mid = q[1:-1].ravel()
+        zz = np.tile(levels, 5)
+        target = .90*(former(net,mid+.5,zz)[1]-former(net,mid-.5,zz)[1])
+        operator = curve.reshape(-1,z.size)
+        d = np.linalg.solve(operator.T@operator + 1.4e-7*np.eye(z.size),
+                            operator.T@(target-operator@v.ravel()))
+        rings[:, ids[:last]] += d.reshape(7,last,1)*np.array([sign,1,0])*.0005
+
+
+def install(assembly):
+    """Use identical derivatives at lap, side and face, retaining the recessed joint."""
+    net = json.loads((Path(__file__).parents[1]/"design/bowl.json").read_text())
+    meshes = assembly.meshes
+    samples = []
+    for name in ("NoseCowlingWhite", "NoseCowlingStripe", "NoseBowl/WhitePaint"):
+        mesh = meshes["Airframe/"+name]
+        for i, (p, n) in enumerate(zip(mesh.points, mesh.normals)):
+            bowl = name.startswith("NoseBowl")
+            if bowl and i not in (0, len(mesh.points)-1):
+                continue
+            delta, outward, weight = form(net, p)
+            if bowl and not i:
+                formed = p + delta
+                regularize(formed.reshape(7,-1,3), net)
+                delta = formed-p
+                common = delta.reshape(7,-1,3)[-1]
+            if bowl and i:
+                # The first loop is shared with the roll. The other loops
+                # are the two induction apertures and the filter.
+                rim = len(mesh.points[0])//7
+                lips = p[rim:rim+sum(len(r)//7 for r in mesh.points[1:3])]
+                dist = np.linalg.norm(p[:, None]-lips, axis=2).min(1)
+                blend = ease(dist/.028)
+                blend[:rim] = 1.
+                delta *= blend[:, None]
+                delta[:rim] = common
+                weight *= blend
+            take = weight > 0
+            near = (p[:, 1] > 1.45) & (abs(p[:, 0]) > .1)
+            samples.append(np.column_stack((p[near], delta[near])))
+            p += delta
+            n[take] = unit(n[take]+weight[take, None]*(outward[take]-n[take]))
+    follow(meshes, np.vstack(samples))
+
+
+def follow(meshes, samples):
+    """Transport the lap returns and stud clusters by the local skin displacement."""
+    from skin_mesh import Cast
+    # Hardware stations stay independent of the sliding cut. Re-seat
+    # each stud along the local normal of the finished sheet.
+    hosts = [meshes["Airframe/"+k] for k in
+             ("NoseBowl/WhitePaint", "NoseCowlingWhite")]
+    charts = [Cast(host, 2) for host in hosts]
+    front = Cast(hosts[0], 1)
+    for path in ("CowlHardware/DoorSeal", "NoseBowl/Seam", "CowlHardware/Fasteners",
+                 "NoseBowl/Fasteners", "ExteriorHardware/BowlWashers",
+                 "ExteriorHardware/BowlDrives", "Rivets/CheekAndQuarter"):
+        mesh = meshes["Airframe/"+path]
+        if path.endswith(("Drives", "BowlWashers", "NoseBowl/Fasteners")):
+            # One translation per drive, including the countersink.
+            parts = np.vstack(mesh.points)
+            count = 4 if "ExteriorHardware" in path else 17
+            for stud in parts.reshape(count, -1, 3):
+                pos = stud.mean(0)
+                if count == 4 and abs(pos[0]) > .3:
+                    # The upper fastener passes through the crown.
+                    chart = charts[int(pos[0] > 0)]
+                    skin = chart.point(pos[:2], 1)
+                    stud[:, 2] += skin[2] - pos[2] + (.0014 if "Drives" in path else .0002)
+                elif count == 17 and abs(pos[0]) > .4:
+                    # Preserve the front elevation of the outer stud on
+                    # the sloping cheek. Allow the head to stand .7 mm proud.
+                    for _ in range(4):
+                        point = stud.mean(0)
+                        skin = front.point(point[[2, 0]], 1)
+                        dy = skin[1] - point[1] + .0007
+                        stud += dy*np.array([0., 1., .49 if point[0] < 0 else .2])
+            mesh.points = list(np.split(parts, np.cumsum(list(map(len, mesh.points)))[:-1]))
+            continue
+        for p in mesh.points:
+            idx = np.flatnonzero((p[:, 1]>1.51) & (abs(p[:, 0])>.130) & (p[:, 2]>-.417))
+            for group in np.array_split(idx, 1+len(idx)//100):
+                if not len(group):
+                    continue
+                d = p[group, None]-samples[:, :3]
+                d2 = np.einsum('ijk,ijk->ij', d, d)
+                weights = 1./(d2+1e-13)**2
+                weights *= np.exp(-d2/.00085)
+                p[group] += (weights@samples[:, 3:])/np.maximum(weights.sum(1, keepdims=True), 1.)

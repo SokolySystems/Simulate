@@ -41,24 +41,24 @@ def aerials(assembly):
     antennas.dorsal_elt(part, hw, cone)
     antennas.belly_antennas(part, hw, exterior.Skin(assembly.stage, ["GearStruts", "TailCone"], 2))
     p = np.array([0, -5.3675, 1.4461])
-    hw("HardRubber").revolve(p, Z, [(-0.05, 0.032), (-0.038, 0.032), (-0.036, 0.028)], 24)
+    hw("HardRubber").revolve(p, Z, [(-0.05, 0.032), (-0.038, 0.032), (-0.036, 0.028)], 32, seated=True)
     part("WhitePaint", "BeaconFoot").revolve(
-        p, Z, [(-0.082, 0.036), (-0.044, 0.035), (-0.039, 0.032)], 20
+        p, Z, [(-0.082, 0.036), (-0.044, 0.035), (-0.039, 0.032)], 32, seated=True
     )
     # Smoked upper ferrule and thin lower retaining band around the
     # clear lens. The light channel owns only the lens between them.
     hw("HardRubber", "BeaconFerrule").revolve(
-        p, Z, [(-.015, .032), (-.010, .0345), (-.005, .034), (-.001, .030)], 24
+        p, Z, [(-.015, .032), (-.010, .0345), (-.005, .034), (-.001, .030)], 36, seated=True
     )
     hw("BrakeSteel", "BeaconRing").revolve(
-        p, Z, [(-.039, .034), (-.035, .0347), (-.033, .033)], 24
+        p, Z, [(-.039, .034), (-.035, .0347), (-.033, .033)], 36, seated=True
     )
     hw("Chrome", "BeaconSocket").revolve(
         p, Z, [(-.036,.025),(-.031,.026),(-.029,.014)],20)
     assembly.group("Airframe", "beacon_light")("LensClear", "BeaconCore").revolve(
         p, Z, [(-.030,.012),(-.026,.020),(-.016,.020),(-.012,.009)],20)
     assembly.group("Airframe", "cabin_glass")("CoverGlass", "BeaconLight").revolve(
-        p, Z, [(-0.04, 0.030), (-0.032, 0.034), (-0.013, 0.034), (-0.005, 0.031), (0, 0.017)], 24
+        p, Z, [(-0.04, 0.030), (-0.032, 0.034), (-0.013, 0.034), (-0.005, 0.031), (0, 0.017)], 36, seated=True
     )
 
 
@@ -861,9 +861,12 @@ def tail_root_covers(assembly):
         t = t*(.36+.64*t)
         stations = tip + np.r_[-tip*t[:0:-1], (distance[-1]-tip)*t]
         path = np.stack([np.interp(stations, distance, q) for q in nose.T], 1)
-        rubber = .0017 + .0012*_nose_weight(path[:, 1])
-        hw("DoorSeal", "RootGasket").sweep(path + .002*side*X, rubber, X, 6)
-        hw("WhitePaint", "RootFlange").sweep(path + .005*side*X, .0011, X, 5)
+        # 0469. A broad bedding strip sits against the cone.
+        # The white rolled hem on its outboard edge is much narrower.
+        weight = _nose_weight(path[:, 1])
+        rubber = .0022 + .0052*weight
+        hw("DoorSeal", "RootGasket").sweep(path + .0005*side*X, rubber, X, 6)
+        hw("WhitePaint", "RootFlange").sweep(path + (.004+.0038*weight[:,None])*side*X, .00085, X, 4)
         dorsal_saddle(hw, side, section, fixed, wall, fin)
 
 
@@ -1130,14 +1133,17 @@ def tip_lens(assembly, part, p, n, hand, nav):
                    (4,-23.4),(-7,-23),(-17,-21.5),(-28,-19),(-36,-16),(-40,-12)])
     if n[0] > 0:
         yz = yz[::-1]
+    # Keep each measured ordinate. Subdivide the curved rim and the
+    # matching turned seat together to avoid a chord showing under glass.
+    yz = catmull_rom(yz.astype(float), 2, closed=True)
     # Angular span on the installed seat, within the depth error of the survey.
     rim = .001 * (np.outer(1.04*yz[:,0], Y - .12*n) + np.outer(.986*yz[:,1], Z))
     # Rolled pad returns into the tip skin. A longer tail carries the aft screw.
     pad = part("WhitePaint")
     skin = Cast(assembly.meshes["Airframe/HighWingTrim"])
-    skirt = p + 1.38*rim - .005*Y
+    skirt = p + 1.38*rim[::2] - .005*Y
     seat = np.array([skin.point(q[1:],n[0]) for q in skirt])
-    lip = p - .007*n + 1.19*rim - .003*Y
+    lip = p - .007*n + 1.19*rim[::2] - .003*Y
     pad.loft([seat-.001*n,seat+.00065*n,.64*seat+.36*lip+.001*n,
               .21*seat+.79*lip,lip])
 
@@ -1151,7 +1157,7 @@ def tip_lens(assembly, part, p, n, hand, nav):
     # Rounded driver can between the two ceramic carriers, with a
     # recessed central feedthrough and opposing screws.
     part("Brushed").revolve(p,n,[(-.003,.016),(.003,.016),(.006,.014),
-                                  (.007,.011),(.007,.0025),(.004,.0025)],20,True)
+                                  (.007,.011),(.007,.0025),(.004,.0025)],26,True)
     part("Oxide").bar(p+.002*n,p+.006*n,.0025,10)
     for z in (-.010,.010):
         part("Chrome").box(p + .002*n + z*Z, (.009,.033,.0016), .0006, 2)
