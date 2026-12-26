@@ -93,6 +93,7 @@ impl CockpitCommandNodes {
             ),
             gear_lever_down: rd(self.gear, 1.0)? > 0.5,
             ignition: system.magnetos.into(),
+            glove_box_norm: system.glove_box_norm,
             canopy: system.canopy,
             map_light_aim_norm: 0.,
             // Handle positions are independent of the hatch angle. Both

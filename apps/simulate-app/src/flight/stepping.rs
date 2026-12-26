@@ -88,6 +88,7 @@ impl Flight {
     /// Advances free flight by `ticks`, with the avionics installed in the aircraft stepping
     /// between its own steps, and returns how many of those ran.
     fn step_free(&mut self, ticks: TickSpan, step_s: f64) -> Result<u64, AppSimError> {
+        self.sync_engine_bank();
         let steps = self.step_equipped(ticks, step_s)?;
         if steps > 0 {
             self.step_weather_after_physics(steps as f64 * step_s);

@@ -139,3 +139,23 @@ fn a_turning_propeller_is_always_drawn_as_blades_or_a_disc() {
         assert!([(1.0, 0.0), (0.0, 0.34)].contains(&drawn), "{rpm}: {vis:?}");
     }
 }
+
+#[test]
+fn lid_follows_limited_command_and_sources_exclude_the_repeater() {
+    let mut block = c172(0.);
+    for (command, shown) in [(1.1, 1.), (0.35, 0.35), (-0.1, 0.), (f64::NAN, 0.)] {
+        block.set_system_controls(SystemControls {
+            glove_box_norm: command,
+            ..SystemControls::running_defaults()
+        });
+        run(&mut block, 2, cruise());
+        let art = block.articulation();
+        assert_eq!(art.cockpit.glove_box_norm, shown);
+        let [engine, mirror, ..] = art.gauges.engines;
+        assert!(engine.sources.rpm && engine.sources.egt && engine.sources.flow);
+        assert!(engine.sources.pressure && engine.sources.temperature);
+        assert_eq!(mirror.sources, Default::default());
+    }
+    assert!(!SystemControls::cold_and_dark().auxiliary.battery);
+    assert_eq!(crate::EngineReadout::default().sources, Default::default());
+}

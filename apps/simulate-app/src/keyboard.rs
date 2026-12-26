@@ -8,6 +8,7 @@ use crate::controls::{KeyAction, KeyBindings, THROTTLE_RATE_PER_S};
 use crate::flight::Flight;
 use crate::vehicles::FreeFlightVehicle;
 
+mod auxiliary;
 #[cfg(test)]
 mod tests;
 
@@ -293,6 +294,7 @@ impl Keyboard {
     pub fn handle(
         &mut self,
         event: &KeyEvent,
+        shift: bool,
         keys: &KeyBindings,
         mapper: &mut InputMapper,
         flight: &mut Flight,
@@ -301,7 +303,13 @@ impl Keyboard {
             return false;
         };
         let Some(action) = keys.action_for(code) else {
-            return false;
+            return auxiliary::key(
+                flight,
+                code,
+                shift,
+                event.state == ElementState::Pressed,
+                event.repeat,
+            );
         };
         let pressed = event.state == ElementState::Pressed;
         match action {
@@ -388,6 +396,7 @@ impl Keyboard {
                 }
             });
         }
+        auxiliary::release(flight);
         flight.take_hands_off();
         *self = Self::default();
     }

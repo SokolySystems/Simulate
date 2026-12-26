@@ -4,6 +4,7 @@ use sim_geo::{BodyEllipsoid, Geodetic};
 
 use super::*;
 
+mod auxiliary;
 mod c172s;
 mod livery;
 
@@ -87,12 +88,16 @@ fn embedded_c172_composes_articulation_and_usda_export_roundtrips() {
     assert!(seen(PartRole::NoseCowling) && seen(PartRole::WingStructure));
     assert!(nadir_draws.is_empty());
 
-    let usda = export_scene_usda(&kewr_scene(origin, state, art));
+    let mut opened = art;
+    opened.cockpit.glove_box_norm = 1.;
+    let usda = export_scene_usda(&kewr_scene(origin, state, opened));
     assert!(usda.is_ok(), "USDA scene export failed: {usda:?}");
     let Some(usda_text) = usda.ok() else {
         return;
     };
     assert!(usda_text.contains("sim:engineRpm"));
+    assert!(usda_text.contains("sim:gloveBoxNorm"));
+    assert!(usda_text.contains("GloveBoxLid"));
     assert!(usda_text.contains("c172.usdc"));
 
     let mut resolver = EmbeddedUsdResolver::single("c172.usdc", embedded_c172_usdc().into());
