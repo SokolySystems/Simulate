@@ -200,14 +200,18 @@ def deck_fittings(part):
     def on_deck(x, y, dz):
         return np.array([x, y, .001*coaming.height(1000*x, 1000*y)+dz])
 
-    coaming.turn(part)
+    port_seat, port_normal = coaming.turn(part)
     seam = coaming.curve(coaming.SCREWS, 6)
     part("HardRubber").sweep([on_deck(x*.001, (y+8)*.001, .0007)
                               for x, y, _ in seam], .0012, Y, 6)
-    for x, y, _ in coaming.SCREWS:
-        p = on_deck(.001*x, .001*y, .0007)
-        slope = (coaming.height(x+1, y) - coaming.height(x-1, y))/2
-        n = (Z - slope * X) / np.hypot(1., slope)
+    for i, (x, y, _) in enumerate(coaming.SCREWS):
+        if i == 0:
+            n = port_normal
+            p = port_seat + .00045*n
+        else:
+            p = on_deck(.001*x, .001*y, .0007)
+            slope = (coaming.height(x+1, y) - coaming.height(x-1, y))/2
+            n = (Z - slope * X) / np.hypot(1., slope)
         part("Washer").revolve(p, n, [(-.003, .0054), (.0006, .0057),
                                       (.0016, .0048), (.0016, .0031), (0, .0027)], 18, True)
         retaining_screw(part, p + .0005 * n, n, .0031)

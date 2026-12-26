@@ -19,11 +19,12 @@ def curve(knots, density=4):
 BROW = [
     (-490, 638, 237), (-491, 613, 308), (-486, 592, 360), (-459, 580, 395),
     (-412, 578, 417), (-345, 582, 434.4), (-264, 588, 441.8), (-135, 582, 443.8),
-    (0, 574, 441.2), (200, 590, 444.2), (335, 609, 444.7), (402, 602, 432.1),
-    (450, 604, 413.3), (483, 612, 389.5), (497, 622, 360.9), (496, 639, 321.5),
-    (490, 657, 253),
+    (0, 574, 441.2), (200, 590, 444.2), (335, 609, 441.7), (402, 602, 428.1),
+    (450, 604, 408.8), (484, 611, 384.1), (498, 620, 357.2), (496, 636, 319.5),
+    (490, 656, 260),
 ]
-# Stations of the nine countersinks. Heights refer to the skin under the washer.
+# Curve of the deck seam. The first station is under the port return.
+# Its fastener goes on the exposed face of the return in turn().
 SCREWS = [
     (-470.83, 736.87, 356.73), (-381.8, 712.0, 420), (-251.65, 713.8, 434.3),
     (-90.0, 725, 430.7), (-18.3, 715.7, 437.8), (131.4, 715.5, 436.5),
@@ -144,7 +145,7 @@ def lamps(part):
     """Pale channel, port tabs and fluted starboard end in 0393/0397."""
     rail = curve([(-436, 636, 379), (-407, 634, 399), (-354, 634, 411),
                   (-220, 634, 419), (0, 634, 420), (220, 634, 419),
-                  (330, 636, 420), (393, 637, 414), (435, 641, 400)], 5)
+                  (330, 636, 419), (393, 637, 411.5), (436, 640, 397)], 5)
     part("Carrier").sweep(.001*rail, 1, Y, section=rounded(.017, .011, .003, 3))
     part("LampStrip").sweep(.001*(rail-6*Z-4*Y), .004, Y, 10)
     for p in rail[2:34:4]:
@@ -187,7 +188,7 @@ def nozzle(part):
         return mid, axis, np.cross(axis, Z), np.hypot(a-u, b-v)
 
     def point(p):
-        return .001*(p + [1., 3., 4.])
+        return .001*(p + [1., 2., 1.3])
 
     for material, levels, rise, depth in (
             ("Carrier", [r[0] for r in rows], 0., 5.),
@@ -217,7 +218,7 @@ def nozzle(part):
 # 0416 fix the two cheeks, 0417 the tangent at the port demister.
 RETAINER = [
     (-497, 665, 341), (-470, 712, 421), (-440, 752, 463), (-405, 783, 474),
-    (-365, 815, 479), (-320, 832, 483), (-270, 840, 485), (-190, 856, 489),
+    (-365, 815, 479), (-320, 832, 483), (-270, 837, 485), (-213, 843, 489), (-190, 849, 489),
     (-100, 878, 482), (0, 900, 462), (100, 890, 470), (190, 869, 472),
     (270, 848, 482), (320, 832, 484), (365, 815, 483), (405, 787, 462),
     (440, 751, 431), (470, 712, 400), (497, 665, 340)]
@@ -237,6 +238,10 @@ def turn(part):
     # The metal flash is separate from the dark rolled return. Its two
     # station traces converge at the ends. Continue the shelf under it
     # and land the other edge inside the padded shoulder.
+    # The lip rolls down behind the port end of the pad, inboard of
+    # the glass. Blend into the measured tangent at the first station.
+    end = np.array([[-506.5, 615, 491.2], [-506.0, 619.4, 492.1],
+                    [-505.35, 623.8, 493.1], [-504.3, 628.9, 494.3]])
     x = inner[:, 0]
     w = np.interp(x, [-503,-470,-441,-392,-352], [22,37,41,32,12])
     aft = inner + w[:, None]*(X-.51*Y)
@@ -248,6 +253,15 @@ def turn(part):
     land[:, 2] = inner[:, 2] + .64*(aft[:, 2]-inner[:, 2])
     lip = outer + 1.25*(Y-X) - .80*Z
     top = np.stack((lip, inner, land, aft), axis=1)
+    # The left screw is carried by the return. The deck underneath it
+    # is hidden from 0417. Use the measured seat within this sloping face.
+    a, b, c = top[8, 1], top[8, 2], top[9, 2]
+    fastener = .243*a + .413*b + .344*c
+    normal = unit(np.cross(b-a, c-a))
+    # Keep a filled, radiused end section under the flash.
+    end_ribs = np.array([rib + (top[0] - inner[0]) * scale
+                         for rib, scale in zip(end, (.55, .68, .81, .92))])
+    top = np.concatenate((end_ribs, top))
     part("Shroud", "PortShelf").brow(
         .001*np.concatenate((top, top[:, ::-1]-5*Z), axis=1)-DECK, hard_sides=True)
     rest = []
@@ -256,7 +270,8 @@ def turn(part):
         recess = sum(h*np.exp(-((t-a)/w)**4) for a,w,h in
                      [(-123,50,.65), (109,67,1.7), (251,50,1.3), (324,56,2.35)])
         rest.append(retainer(t) + (.6-recess)*Z)
-    part("Brushed", "FootStrip").sweep(.001*np.vstack((outer, rest))-DECK, .00125, Z, 8)
+    part("Brushed", "FootStrip").sweep(.001*np.vstack((end, outer, rest))-DECK, .00125, Z, 8)
+    return .001*fastener - DECK, normal
 
 
 def deck_back(x):

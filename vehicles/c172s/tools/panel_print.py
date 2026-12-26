@@ -10,6 +10,7 @@ from functools import cache
 import numpy as np
 
 GLYPHS = {
+    "!": (4, "0 0 4 0 3.5 13 0.5 13 / 0 16 4 16 4 20 0 20"),
     "A": (16, "0 20 6 0 10 0 16 20 12.7 20 11.2 15 4.8 15 3.3 20 / 5.6 12 10.4 12 8 3"),
     "B": (14, "0 0 8 0 11 0.6 13 2.6 13.5 5.3 13 7.6 11 9.5 13.2 11 14 13.5 14 15.2 13 17.8 11 19.4 8 20 0 20"
           " / 3 2.8 8 2.8 9.7 3.4 10.4 5 10 7 8.4 8.1 3 8.1 / 3 11 8 11 10 11.8 11 13.9 10.4 16 8.5 17.1 3 17.1"),
@@ -87,6 +88,10 @@ def outline(char, weight):
 def lettering(path, label, width, height):
     """Set extents in mm from the printed cap boxes in 0394, 0407–10."""
     name = path.split("/")[-1]
+    if path.startswith("Cabin/ControlLock/Line"):
+        return width - 1., 4.1 if name in ("Line0", "Line1") else 3.5, 0.
+    if path.endswith("/Placards/Ignition") or name.startswith("Ignition") and name[-1].isdigit():
+        return width - 1.2, 2.32, 0.
     if "/Breakers/Row" in path:
         if name.endswith("Label"):
             index = int(name[6])
@@ -96,6 +101,8 @@ def lettering(path, label, width, height):
         return (4.6 if len(label) > 1 else 2.95), 4.6, 0.
     if "/Placards/" not in path:
         return None
+    if name in ("IgnitionOFF", "IgnitionR", "IgnitionL", "IgnitionBOTH", "IgnitionSTART"):
+        return width - .45, 3.32, 0.
     if name.startswith("Starter"):
         row = int(name[7:] or 0)
         width -= (1.6 if row in (3, 5, 6, 7) else 0.)
@@ -148,6 +155,9 @@ def lettering(path, label, width, height):
 # Endpoint corrections in millimetres, relative to the common type setting.
 # A positive pair translates a word right. Differences adjust its width.
 WORD_ENDS = {
+    "Line1": ((0., -.85), (.05, 0.)),
+    "Line2": ((0., -.8), (.34, 0.)),
+    "Line3": ((0., -1.65), (-.9, 0.)),
     "Starter": ((.39, .49), (-.09, .23), (-.07, -.24)),
     "Starter1": ((-.17, -.05), (-.15, .24), (.26, -.21), (.02, .42), (.51, .56), (.25, .22)),
     "Starter3": ((-.54, -.29), (-.43, .03), (-.30, .49), (.14, .12)),
@@ -201,7 +211,16 @@ def word_fit(name, line, span, tracking, scale):
     return runs
 
 
-def edges(path, text, points):
+# On 0408 the field between these letters is the wrinkle-painted sheet.
+# The replacement G5, ELT, fuel pump and A/P legends have visible tape.
+PRINTED = {
+    "Bus0", "Bus1", "Bus2", "Bus3", "Bus4", "Bus5", "Bus7", "Bus8",
+    "Lights", "Avionics", "AvionicsMaster", "AvionicsOn", "TrimDown", "TrimUp",
+    *(f"{prefix}{i}" for prefix in ("Light", "Off") for i in range(1, 7)),
+}
+
+
+def edges(path, text, points, supports=None):
     """Fit the longest line between the measured ends. Shorter lines share its scale."""
     if any(ch not in GLYPHS and ch != "\n" for ch in text):
         return None
@@ -216,6 +235,8 @@ def edges(path, text, points):
     scale = min(.985 * width, extent) / max(spans)
     name = path.split("/")[-1]
     weight = .24 if name.startswith(("Bus", "Light", "Starter", "Speed", "Flaps")) else 0.
+    if path.startswith("Cabin/ControlLock/Line"):
+        weight = .43
     # Stroke-centre measurements on the least exposed view of each row.
     shift = .07 if name.startswith("Bus") else 0.
     strokes = []
@@ -224,6 +245,13 @@ def edges(path, text, points):
         for ch, x, step in word_fit(path.split("/")[-1], line, span, tracking, scale):
             offset = [.5 + (x + shift) / width, .5 + y]
             strokes.append((outline(ch, weight) - [0, 10]) * [step / width, cap / (20 * height)] + offset)
+    if supports is not None and name in PRINTED:
+        # Trim the carrier to each printed character, retaining the label's
+        # continuous ink coordinates for the dial atlas.
+        for stroke in strokes:
+            left, top = stroke.min(0)
+            right, bottom = stroke.max(0)
+            supports.append([(left, bottom), (right, bottom), (right, top), (left, top)])
     if path.endswith("/Placards/Jack"):
         # Arrow between the two lines, pointing to the jack on the return.
         arrow = np.array([[-9.8, -.39], [5.2, -.39], [5.2, -1.74], [12., 0.],

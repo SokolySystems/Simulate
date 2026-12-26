@@ -15,6 +15,7 @@ sys.path.append(str(VEHICLE.parent / "tools"))
 
 import cabin
 import cabin_stations
+import control_lock
 import glass_panel
 import numpy as np
 import panel
@@ -61,12 +62,14 @@ def build_panels(shared, directory):
     export(glass, directory / "n642sp_panel.usdc")
 
 
-def build(output, pilot_advance=0., open_glovebox=False, deployed=False):
+def build(output, pilot_advance=0., open_glovebox=False, deployed=False, locked=False):
     """Author cabin furniture, controls and instrument layers."""
     assembly = layer("equipment")
     panel.build_controls(assembly, np.deg2rad(98.) if open_glovebox else 0.)
     build_panels(assembly, output.parent)
     cabin.build(assembly, pilot_advance, deployed)
+    if locked:
+        control_lock.guard(assembly)
     export(assembly, output)
 
 
@@ -79,6 +82,7 @@ if __name__ == "__main__":
     visor = parser.add_mutually_exclusive_group()
     visor.add_argument("--fold-right-visor", action="store_true", help="Fold the copilot pane aft as in 0405")
     visor.add_argument("--deploy-visors", action="store_true", help="Swing the pilot visor to the door as in 0403")
+    parser.add_argument("--control-lock", action="store_true", help="Fit the removable guard for parked surveys")
     args = parser.parse_args()
     build(args.output.resolve(), .001 * args.pilot_forward_mm, args.open_glovebox,
-          "folded" if args.fold_right_visor else args.deploy_visors)
+          "folded" if args.fold_right_visor else args.deploy_visors, args.control_lock)

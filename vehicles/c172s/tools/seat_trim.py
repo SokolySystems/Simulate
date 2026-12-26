@@ -189,10 +189,10 @@ def round_apron(layer, centre):
     # returns can be seen either side of the extinguisher in 0419.
     lobes = np.cos(69*x+17*y) + .51*np.sin(124*x-11*y)
     fall = np.cos(81*y+.85*np.cos(44*y)) + .5*np.cos(139*y)
-    overhang = inside**3 * (.050 + .0025*fall)
+    overhang = inside**3 * (.057 + .004*fall)
     x -= np.sign(centre[0]) * (overhang + .005*u*roll)
-    z -= inside**3 * (.032 if centre[0] < 0 else .024)
-    z -= .003*fall*abs(u)**3 + front**3*(.004+.0022*lobes)
+    z -= inside**3 * (.036 if centre[0] < 0 else .030)
+    z -= .003*fall*abs(u)**3 + front**3*(.006+.0032*lobes)
     y += .0018*lobes*roll
     y -= depth * roll
     z += front * rise + (1 - front) * .017
@@ -224,8 +224,8 @@ def pile_tips(mesh, ring, n, back):
         flow = np.sin(116*roots[:,0:1]+87*roots[:,1:2]+98*roots[:,2:3])
         axis = unit(outward + tangent * (flow + rng.normal(0.,.28,size)))
         curl = unit(np.cross(n,axis))
-        length = rng.uniform(.0015,.0043,size)
-        width = rng.uniform(.00010,.00019,size)
+        length = rng.uniform(.0014,.0036 if back else .0033,size)
+        width = rng.uniform(.00008,.00016,size)
         # Two triangular sections turn with the curl. Close the ends,
         # including the one embedded in the sheepskin.
         loops = [root]
@@ -456,17 +456,17 @@ def support(part, x, station):
             passenger = side > 0 and dx < .2
             c = np.array([side * (dx + .002 if passenger else dx + .004),
                           y - (.041 if side > 0 else 0.), -.559 + rise])
-            part("Scuffed").box(c, (.028, .054, .018), .004, 3, bevel=.002)
+            part("Scuffed").box(c, (.027, .056, .019), .004, 3, bevel=.002)
             # Broad flat sides visible where the frame meets the track in 0419.
             part("BluedSteel").sweep([c, c + .146 * Z - .048 * Y], 1., X,
-                                     section=rounded(.025, .033, .004, 2))
+                                     section=rounded(.025, .038, .004, 2))
             # Recessed roller and shouldered bolt between the two ears.
             # The bright outer boss is visible below the damper in 0418.
             hub = c + .002 * Z
             for sign in (-1, 1):
                 cheek = hub + sign * .012 * X
                 part("BluedSteel", "FootEars").box(cheek, (.003, .041, .024), .001)
-                part("Brushed", "FootBolts").bar(cheek, cheek + sign * .004 * X, .006, 8)
+                part("Brushed", "FootBolts").bar(cheek, cheek + sign * .005 * X, .0065, 10)
             part("Brushed").bar(hub - .017 * X, hub + .017 * X, .0035, 8)
     # The cross rod sits just above the rollers. Follow its bent release wire
     # up to the middle of the spool-shaped grip in 0418.

@@ -27,7 +27,7 @@ def document_sleeves(part):
     # as seen from the seat. The returns taper into the kick plate below.
     for rim, sleeve in (
         (((-437, 333, -323), (-423, 604, -278), (-425, 671, -525), (-439, 358, -530)),
-         ((-409, 393, -359), (-405, 546, -339), (-407, 586, -463), (-409, 413, -471))),
+         ((-409, 398, -361), (-405, 548, -340), (-407, 586, -463), (-409, 413, -471))),
         (((-431, 557, -280), (-432, 864, -227), (-421, 922, -480), (-433, 653, -538)),
          ((-417, 660, -336), (-417, 889, -344), (-417, 900, -487), (-417, 691, -496))),
     ):
@@ -62,14 +62,28 @@ def document_sleeves(part):
                 part("Retainer", "PocketWelts").sweep(rim_path, .0031, Z, 8)
                 part("Retainer", "PocketWelts").sweep(rim_path - .026 * Z + .0005 * X, .00055, X, 6)
                 part("Pocket").sweep([b, c], .0023, X, 8)
-    # Opaque light backing seen through the sleeve. No text or loose sheets.
-    for x, ends in ((-.402, ((396, -375, 414, -464), (529, -361, 564, -454))),
+    # 0406 shows the white certificate over a warmer, longer sheet.
+    # Preserve the printed rules and contrasting paper where legible through the vinyl.
+    for x, ends in ((-.402, ((400, -376, 415, -464), (530, -360, 564, -454))),
                     (-.407, ((703, -380, 731, -490), (885, -385, 890, -478)))):
         rim = []
         for a, b, c, d in ends:
             rim.append([(x, a / 1000, b / 1000), (x, c / 1000, d / 1000),
                         (x - .005, c / 1000, d / 1000), (x - .005, a / 1000, b / 1000)])
         part("Sleeve", "WindowBacking").loft(PEDAL + rim)
+        left, right = (PEDAL + np.array(rim))[:, :2]
+        def row(depth):
+            return (1-depth)*np.array([left[0], right[0]]) + depth*np.array([left[1], right[1]])
+        top, lower = row(.008), row(.655)
+        card = np.array([[q, r, r+.00045*X, q+.00045*X] for q, r in zip(top, lower)])
+        part("Nylon", "Certificates").loft(card[::-1])
+        ink = part("Retainer", "FormRules")
+        for line in (.118, .198, .306, .545, .612, .76, .83, .91):
+            p, q = row(line) + (.00054 if line < .65 else .00010)*X
+            ink.bar(.97*p+.03*q, .03*p+.97*q, .00017, 4)
+        for u in (.17, .64):
+            p, q = row(.118), row(.306)
+            ink.bar(p[0]*(1-u)+p[1]*u+.00054*X, q[0]*(1-u)+q[1]*u+.00054*X, .00017, 4)
 
 
 def pocket(part, side):
@@ -219,6 +233,27 @@ def extinguisher(assembly):
             (-.0413, -.078, -.5135), (-.047, -.078, -.5117)]
     part("Alloy").sweep(smooth_curve(tray + .011*Y + wire, 14), .0011, Y, 8)
     bottle_print(assembly, c, along, radial)
+    # Registration bands, red instruction numerals and the two boxed
+    # pictograms on the tail of the wrap in 0419.
+    for height in (-.018, .003, .035, .051):
+        part("Charcoal", "LabelRules").revolve(c, along, [
+            (height, .0396), (height+.0006, .0396),
+            (height+.0006, .0391), (height, .0391)], 24, True)
+    for sign in (-1, 1):
+        t = .36*sign
+        normal = np.cos(t)*radial + np.sin(t)*X
+        across = unit(np.cross(along, normal))
+        point = c + .043*along + .0397*normal
+        axes = (across, along, normal)
+        part("Charcoal", "Symbols").box(point, (.017,.012,.0012), axes=axes)
+        part("Ivory").box(point+.00071*normal, (.014,.009,.0004), axes=axes)
+        part("Charcoal", "Symbols").bar(point+.001*normal-.004*across,
+            point+.001*normal+.003*across+.002*along, .00115, 6)
+    for i in range(2):
+        p = c + (.020-.023*i)*along + .0399*(.40*radial-.9165*X)
+        part("Red", "SymbolsRed").bar(p-.0037*along, p+.0037*along, .0015, 7)
+        if i:
+            part("Red", "SymbolsRed").bar(p-.004*along, p-.004*along+.004*(.40*X+.9165*radial), .0011, 6)
     valve = tray + [-.0028, .1490, -.540]
     part("Alloy").bar(valve - .016 * Y, valve + .019 * Y, .014, 20)
     part("Brushed").bar(valve, valve - .027 * X + .009 * Y + .003 * Z, .009, 6, tip=.007)
@@ -278,9 +313,9 @@ def bottle_print(assembly, c, along, up):
         order = [(0, 0), (16, 0), (16, 1), (0, 1)]
         order.extend((col, end) for col in range(1, 16) for end in (0, 1))
         for col, edge in order:
-            angle = (col - 8) * .116
+            angle = (col - 8) * .127 - .07
             radial = np.cos(angle) * up - np.sin(angle) * X
-            points.append(c + .0399 * radial + (.037 - .026 * i - .019 * edge) * along)
+            points.append(c + .0399 * radial + (.032 - .023 * i - .018 * edge) * along)
             uv.append((col / 16, 1 - edge))
         for col in range(16):
             a, b, d, e = (order.index(pair) for pair in

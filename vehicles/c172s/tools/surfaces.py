@@ -115,6 +115,10 @@ FINISHES = {
     "Blue": ((0.017, 0.25, 0.61), 0.0, 0.33),
     "Yellow": ((0.73, 0.62, 0.09), 0.17, 0.36),
     "CompassBrown": ((0.072, 0.046, 0.039), 0.0, 0.44),
+    "LockRod": ((.31, .185, .104), .66, .38),
+    "Oxide": ((.103, .064, .049), .55, .36),
+    "Cup": ((.48, .49, .51), .16, .34),
+    "SteelNut": ((.202, .19, .173), .75, .37),
     "LampStrip": ((0.156, 0.179, 0.216), 0.05, 0.44),
     "DisplayOff": ((0.009, 0.018, 0.026), 0.04, 0.19),
     "GlazingRubber": ((0.093, 0.082, 0.078), 0.0, 0.41),
@@ -578,6 +582,8 @@ CABIN_COLOURS = {
     ("DoorTrim", "DoorCards"): (.198, .189, .177),
     ("DoorTrim", "WindowLedge"): (.244, .236, .224),
     ("DoorTrim", "DoorTrim"): (.332, .334, .344),
+    ("Pocket", "SlipPockets"): (.110, .133, .161),
+    ("Pocket", "SlipSeams"): (.117, .134, .157),
     ("Pocket", "MapPockets"): (.143, .166, .209),
     ("Pocket", "Piping"): (.157, .179, .218),
     ("Retainer", "WornEdges"): (.22, .205, .174),
@@ -696,8 +702,21 @@ class Assembly:
                 uv = UsdGeom.PrimvarsAPI(prim).CreatePrimvar(
                     "st", Sdf.ValueTypeNames.TexCoord2fArray, "vertex"
                 )
-                ink = panel_print.edges(name, label, source.points[0]) if label else None
+                supports = []
+                ink = panel_print.edges(name, label, source.points[0], supports) if label else None
                 full = [(0, 1), (1, 1), (1, 0), (0, 0)]
+                if supports:
+                    a, b, _, d = source.points[0]
+                    source = Mesh()
+                    # The atlas measures its aspect from four extremities.
+                    # A narrow first character (INST) cannot size a whole line.
+                    uv_points = np.vstack(supports)
+                    corners = [np.argmin(np.linalg.norm(uv_points-p, axis=1)) for p in full]
+                    order = corners + [i for i in range(len(uv_points)) if i not in corners]
+                    full = uv_points[order]
+                    quads = np.argsort(order).reshape(-1, 4)
+                    source.add([a + u*(b-a) + (1-v)*(d-a) for u, v in full],
+                               triangles(*quads.T))
                 uv.Set(full if ink is not None else self.uvs.get(name, full))
                 if label:
                     prim.CreateAttribute("sim:placard", Sdf.ValueTypeNames.String).Set(label)

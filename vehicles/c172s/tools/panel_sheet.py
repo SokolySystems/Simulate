@@ -83,9 +83,9 @@ def grid(left, right, holes):
         # Use the outer column for the curved end up to the lamp.
         # From there the top row turns inboard, without collapsing
         # the last cells into a wedge at the crown.
-        x[-1,starboard] = np.linspace(.374,.478,starboard.sum())
+        x[-1,starboard] = np.linspace(.374,.483,starboard.sum())
         z[-1,starboard] = np.interp(x[-1,starboard],
-            [.372,.391,.408,.425,.441,.452,.464,.478],
+            [.372,.391,.409,.428,.445,.457,.470,.483],
             [.292,.285,.278,.267,.254,.243,.228,.211])
         z[:,-1] = np.linspace(BOTTOM,.211,len(z))
         x[:,-1] = shoulder_edge(z[:,-1])
@@ -113,8 +113,8 @@ def shoulder_edge(z):
     """Edge through the starboard land and the drawn lip below the flutes."""
     return np.interp(z, [BOTTOM, 0, .087, .134, .170, .180, .188, .202,
                          .211, .226, .24, .2515, .266, .279, .286, .292],
-                     [.492, .494, .498, .497, .495, .493, .490, .484,
-                      .478, .466, .454, .444, .426, .407, .390, .372])
+                     [.492, .494, .498, .501, .500, .497, .494, .488,
+                      .483, .472, .459, .448, .429, .408, .390, .372])
 
 
 def setback(x, z):
@@ -125,7 +125,8 @@ def setback(x, z):
     heel = np.interp(x, [-.482, -.277, -.19], [.001, .002, 0.])
     # The outboard end of the breaker tape lies flat. The last
     # three stations turn forward at the joint beside the column.
-    heel += np.interp(x, [-.36, -.329, -.282, -.254], [0., .00086, .00092, 0.])
+    heel += np.interp(x, [-.452, -.395, -.36, -.329, -.282, -.254, -.22, -.117, -.082],
+                      [0., .00095, .0015, .0026, .0029, .0021, .0025, .00192, 0.])
     left += heel * np.clip((.021 - z) / .019, 0., 1.)
     # The starboard sheet steps forward beside the rack. The lower row
     # and the column flange constrain the slope independently of the brow.
@@ -135,7 +136,7 @@ def setback(x, z):
     # Form the return in the pierced sheet itself. Only the outer
     # bend rolls aft over the shroud, preserving both drilled lands.
     turn = np.interp(z, [.102, .134, .17, .18, .188, .194, .202, .211, .226, .251, .266, .279, .292],
-                     [.001, .010, .013, .014, .017, .022, .024, .025, .026, .026, .025, .023, .005])
+                     [.001, .011, .014, .014, .016, .019, .022, .024, .025, .025, .024, .021, .005])
     span = np.interp(z, [.18, .194, .206, .226, .251, .266, .277, .292],
                      [.012, .032, .053, .058, .056, .034, .006, .017])
     t = np.clip(1 + (x - shoulder_edge(z)) / span, 0, 1)
@@ -149,7 +150,10 @@ def setback(x, z):
     land *= np.clip((.036-z)/.052, 0, 1)
     seat = np.clip((x-.344)/.071,0,1)*np.interp(
         z,[.002,.06,.105,.145,.18,.205],[0.,.003,.0044,.0049,.0061,0.])
-    return left - turn*t*t*(3-2*t) + .053 * np.maximum(x - .172, 0) + shoulder * blend - land - seat
+    # Raised land at the top of the column boss. The backing shares
+    # this draw so the washer is flush in both 0393 and 0416.
+    flange = .00245 * np.exp(-((x-.220)/.014)**2 - ((z-.076)/.018)**2)
+    return left + flange - turn*t*t*(3-2*t) + .053 * np.maximum(x - .172, 0) + shoulder * blend - land - seat
 
 
 def extrude(mesh, lattice, front, back, joint_x=None):
