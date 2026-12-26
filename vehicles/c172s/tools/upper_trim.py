@@ -3,39 +3,16 @@
 import numpy as np
 
 from cabin_stations import FLOOR
-from seat_trim import AHEAD, UP, BACK_SEAMS, leather
 from surfaces import X, Y, Z, rounded, unit
 from windscreen_trim import bezier
 
 
-def shoulder_welts(part, centre):
-    """Sew the shoulder joins up the centre bolster and across the inserts."""
-    half = (.4125, .2525)
-    weld = -.084
-
-    def stitch(u, v, gauge):
-        x, h, pad = leather(u, v, weld, half, False)
-        edge = np.clip(1-(half[1]-v)/.054, 0., 1.)
-        depth = .0695 - .051*(1-np.sqrt(1-edge*edge)) + pad
-        path = centre - np.outer(x,X) + np.outer(h,UP) + np.outer(depth,AHEAD)
-        part("Piping","ShoulderWelt").sweep(path,gauge,AHEAD,6)
-
-    for side in (-1, 1):
-        # Turn at the top of the pleats on the actual seat pattern.
-        # Pick up its easing at both the weld and the shoulder radius.
-        inner, _, outer = BACK_SEAMS
-        v = np.r_[weld+.0055,weld+.011,np.linspace(weld+.017,.192,14),.204,.211]
-        stitch(np.full_like(v,side*(inner+.0055)),v,.00085)
-        u = np.linspace(inner+.0055,outer-.0055,19)
-        stitch(side*u,np.full_like(u,weld+.0055),.00085)
-
-
 def lap_joint(part, datum):
     """Park the buckle and its slide on each end of the same continuous web."""
-    arch = bezier([(.164,-.861,-.218),(.148,-.862,-.201),
-                   (.084,-.847,-.197),(.006,-.841,-.191)], 11)
-    end = bezier([arch[-1],(-.065,-.843,-.190),(-.164,-.852,-.202),
-                  (-.183,-.854,-.212)], 12)
+    arch = bezier([(.165,-.861,-.218),(.144,-.850,-.208),
+                   (.084,-.849,-.196),(.006,-.849,-.190)], 11)
+    end = bezier([arch[-1],(-.065,-.847,-.190),(-.164,-.844,-.202),
+                  (-.183,-.843,-.212)], 12)
     path = datum + np.vstack((arch, end[1:]))
     part("LapWeb","Webbing").sweep(path, 1., Y, section=rounded(.044,.0012,.00045,2))
     for side, segment in ((1, path), (-1, path[::-1])):
@@ -68,5 +45,4 @@ def build(assembly):
     """Dress the bench above the cushion, leaving the seat and carriage geometry intact."""
     part = assembly.group("Cabin/RearBench")
     datum = (FLOOR+.536)*Z
-    shoulder_welts(part, datum + [0.,-1.054,-.020])
     lap_joint(part, datum)

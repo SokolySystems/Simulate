@@ -42,6 +42,10 @@ def cover_edges(side):
     if side < 0:
         front = bezier([(534.5,409,308), (460,374,457), (485,322,583), (483,306,653)],21)
         rear = bezier([(505,302,294), (488,249,453), (473,250,578), (468,229,616)],21)
+        # Taper the two cheeks onto the revised glazing rake. Leave the
+        # screw land, door hinge foot and the top elbow at their datums.
+        front[:,0] += 3.7*np.sin(np.linspace(0,np.pi,len(front)))**.8
+        rear[:,0] -= 3.1*np.sin(np.linspace(0,np.pi,len(rear)))**.8
         # The port screw sits directly on the moulded return. Carry
         # the elbow through its foot, then turn up onto the rail.
         heel = bezier([rear[-1], (465,216,643), (466,184,648), (469,166,653)],12)
@@ -238,8 +242,8 @@ def header(part, rims):
         (lip-.001*Y+.001*Z, edge, edge-.003*Y, lip-.004*Y+.001*Z), axis=1))
     section(part("GlazingRubber", "HeaderFelt"), np.stack(
         (edge-.004*Z, edge+.002*Y-.003*Z, edge+.002*Y, edge-.003*Y), axis=1))
-    profile = HEADER[1:] + np.array([(-35,8), (-35,2), (-34,.5), (-25,-1),
-                                    (-2,-1), (0,0), (0,7), (-4,10), (-32,10)])*.001
+    profile = HEADER[1:] + np.array([(-35,8), (-30,2), (-29,.5), (-22,-1),
+                                    (3,-1.8), (6.5,-.8), (6.5,7), (-4,10), (-32,10)])*.001
     for a,b in ((-.432,-.2673), (-.2669,.2669), (.2673,.432)):
         # Turn the ends down into the post instead of leaving a
         # square shoulder behind the dark track.

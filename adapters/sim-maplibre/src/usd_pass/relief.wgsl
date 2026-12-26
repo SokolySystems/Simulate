@@ -47,9 +47,9 @@ fn tweed_fleck(uv: vec2<f32>, pixel: f32) -> f32 {
 
 // Millimetre-scale tufts. Sample a volume so that turning a corner cuts
 // another section through the same locks, without a projection seam.
-// xyz is the downhill slope, w the relative height. A centre can move at most
+// Return the downhill slope. A centre can move at most
 // .16 of a pitch, so only the eight adjacent sites can reach the sample.
-fn pile_locks(p: vec3<f32>) -> vec4<f32> {
+fn pile_locks(p: vec3<f32>) -> vec3<f32> {
     let origin = floor(p);
     var locks = vec4<f32>(0.0);
     for (var i = 0u; i < 8u; i++) {
@@ -67,7 +67,7 @@ fn pile_locks(p: vec3<f32>) -> vec4<f32> {
     // Feather the crowns and scale the slope by the derivative of
     // the same soft limit. This keeps the low gaps rounded too.
     let soft = inverseSqrt(1.0 + 4.0 * locks.w * locks.w);
-    return vec4<f32>(locks.xyz * (soft * soft * soft), locks.w * soft);
+    return locks.xyz * (soft * soft * soft);
 }
 
 // The upholstery keeps one dye as the pile turns under the hem.
@@ -76,15 +76,11 @@ fn shearling(finish: Finish, local: vec3<f32>, n: vec3<f32>, pixel: f32) -> Fini
     let range = length(eye);
     var out = finish;
     let mm = local * 1000.0;
-    // The untouched return has a longer, lighter nap. Soil and pressure
-    // are strongest on the inboard skirt, between the two seat pans.
-    let back = smoothstep(-286.0, -181.0, mm.z);
-    let return_nap = back * (1.0 - smoothstep(0.18, 0.62, n.y));
-    let wear = (1.0 - back) * (1.0 - smoothstep(24.0, 155.0, abs(mm.x)));
-    // Compression on the cushion and longer fibres on the return
-    // alter the amount of diffuse light, with one dye throughout.
-    let lay = mix(0.495, 0.86, back) + 0.105 * return_nap;
-    out.albedo *= lay * (1.0 - 0.23 * wear);
+    // Compression changes the projected coverage of the pile over
+    // the seat as a whole. Individual locks all have the same dye.
+    let pressure = 1.0 - smoothstep(-286.0, -181.0, mm.z);
+    let contact = 1.0 - smoothstep(24.0, 155.0, abs(mm.x));
+    out.albedo *= 0.92 - pressure * (0.16 + 0.051 * contact);
     // At the rolled edge, the near sides of the fibres still face the
     // viewer even when the footprint is too large to resolve a lock.
     let view = eye / max(range, 0.0001);
@@ -111,26 +107,18 @@ fn shearling(finish: Finish, local: vec3<f32>, n: vec3<f32>, pixel: f32) -> Fini
     let curl = pile + 0.69 * cross(n, crown);
     let b = pile_locks(spin * curl / 2.32);
     let c = pile_locks(transpose(grain) * curl / 1.17 + vec3<f32>(11.3, 2.4, 13.1));
-    // Loose tips over the larger tufts. Resolve these only at close
-    // range, before the footprint covers a single fibre bundle.
-    let ends = 1.0 - smoothstep(0.165, 0.46, pixel);
-    let tips = ends * (value_noise(spin * mm / 0.73) - 0.5);
-    let height = 0.59 * broad * a.w + 0.88 * mid * b.w + 0.88 * fine * c.w + 0.71 * tips;
-    // Soft attenuation between clumps. Bound the difference even
-    // when the finest fibres land in a valley in both larger layers.
-    out.albedo *= 1.0 + height * inverseSqrt(1.0 + 7.7 * height * height);
-    let incidence = clamp(dot(out.normal, view), 0.0, 1.0);
-    let roundness = smoothstep(0.32, 0.83, incidence);
-    let slope = (0.081 + 0.170 * roundness) * broad * crown
-        + (0.084 + 0.17 * roundness) * mid * (transpose(spin) * b.xyz) + 0.15 * fine * (grain * c.xyz);
+    // Curl the short tips on the same tangent plane. Keep both
+    // scales in the normal so broad illumination fills the valleys.
+    let slope = 0.66 * broad * crown + 0.55 * mid * (transpose(spin) * b.xyz)
+        + 0.38 * fine * (grain * c.xyz);
     let tangent = slope - dot(slope, n) * n;
-    let nap = tangent * inverseSqrt(1.0 + 8.0 * dot(tangent, tangent));
+    let nap = tangent * inverseSqrt(1.0 + 0.74 * dot(tangent, tangent));
     let tilt = (draw.enu_from_part * vec4<f32>(nap, 0.0)).xyz;
     // Viewed edge-on, the near tips screen those turning away. Soften
     // the slope before a grazing lock can present a back face to the eye.
     let facing = max(0.0001, dot(out.normal, eye));
     let away = max(0.0, -dot(tilt, eye));
-    let visible = facing * inverseSqrt(facing * facing + 4.0 * away * away + 0.152 * range * range);
+    let visible = facing * inverseSqrt(facing * facing + 1.18 * away * away + 0.024 * range * range);
     out.normal = normalize(out.normal + (1.0 - smoothstep(1.1, 2.6, pixel)) * visible * tilt);
     return out;
 }
@@ -336,6 +324,17 @@ fn relieved(finish: Finish, kind: i32, pitch: f32, local: vec3<f32>, local_norma
             return out;
         }
         out.albedo *= 1.0 + 0.32 * tweed_fleck(relief_plane(p, facing), pixel);
+    }
+    if (kind == RELIEF_WEBBING && pitch < 0.0015) {
+        // Short, mixed filaments. Lose the weave before one pick
+        // spans two pixels. The woven longitudinal bands remain.
+        let near = 1.0 - smoothstep(0.13, 0.44, pixel);
+        if (near > 0.0) {
+            let yarn = value_noise(p * 1.48) - 0.5;
+            let pick = sin(2.0 * PI * (p.z + 0.38 * (p.x + p.y) + 0.31 * yarn));
+            out.albedo *= 1.0 + (0.235 * yarn + 0.066 * pick) * near;
+        }
+        return out;
     }
     if (kind == RELIEF_SHEARLING) {
         return shearling(finish, local, facing, pixel * pitch * 1000.0);

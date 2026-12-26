@@ -59,6 +59,9 @@ def window(leaf, path, side):
     toe = np.exp(-((path[:,2:3]-.310)/.081)**2)
     # Thin upper lip and a deeper backing under the jamb. The
     # sightline from the far door passes between the two returns.
+    top = np.clip((path[:,2:3]-.51)/.085, 0., 1.)
+    top *= np.clip((.184-path[:,1:2])/.072, 0., 1.)
+    head = top*np.clip((path[:,1:2]+.454)/.100, 0., 1.)
     edge = .009+.003*toe
     band(leaf("GlazingRubber","DoorSeal"), path, radial, out,
          [(-.005,-.002),(edge-.001,-.001),(edge,-.009),(.003,-.013),(-.006,-.012)])
@@ -67,13 +70,17 @@ def window(leaf, path, side):
     if np.sum(inside*(lip.mean(0)-lip)) < 0:
         inside = -inside
     folds = []
-    # Broader first rib at the head closes the reveal against the
-    # bottom of the fixed felt. Keep its glass land on the door.
-    head = np.clip((path[:,2:3]-.51)/.085, 0., 1.)
-    head *= np.clip((.184-path[:,1:2])/.072, 0., 1.)
-    for centre in (-.016-.0032*head,-.0095-.0016*head,-.003):
+    # The fixed dust bead is the first roll at the head. Continue
+    # the second, wider one into the three flutes on the side.
+    profile = ((-22.45,12),(-21,14),(-19,16),(-16,17),(-13,17),
+               (-10,16),(-7,14),(-4,12),(-2,11))
+    for centre in (-.016-.0032*top,-.0095-.0016*top,-.003):
         for a in np.linspace(.0,np.pi,3,endpoint=False):
-            folds.append(lip+(centre-.00325*np.cos(a))*inside-(.012+.0041*np.sin(a))*out)
+            d = centre-.00325*np.cos(a)
+            t = .012+.0041*np.sin(a)
+            width,depth = profile[len(folds)]
+            folds.append(lip+(d+head*(.001*width-d))*inside
+                         -(t+head*(.001*depth-t))*out)
     folds += [lip-.010*out,lip, path-.002*out,
               path-.018*radial-.004*out, lip-(.021+.003*toe)*inside-.008*out]
     closed(leaf("WindowTaupe","WindowRubber"),np.stack(folds,axis=1),(10,11,12,13))
@@ -311,7 +318,11 @@ def entry(part, fixings, side, flange):
         seat = np.clip((y+.155)/.23,0.,1.)
         bead += np.outer(seat,.005*Z-.0004*out)
         gauge -= .0038*seat
-    part("EdgeRubber","JambSeal").sweep(bead,gauge,out,8)
+    else:
+        # Push the upper bead onto the edge of the seal where the
+        # strip tapers down to the front screw. Overlap the backing.
+        gauge += .00105*j
+    part("EdgeRubber" if side < 0 else "PipingGrey","JambSeal").sweep(bead,gauge,out,10)
     # Run the dust strip continuously around the elbow, moving it
     # towards the skin to clear the rear stile during initial travel.
     lip = face+np.outer(outer-.003+.0016*np.sin(np.pi*j),out)

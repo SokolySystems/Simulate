@@ -32,8 +32,9 @@ def leather(u, v, across, half, base):
     ends = 1 - np.exp(-(x/.298)**8)
     broad = .5 + .5*np.tanh((v-across)/.027)
     gather = np.sin(365*(x-.31*v)) * np.exp(-(seam/.021)**2 - ((v-across)/.036)**2)
-    depth = .0045*np.exp(-(seam/.0035)**2) + .0068*np.exp(-seam/.018)
-    # Narrow weld around each panel with the same radius at both ends.
+    # Fold the hides into the joint. The narrow throat opens into a
+    # compressed shoulder with no raised cord along either tangent.
+    depth = .0027*np.exp(-(seam/.0042)**2) + .0061*np.exp(-(seam/.018)**1.45)
     if base:
         pad = .006 + .052*crown + .022*ends + .030*broad + .062*v - .11*across
         pad -= .012*np.exp(-((v+.055)/.095)**2)
@@ -90,6 +91,11 @@ def leather(u, v, across, half, base):
         pad += .005 * shoulder * np.exp(-((v+.012)/.099)**2)
         pad -= .018 * shoulder * np.exp(-((v-.118)/.065)**2)
         u += .003 * shoulder * np.exp(-((v+.009)/.124)**2)
+        # Let the front edge of the insert tuck into the bolster,
+        # sweeping forward again as it reaches the side cushion.
+        u += ease*(.013*np.exp(-((u-.171)/.064)**2) - .006*piping)
+        v += .007*ease*np.exp(-((u+.143)/.072)**2)
+        pad += .008*np.exp(-((u-.259)/.083)**2-((v+.043)/.086)**2)
     else:
         pad = .004 + .054*crown + .019*ends + .027*broad - .036*v
         pad += .018*np.exp(-((v+.130)/.096)**2) + .016*np.exp(-((x-.276)/.085)**2)
@@ -112,17 +118,34 @@ def leather(u, v, across, half, base):
         u += .022*weld*np.exp(-((u-.277)/.061)**2)
         u -= .005*np.exp(-(x/.133)**4)*weld
         pad += .006*weld*np.exp(-((x-.124)/.12)**2)
+        # The centre insert follows the loaded bolster, then bends
+        # round the headrest foot. Ease both joins towards the lap.
+        centre = np.exp(-((x-inner)/.066)**2)
+        arc = .010*np.exp(-((v-.052)/.154)**2)
+        arc += .015*np.exp(-((v-.158)/.056)**2)
+        arc -= .010*np.exp(-((v-.214)/.034)**2)
+        # The near seam turns out beneath the headrest. Tighten
+        # the small-radius return only on that side of the join.
+        near = .5 + .5*np.tanh(u/.036)
+        arc += near*(.003*np.exp(-((v-.110)/.022)**2) - .004*np.exp(-((v-.158)/.023)**2)
+                     + .018*np.exp(-((v-.210)/.021)**2))
+        u += centre*arc
+        # A gathered flank turns into the throat on the high side
+        # of each bolster. Avoid a highlight on the bottom of the fold.
+        flank = np.exp(-((x-inner+.012)/.012)**2)
+        pad += .004*flank*np.exp(-((v-.126)/.140)**2)
+        depth += .0038*np.exp(-((x-inner)/.004)**2)*np.exp(-((v-.146)/.120)**2)
+        pad -= .005*centre*np.exp(-((v-.175)/.047)**2)
+        v += weld*(.013*np.exp(-((u-.154)/.066)**2) - .004*centre)
     # Both inserts run about 10 mm to port in 0400. The back pattern
     # is cut looking aft. Ease the seam back into the fixed outer piping.
     u = u + (-.010 if base else .010)*np.exp(-(x/.22)**4)
-    # Raised piping either side of the inset. The outer bolster rolls
-    # over the lower join, under the lap buckle in 0400.
-    bead = .0019*np.exp(-((seam-.006)/.004)**2)
-    # Short gathers run away from the tensioned edges, dying out
-    # before the crown of each insert. Offset the two sides.
-    gather += .86*np.sin(255*v+37*u+1.7*np.sin(73*u))*np.exp(-(seam/.037)**2)
+    # Small gathers run out into each cushion, avoiding a continuous
+    # row of ridges on the seam itself.
+    gather *= 1.-np.exp(-(seam/.009)**2)
+    gather += .76*np.sin(148*v+37*u+1.7*np.sin(73*u))*np.exp(-((seam-.019)/.017)**2)
     pad += .006*np.exp(-((x-outer-.045)/.069)**2) * (1-broad)
-    return u, v, pad + bead + .0012*gather - depth
+    return u, v, pad + .00125*gather - depth
 
 
 def wool_course(half, radius):
@@ -176,7 +199,7 @@ def raise_pile(points, faces, centre, back):
     pressure = np.exp(-((local[:, 0]/.143)**2 + (span/.167)**2))
     lift = .0033*np.tanh(2.*(height-.36)) * (1. - .53*pressure)
     if not back:
-        lift *= .84 - .38*np.maximum(0., -normal[:, 2])
+        lift *= .84 - .61*np.maximum(0., -normal[:, 2])
         lift *= np.clip((abs(points[:, 0])-.004)/.013, 0., 1.)
     raised = points + normal*lift[:, None]
     return raised, unit(normal + 2.*weighted_normals(raised, faces))
@@ -194,7 +217,7 @@ def cushion(mesh, centre, width, length, depth, back=False, fleece=False, frame=
         grid = [wool_course(h, radius) for h in half]
     else:
         grid = [pattern.stations(h, radius, lines) for h, lines in zip(half, marks)]
-        # Retain the weld, piping and its runout, with broader fields
+        # Retain the throat and flanks of the fold, with broader fields
         # between them. Do not carry redundant courses around the back.
         for i, (h, lines) in enumerate(zip(half, marks)):
             weld = np.abs(grid[i][:,None]-lines).min(axis=1)
@@ -202,6 +225,9 @@ def cushion(mesh, centre, width, length, depth, back=False, fleece=False, frame=
             keep &= ~np.isclose(h-abs(grid[i]), .010)
             keep &= ~np.isclose(h-abs(grid[i]), .019)
             grid[i] = grid[i][keep]
+        if back:
+            # The return would span two long chords at the shoulder.
+            grid[1] = np.sort(np.r_[grid[1], .129, .161, .173, .199])
     xy = np.stack(np.meshgrid(*grid, indexing="ij"), axis=-1)
     face = pattern.round_corners(xy, half, radius)
     u, v = np.moveaxis(face, -1, 0)
@@ -406,6 +432,13 @@ def return_roll(points, faces, ring, centre, inner, front, crown_ring):
     for row, advance, rise in zip(turn, (.012, .010, .014), (.002, .005, .004), strict=True):
         row += weight * (advance*Y + rise*Z)
     lip += weight * (.006*Y + .004*Z)
+    # The drawstring lifts the two inner hems unevenly and pulls
+    # the free edge up between the front stays (0418 and 0419).
+    for row, amount in ((turn[1], .38), (turn[2], .84), (lip, 1.)):
+        x = row[:, 0]
+        take_up = .0036*np.exp(-((x+.182)/.048)**2) - .0027*np.exp(-((x+.287)/.052)**2)
+        take_up += .0037*np.exp(-((x+.026)/.012)**2) + .0019*np.exp(-((x-.037)/.015)**2)
+        row[:, 2] += amount*front**2*take_up
     middle = .5*(points[0][crown_ring] + start) + .0018*weight*Y
     points[-3:-1] = [middle, start, *turn]
     del faces[-3:]
@@ -477,7 +510,7 @@ def roll_hem(points, faces, ring, normal, back):
         # The inner selvage is pressed flat. End the fine silhouette
         # triangles before the cloth disappears between the pads.
         exposed = (path[:, 1] > path[:, 1].mean() + .084) & (abs(path[:, 0]) > .017)
-    count = np.where(exposed, np.ceil(length / (.0034 if back else .0022)).astype(int), 1)
+    count = np.where(exposed, np.ceil(length / (.00235 if back else .00138)).astype(int), 1)
     start = np.cumsum(count) - count
     i = np.repeat(np.arange(len(ring)), count)
     index = np.arange(len(i))
@@ -504,7 +537,14 @@ def roll_hem(points, faces, ring, normal, back):
     else:
         # Carry the roll behind the last row of the side panel.
         fringe -= np.outer(.001 + .00038*curl, normal)
-    fringe += lift[:, None] * outer
+    # Short loose ends, rooted on the same course. Lean each tip
+    # along the binding so no independent strand floats off the roll.
+    seed = np.mod(np.sin(index*73.54+path[0, 0]*13.62)*41735.6, 1.)
+    tips = exposed[i] * .00155 * seed**3
+    if not back:
+        tips *= free
+    fringe += (lift+.53*tips)[:, None] * outer
+    fringe += tips[:, None]*(.24*direction[i] - normal)
 
     # Stitch both courses to the same fringe. Split the fan at mid-span
     # to keep the end triangles short along each original edge.
@@ -598,9 +638,11 @@ def headrest(part, back, height, frame=BACK, lift=0.):
             centre += .006*tilt*X + .004*Y - .002*Z
         else:
             centre -= .008 * tilt * Z
+            # Compression against the near shoulder flattens the underside.
+            centre = centre + np.outer(.0078*np.clip(-s/.84, 0., 1.)**2, up)
             # The near rear headrest rounds into the padded shoulder,
             # dropping the inboard end towards the outer seam.
-            centre += (-.009*Z - .007*Y)*np.exp(-((along-.085)/.066)**2)
+            centre += (-.006*Z - .007*Y)*np.exp(-((along-.085)/.066)**2)
         return centre + (scale + gather * np.exp(-((d - .116) / .026)**2)) * section * [1, 1, 1.44 if back[0] > 0 else 1.29]
 
     part("PearlHide" if front else "Leather", "Headrests").loft([
@@ -696,6 +738,8 @@ def shoulder(part, side, station, guide, latch, offset):
     # the other web. Break its straight line once at that contact.
     t = np.linspace(0., 1., len(span))
     span[:, 1] -= side*.60*max(0., offset+.013)*np.minimum(t, .84*(1.-t))
+    # Both free spans bow forward together below the slot.
+    span[:, 1] += (.005 if side > 0 else .006)*np.sin(np.pi*t)
     curve = np.vstack((start+.010*Z, start-.004*Z, span[:-1], contact))
     twist = np.r_[.30, .30, .30, .012, .035, np.linspace(.03, 0., 5), np.linspace(0., .58, len(contact))]
     if side > 0:
@@ -1082,11 +1126,12 @@ def seat_pair(assembly, front, pilot_advance=0., passenger_advance=0.,
 # Same fibre on the pan, back and turned edges. The shader varies only
 # the scalar reflectance with lay and wear. Neutral references are the
 # jamb and headrest in 0399 and the exposed tracks in 0418 and 0419.
-WARP = ((.445, .407, .377), 0., .66)
+HIDE = (.461, .442, .412)
+WARP = ((.438, .407, .387), 0., .66)
 WOOL = ((.382, .365, .342), 0., .92)
 FINISHES.update({
-    "PearlHide": ((.339, .315, .276), 0., .44),
-    "Strap": ((.317, .284, .259), 0., .76),
+    "PearlHide": (HIDE, 0., .44),
+    "Strap": ((.332, .302, .282), 0., .76),
     "FaceWarp": WARP,
     "ReverseWarp": WARP,
     "RearBelt": ((.682, .638, .591), 0., .65),
@@ -1094,16 +1139,13 @@ FINISHES.update({
     "Sheepskin": WOOL,
     "SeatPile": WOOL,
 })
-# Separate the rear hides from the forward pearl leather used as a
-# reference in 0400. Both rear pads use the same hide.
+# Common stock on both rows. The front headrests retain their softer finish.
 CABIN_COLOURS.update({
-    ("Leather", "Leather"): (.343, .318, .271),
-    ("Leather", "Headrests"): (.332, .306, .264),
+    ("Leather", "Leather"): HIDE,
+    ("Leather", "Headrests"): HIDE,
 })
 # Small hides with a broad, soft highlight at the gathered welts.
-FINISHES["Leather"] = (FINISHES["Leather"][0], 0., .344)
+FINISHES["Leather"] = (FINISHES["Leather"][0], 0., .382)
 RELIEF["Leather"] = ("leather", .0038)
-RELIEF["FaceWarp"] = ("webbing", .002)
-RELIEF["ReverseWarp"] = ("webbing", .002)
-RELIEF["RearBelt"] = ("webbing", .002)
-RELIEF["LapWeb"] = ("webbing", .002)
+for web in ("FaceWarp", "ReverseWarp", "Strap", "StrapWarp", "RearBelt", "LapWeb", "Webbing"):
+    RELIEF[web] = ("webbing", .00124)
