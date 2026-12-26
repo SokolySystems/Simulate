@@ -249,10 +249,13 @@ fn a_table_of_another_size_is_refused_and_the_airframe_baked() {
 fn check_skyhawk_layers(asset: &UsdAircraftAsset) {
     let (leaders, vertices) = cabin_light::receiver_counts(asset.parts());
     assert!(leaders <= 250_000, "{leaders} cabin light leaders");
-    assert!(vertices <= 288_000, "{vertices} raw cabin receivers");
+    // The loader builds some 50,000 vertices of round dials into the N172SP's panel.
+    assert!(vertices <= 340_000, "{vertices} raw cabin receivers");
     let samples = occlusion::sample_count(asset.parts());
     let triangles: usize = asset.parts().iter().map(|p| p.indices.len() / 3).sum();
-    assert!(samples <= 290_000, "{samples} baked positions");
+    // The whole airframe with its photographed cabin; the four-engined models carry
+    // well over a million. This only catches a mesh that grew by accident.
+    assert!(samples <= 360_000, "{samples} baked positions");
     assert!(triangles <= 1_500_000, "{triangles} loaded triangles");
     for suffix in [
         "/Airframe/Rivets/Cone",

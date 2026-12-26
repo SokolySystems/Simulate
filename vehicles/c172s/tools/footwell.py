@@ -471,8 +471,8 @@ def yarn_ends(part):
     """Scatter short light slubs among the dark woven yarns between the tracks."""
     rng = np.random.default_rng(6418)
     count = 3450
-    x = rng.uniform(-.359, .359, count)
-    y = rng.uniform(-.505, .537 + TRACK_Y, count)
+    x = rng.uniform(-.402, .402, count)
+    y = rng.uniform(-.505, .788 + TRACK_Y, count)
     direction = rng.uniform(0, np.pi * 2, count)
     strand = np.column_stack([np.cos(direction), np.sin(direction), np.zeros(count)])
     u = rng.uniform(.00046, .0020, (count, 1)) * strand
@@ -502,6 +502,11 @@ def heel_pad(part, x, width, rear, front):
         u, v = rounded(span, .005, .0018, 3).T
         loops.append(np.column_stack((x + u, np.full_like(u, y), surface(y) - .0025 - v)))
     part("Scuffed", "HeelMats").loft(PEDAL + loops)
+    # Worn rubber at the rear corners, inside the raised rim.
+    for sign, dy, run in ((-1, .009, .028), (1, .011, .019), (-1, .021, .012)):
+        p = PEDAL + (x + sign * (width/2 - .013), rear + dy, surface(rear + dy))
+        part("Scuffed", "MatRibs").bar(p, p - sign * run * X + .0015 * Y,
+                                      .00055, 5, tip=.00012)
     for y in np.linspace(rear + .015, front - .015, 10):
         part("Scuffed", "MatRibs").box(PEDAL + (x, y, surface(y)), (width - .031, .003, .0016),
                                         .0007, 2, bevel=.00055)

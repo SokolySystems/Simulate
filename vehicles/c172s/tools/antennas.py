@@ -38,7 +38,7 @@ def communication(parts, hardware, roof, side, name, reach=0.460, rise=0.340, sp
     # Fit the visible lengths above the wing as well as the two tip pixels.
     tip = base - reach * Y + rise * Z + side * splay * X
     axis = unit(tip - start)
-    rod = parts("AntennaWhite", name)
+    rod = parts("WhipSteel" if splay else "AntennaWhite", name)
     length = np.linalg.norm(tip - start)
     if splay:
         # 0454 shows a long swollen boot and a thin upper element.
@@ -64,12 +64,18 @@ def communication(parts, hardware, roof, side, name, reach=0.460, rise=0.340, sp
     step = fraction * length
     collar = start + step * axis
     end = radius * 0.88
-    # Keep the straight taper. Long, nearly parallel triangles along
+    # Subdivide the taper. Long, nearly parallel triangles along
     # the whip otherwise exceed the aspect limit at the small end.
     shaft = zip(np.linspace(step, length - .006, 4), np.linspace(radius, end, 4))
     rod.revolve(start, axis, [
         (0, foot), (step, neck), *shaft, (length - .001, end), (length + .001, .002)
     ], 16)
+    if splay:
+        # The narrow drawn element bows slightly between ferrule and
+        # rounded end. Leave both seats on the measured straight chord.
+        for points in rod.points:
+            t = np.clip(((points-collar)@axis)/(length-step),0.,1.)
+            points += (4*t*(1-t))[:,None]*(.00055*X+(.0009 if side<0 else -.0016)*Z)
     inside, outside = radius - 0.0002, radius + 0.001
     hardware("Brushed").revolve(collar, axis, [
         (0.0001, inside), (0.0001, outside), (0.004, outside), (0.004, inside)
@@ -81,9 +87,13 @@ def navigation(parts, hardware, fin, side, label, *, station_map=None):
     # The catalogue does not dimension the boot. In the station-frame
     # skin locate the equipment arm at the element entry, keeping the
     # photographed rod tips and the original 21 mm screw offset.
-    z = 1.324
+    z = 1.319
     normal = side * X
-    tip = side * 0.4949 * X - 5.7791 * Y + 1.289 * Z
+    # IPC 34-50 dipole. The far tip is clear of the rudder in 0452.
+    # 0448 resolves the port length. The hidden starboard depth uses
+    # the same span and the independent starboard sight line of 0452.
+    tip = np.array([side*.444, -5.817 if side < 0 else -5.797,
+                    1.303 if side < 0 else 1.302])
     screw_y = NAV_Y
     for _ in range(5):
         centre = screw_y - 0.021
@@ -111,17 +121,18 @@ def navigation(parts, hardware, fin, side, label, *, station_map=None):
     # The single dipole sits within the fin. Only its two side boots and
     # the elements emerge through the skin (IPC 34-50-00, items 75–77).
     hardware("DoorSeal").loft([plate(0.063, 0.024, d) for d in (-0.002, 0.002)])
-    mount = parts("AntennaWhite", "VorMount" + label)
+    mount = parts("HardRubber", "VorMount" + label)
     mount.loft([plate(0.061, 0.022, 0.001), plate(0.061, 0.022, 0.007),
                 plate(0.058, 0.020, 0.009)])
     screw = fin.point((screw_y, z), side, 0.008)
     hardware("Brushed").bar(screw, screw + 0.003 * normal, 0.004, 10)
     mount.revolve(origin, axis, [(0, 0.010), (0.010, 0.010), (0.029, 0.007)], 12)
     hardware("Fasteners").bar(origin + 0.026 * axis, origin + 0.042 * axis, 0.006, 8)
-    rod = parts("AntennaWhite", "VorElement" + label)
+    rod = parts("BrakeSteel", "VorElement" + label)
     shaft = zip(np.linspace(.037, length - .002, 4), np.linspace(.0034, .0023, 4))
     rod.revolve(origin, axis, shaft, 12)
-    rod.bar(origin + (length - 0.006) * axis, tip, 0.0031, 12, 0.0024)
+    rod.revolve(tip, axis, [(-.006, .0025), (-.003, .0037), (0, .0041),
+                             (.0028, .003), (.004, .001)], 10)
 
 
 def conformal_oval(skin, x0, y0, side, rx, ry, offset, n=24, aft=0.0):

@@ -91,7 +91,7 @@ def lettering(path, label, width, height):
     if path.startswith("Cabin/ControlLock/Line"):
         return width - 1., 4.1 if name in ("Line0", "Line1") else 3.5, 0.
     if path.endswith("/Placards/Ignition") or name.startswith("Ignition") and name[-1].isdigit():
-        return width - 1.2, 2.32, 0.
+        return width - 1.2, 2.49, 0.
     if "/Breakers/Row" in path:
         if name.endswith("Label"):
             index = int(name[6])
@@ -115,23 +115,23 @@ def lettering(path, label, width, height):
         return width, 3.39 if "\n" in label else 3.88, 5.1
     if name.startswith("Light"):
         if name == "Lights":
-            return 15.9, 3.66, 0.
+            return 15.5, 3.34, 0.
         i = int(name[-1])
-        return (11.2, 9.4, 12.1, 9.8, 9.05, 15., 12.75)[i], 3.78, 4.7
+        return (11., 9.13, 12., 9.45, 8.83, 14.92, 12.45)[i], 3.45, 4.48
     if name.startswith("Off"):
-        return 8.5, 3.76, 0.
+        return (8.1, 8.47, 8.68, 8.33, 8.46, 8.39, 8.37)[int(name[-1])], 3.51, 0.
     if name.startswith(("Breaker", "APRating")):
         return (4.25 if len(label) > 1 else 2.35), 3.85, 0.
     if name.startswith(("Power", "Alternate", "Mixture", "Dimmer1")):
-        cap = 3.24 if name in ("Alternate", "Alternate1", "Alternate2") else 3.50
+        cap = 3.24 if name in ("Alternate", "Alternate1", "Alternate2") else 3.22
         if name == "Dimmer11":
-            cap = 3.40
+            cap = 3.18
         if name == "Mixture1":
             cap = 3.84
         if name == "Mixture2":
             cap = 3.59
         if name in ("Power1", "Power2"):
-            cap = 3.28
+            cap = 3.19
         if name == "Mixture":
             cap = 3.97
         return width - 2, cap, 0.
@@ -140,14 +140,17 @@ def lettering(path, label, width, height):
     if name in ("Flaps", "FlapsExtended"):
         return 40.1, 4.26, 0.
     return {
+        "Bright0": (3.17, 3.51, 4.43), "Bright1": (3.19, 3.53, 4.49),
         "BeaconRemote": (27.2, 2.96, 0.),
-        "Master": (16.45, 3.15, 0.), "MasterOn": (6.6, 3.7, 0.),
-        "Battery": (17.1, 3.0, 0.), "PumpOn": (6.4, 3.8, 0.),
+        "Master": (16.45, 3.15, 0.), "MasterOn": (5.97, 3.45, 0.),
+        "Battery": (17.1, 3.0, 0.), "PumpOn": (5.69, 3.44, 0.),
         "Avionics": (20.4, 3.68, 0.), "AvionicsMaster": (17.6, 3.79, 0.),
-        "AvionicsOn": (6.2, 3.2, 0.), "AP0": (8., 3.3, 0.), "AP1": (18., 3.3, 0.),
-        "Dimmer0": (21., 3.60, 4.35), "GoAround": (17.2, 3.83, 4.58),
-        "Speed": (64.1, 3.30, 0.),
+        "AvionicsOn": (6.26, 3.36, 0.), "AP0": (8., 3.3, 0.), "AP1": (18., 3.3, 0.),
+        "Dimmer0": (21., 3.46, 4.21), "GoAround": (17.2, 3.83, 4.58),
+        "Speed": (64., 3.29, 0.),
         "TrimDown": (15.03, 3.25, 4.61), "TrimUp": (13.9, 3.34, 4.1),
+        "Category": (102., 2.73, 3.93), "Utility": (100., 3.23, 5.39),
+        "Shutoff": (32.8, 4.16, 5.27),
         "Jack": (9.98, 3.1, 4.49),
     }.get(name)
 
@@ -184,7 +187,7 @@ WORD_ENDS = {
     "FlapsExtended": ((-.07, .02), (-.20, -.50)),
     "Dimmer0": ((.22, .22), (.47, .29)),
     "Dimmer1": ((.53, .15), (.23, -.20)),
-    "Dimmer11": ((.32, .09), (.18, -.21)),
+    "Dimmer11": ((.63, .40), (.49, .10)),
     "Alternate1": ((.34, -.57), (-.66, -.31)),
     "Alternate2": ((.2, .03), (-.19, -.12)),
     "Flaps": ((-.45, .15), (.25, .60), (.69, .53)),
@@ -215,7 +218,7 @@ def word_fit(name, line, span, tracking, scale):
 # The replacement G5, ELT, fuel pump and A/P legends have visible tape.
 PRINTED = {
     "Bus0", "Bus1", "Bus2", "Bus3", "Bus4", "Bus5", "Bus7", "Bus8",
-    "Lights", "Avionics", "AvionicsMaster", "AvionicsOn", "TrimDown", "TrimUp",
+    "Lights", "Shutoff", "Avionics", "AvionicsMaster", "AvionicsOn", "TrimDown", "TrimUp",
     *(f"{prefix}{i}" for prefix in ("Light", "Off") for i in range(1, 7)),
 }
 
@@ -247,7 +250,14 @@ def edges(path, text, points, supports=None):
         y = (row - (len(lines) - 1) / 2) * pitch / height
         for ch, x, step in word_fit(path.split("/")[-1], line, span, tracking, scale):
             offset = [.5 + (x + shift) / width, .5 + y]
-            strokes.append((outline(ch, weight) - [0, 10]) * [step / width, cap / (20 * height)] + offset)
+            if name == "Shutoff":
+                offset[0] -= .5 * (max(spans) - span) * scale / width
+            letter = (outline(ch, weight) - [0, 10]) * [step / width, cap / (20 * height)]
+            # Shallow rake of the ink on the lower plate, clearest on NAV
+            # and the vertical OFF strokes. Keep the backing square.
+            if name.startswith(("Light", "Off", "Power", "Dimmer1")):
+                letter[:, 0] += .024 * letter[:, 1] * height / width
+            strokes.append(letter + offset)
     if supports is not None and name in PRINTED:
         # Trim the carrier to each printed character, retaining the label's
         # continuous ink coordinates for the dial atlas.

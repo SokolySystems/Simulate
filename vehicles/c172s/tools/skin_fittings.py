@@ -40,18 +40,18 @@ def aerials(assembly):
         antennas.navigation(part, hw, fin, side, label, station_map=map_point)
     antennas.dorsal_elt(part, hw, cone)
     antennas.belly_antennas(part, hw, exterior.Skin(assembly.stage, ["GearStruts", "TailCone"], 2))
-    p = np.array([0, -5.367, 1.4508])
+    p = np.array([0, -5.3675, 1.4461])
     hw("HardRubber").revolve(p, Z, [(-0.05, 0.032), (-0.038, 0.032), (-0.036, 0.028)], 24)
     part("WhitePaint", "BeaconFoot").revolve(
         p, Z, [(-0.082, 0.036), (-0.044, 0.035), (-0.039, 0.032)], 20
     )
     # Smoked upper ferrule and thin lower retaining band around the
     # clear lens. The light channel owns only the lens between them.
-    hw("BrakeSteel", "BeaconFerrule").revolve(
+    hw("HardRubber", "BeaconFerrule").revolve(
         p, Z, [(-.015, .032), (-.010, .0345), (-.005, .034), (-.001, .030)], 24
     )
     hw("BrakeSteel", "BeaconRing").revolve(
-        p, Z, [(-.039, .034), (-.032, .0347), (-.030, .033)], 24
+        p, Z, [(-.039, .034), (-.035, .0347), (-.033, .033)], 24
     )
     assembly.group("Airframe", "beacon_light")("LensClear", "BeaconLight").revolve(
         p, Z, [(-0.04, 0.030), (-0.032, 0.034), (-0.013, 0.034), (-0.005, 0.031), (0, 0.017)], 24
@@ -137,7 +137,7 @@ def fresh_air_scoop(base, group, side):
     # span station so the thin lip meets the rolled edge on either side.
     wing = Cast(base, 1)
     sx = side * wd.root.scoop_x
-    scoop_z = survey.jig(survey.surface(sx,0))[2]-.0095
+    scoop_z = survey.fixed(abs(sx),"Flap")[16,2]-.0095
     arc = np.linspace(0, np.pi, 15)
     shape = np.array([(.021, .005), (.020, .009), (.017, .010),
                       (-.017, .010), (-.020, .009), (-.021, .005),
@@ -378,7 +378,7 @@ def pressure_mark(ink, leg, lap_shift):
         rings = []
         for loop in loops[letter]:
             u, v = np.asarray(loop).T
-            xy = lap_shift[:2] + [.1276, -.0116] + np.outer((u + left) / 38, [.0005, -.0226])
+            xy = lap_shift[:2] + [.1361, -.0118] + np.outer((u + left) / 38, [.0005, -.0226])
             xy += np.outer(v, [.00054, -.00001])
             rings.append(np.array([leg.point(p, 1, .00027) for p in xy]))
         patch(ink, rings[0], rings[1:])
@@ -394,11 +394,20 @@ def door_latch(part, door, side, marks):
     part("DoorSeal").box(p + 0.0007 * n, (0.165, 0.005, 0.039), 0.006, 4, axes)
     q = door.point(marks["handle.0"], side, 0.004)
     part("Brushed").bar(q + 0.013 * Z, q - 0.007 * Z, 0.009, 16)
-    part("Brushed").box(q + 0.005 * n, (0.016, 0.017, 0.050), 0.004, 4, axes, 0.001)
+    # 0458 shows a T-shaped pan and a broad, straight lever. On
+    # the port door the thin curved pull turns down past its pan.
+    if side > 0:
+        part("DoorSeal").box(q-.0008*n,(.036,.003,.067),.004,3,axes)
+    part("Brushed").box(q+.005*n,(.016,.017,.050),.004,4,axes,.001)
     lever = [q + a * n + b * Z for a, b in (
         (0.010, 0.013), (0.016, 0.011), (0.023, 0.001), (0.028, -0.029), (0.026, -0.045)
     )]
-    part("Chrome").sweep(catmull_rom(lever, 4), 1, Y, section=rounded(0.010, 0.006, 0.002, 4))
+    if side > 0:
+        part("TurnedAluminium","LatchPull").box(q+.015*n,(.019,.008,.067),.003,4,axes,.0014)
+    else:
+        part("Chrome").sweep(catmull_rom(lever, 4), 1, Y, section=rounded(.010,.006,.002,4))
+    for y in (-.009,.009):
+        stud(part("Fasteners"), q+.007*Z+y*Y, np.sign(y)*Y, .00265)
     if side < 0:
         part("Enamel").box(p + 0.023 * Y + 0.004 * n, (0.114, 0.0028, 0.031),
                            0.004, 3, axes, 0.0008)
@@ -448,15 +457,28 @@ def refuelling_plate(hw, wall, side, marks):
                               .006,4,axes)
     centre = mid + (width*.5-.0017)*across-.0014*up
     metal.bar(centre-(length*.5-.006)*fore,centre+(length*.5-.006)*fore,.0021,10)
+    # Short scuffs across the outer roll in 0435/36, heavier towards
+    # the aft half. The grain in the tread remains a material property.
+    wear = hw("TurnedAluminium","TreadLip")
+    nicks = [(-50,2.7),(-38,1.3),(-32,3.1),(-18,1.1),(-8,2.2),(1,1.),(19,2.8),(45,1.6)]
+    for y,w in (nicks if side < 0 else nicks[1::2]):
+        along = centre+.001*y*fore
+        grid(wear,[[along+sign*.0005*w*scale*fore+
+                    .00216*(np.cos(a)*across+np.sin(a)*up)
+                    for a,scale in [(-.45,.18),(.11,.84),(.58,1.),(1.18,.11)]]
+                   for sign in (-1,1)],side>0)
+    # 0435 has a few narrow toe rubs at the aft edge of the grit.
+    if side < 0:
+        for x,y,span in ((-.008,-.059,.028),(-.005,-.063,.016),(.001,-.061,.021)):
+            start = mid+.00218*up+x*across+y*fore
+            line = [[start+a*span*fore+(.003*a+w*sign)*across
+                     for a,w in ((0,.00008),(.22,.00049),(.68,.00027),(1,.00004))]
+                    for sign in (-1,1)]
+            grid(hw("DryRubber","ToeScuff"),line,False)
 
 
 def boarding(assembly):
     hw = assembly.group("Airframe/ExteriorHardware", "cabin_exterior")
-    belly = Cast(assembly.meshes["Airframe/GearStruts"], 2)
-    for loc in ((-0.082, 0.891), (0.082, 0.891), (0, 0.39)):
-        p, n = belly.seat(loc, -1)
-        hw("Brass").revolve(p, n, [(-0.002, 0.011), (0.002, 0.011), (0.005, 0.006)], 12)
-        hw("Heat").bar(p, p + 0.007 * n, 0.003, 8)
     p = Cast(assembly.meshes["Airframe/TailCone"], 2).point((0, -4.45), -1)
     tie(hw, p, X)
 
@@ -475,10 +497,6 @@ def sump(hw, wing, heads, s):
     # Millimetres along the lower skin. The two short doublets have
     # noticeably wider heads than the adjacent middle row.
     drain = layout.jig_xy(next(r for r in layout.records(s, -1, ("drain",)) if r.id == "D3"), s)
-
-    def relative(name):
-        # 0431 constrains the pattern well, its absolute station poorly.
-        return drain + (fixture_xy(name) - fixture_xy("drain"))
 
     measured = iter(fixture_xy("sump_left")) if s < 0 else None
     for first, last, count, radius in (
@@ -506,28 +524,58 @@ def sump(hw, wing, heads, s):
     else:
         lap(panel, wing, -1, (.7833, -.5194), (.9553, -.5194), .48)
     p, n = wing.seat(drain, -1)
-    hw("Chrome", "SumpBase").revolve(p, n, [
-        (-.002, .009), (.0008, .009), (.0024, .008), (.0026, .006),
-        (.001, .0055), (-.001, .0055),
-    ], 32, True)
-    hw("Brass", "DrainBody").revolve(p, n, [
-        (0, .0057), (.005, .0057), (.0052, .0033), (.002, .0031),
-    ], 6, True)
-    hw("Oxide", "DrainBore").bar(p + .001 * n, p + .003 * n, .0032, 16)
+    drain_valve(hw, p, n, "D3")
+    # 0431. The four heads sit on a 27 mm circle around the valve.
+    # Two hits in the earlier survey fell beneath the spanner flats.
+    for x, y, radius in ((-11.05,8.32,2.05),(8.48,10.01,2.55),
+                         (10.17,-9.55,2.47),(-9.09,-10.53,2.1)):
+        heads.head(*wing.seat(drain+.001*np.array([s*x,y]),-1),radius*.001)
+    # On the port side only, a broken crescent of sealer just outboard
+    # of D3 and fine discolouration that dies away short of the spar.
+    if s < 0:
+        for material, line in [
+            ("Baffle", [(11,10,.14),(13.8,9,.46),(14.6,5,.81),(15.3,3,.67),
+                        (17.4,1.8,.51),(17.8,-1,.36),(17.3,-7,.64),(16.3,-8,.12)]),
+            ("Patina",[(10.6,8,.35),(12.7,5,1.45),(12,3,.63),(14.1,1,.86),
+                       (13.6,-3,1.09),(14,-5,.35),(13,-7,.1)]),
+            ("PaintLap",[(17.6,-7,.56),(17.3,-10,.79),(17.4,-12,.2),(16.4,-17,.04)]),
+            ("PaintLap",[(9,-11,.15),(8.6,-12,.51),(8.9,-14,.15),(8.5,-16,.04)]),
+        ]:
+            wake = [[wing.point(drain+.001*np.array([-x+dx*w,y]),-1,.00013)
+                     for x,y,w in line] for dx in (-1,1)]
+            grid(hw(material,"SumpTrace"+material),wake,True)
     # The cross-head beside the lap in 0431 is 4.56 mm across the rim.
     cross = fixture_xy("cross") if s < 0 else (.87228, -.49750)
     stud(hw("Fasteners"), *wing.seat(cross, -1), .00228, recessed=True)
-    if s < 0:
-        for name in ("drain_a", "drain_b"):
-            stud(hw("Fasteners"), *wing.seat(relative(name), -1), .0019, recessed=True)
-        for xy in relative("corner_studs"):
-            stud(hw("Fasteners"), *wing.seat(xy, -1), .00235, recessed=True)
-        # Only the exposed corner is visible between the splice and the root return.
-        edge = relative("corner_lap")
-        for start, stop in zip(edge, edge[1:]):
-            lap(panel, wing, -1, start, stop, .24)
-    # In 0431 the dark slot is on the flap guide. There is no
-    # projecting tube between the sump and the aft spar.
+
+
+def drain_valve(hw, p, n, name):
+    """S2020-3. Recess the check in a bevelled hex with a thin seat."""
+    inboard = name == "D3"
+    # The outboard forward seat projects below the skin in 0432–34.
+    # Retain the centre of the tank penetration and the valve length.
+    rise = .00235 if name == "D2" else 0.
+    hw("TurnedAluminium","SumpBase" if inboard else "DrainLip").revolve(p,n,[
+        (-.002,.0102),(.0005+rise,.0102),(.001+rise,.0096),(.0011+rise,.008),
+        (.0007+rise,.0077),(-.0005,.0077)
+    ],32 if inboard else 12,True)
+    hw("ValveAlloy","DrainBody" if inboard else "DrainStem").revolve(p,n,[
+        (0,.00955),(.0047,.00955),(.0052,.00886),(.0052,.0038),(.0045,.0033),(.002,.0033)
+    ],6,True)
+    hw("Oxide","DrainBore").bar(p+.001*n,p+.003*n,.00335,16 if inboard else 12)
+
+
+def root_hatch(hw, skin, side, uv, row):
+    """MM 6-20-02 Fig 3, fuel line access HB. 0431 fixes the aft outer corner."""
+    def rim(d):
+        outline = rounded(row.span_mm*.001-2*d, row.fore_aft_mm*.001-2*d, .037-d, 8)
+        return np.array([skin.point(uv+q, -1) for q in outline])
+    # Continue the three visible fasteners around the hidden sides of the lid.
+    for x, y in [(783,-433.5), (765.5,-475.5), (724.5,-484), (674,-484),
+                 (653,-425), (661,-357), (719,-343), (770,-351), (782,-389)]:
+        seat = survey.jig([side*x*.001, y*.001, 0])[:2]
+        stud(hw("Baffle", "HatchScrews"), *skin.seat(seat, -1), .00375, recessed=True)
+    return [rim(0.), rim(.0011)]
 
 
 def ports(assembly, wing):
@@ -550,8 +598,11 @@ def ports(assembly, wing):
         for row, uv, radius in layout.circles(s):
             if row.side=="L":
                 continue
-            rings = [np.array([skin.point(uv+r*q,-1) for q in np.stack((a,b),1)])
-                     for r in (radius,radius-.002)]
+            if row.id == "510/610HB":
+                rings = root_hatch(hw, skin, s, uv, row)
+            else:
+                rings = [np.array([skin.point(uv+r*q,-1) for q in np.stack((a,b),1)])
+                         for r in (radius,radius-.002)]
 
             pierce(base,uv,radius+.004,2,-1,rings[0],
                    window=lambda t: t[:,:,2].mean(1)<rings[0][:,2].mean()+.045)
@@ -571,11 +622,7 @@ def ports(assembly, wing):
             if row.id=='D3':
                 continue
             p,n = skin.seat(layout.jig_xy(row,s),-1)
-            hw("Chrome", "DrainLip").revolve(p,n,[
-                (-.002,.009),(.001,.009),(.0024,.008),(.0025,.0061),(.001,.0054),(-.0005,.0054)
-            ],12,True)
-            hw("Oxide","DrainBore").bar(p,p+.0012*n,.0055,16)
-            hw("Brass","DrainStem").bar(p,p+.005*n,.0022,8)
+            drain_valve(hw,p,n,row.id)
         wing_motion.linkage(hw,s)
 
 
@@ -587,9 +634,16 @@ def clevis_seat(hw, moving, p, q, station):
     # The web and its feet use the pin datum. The slot sides are
     # folded ribs on the moving member (MM hinge access, 0474/76/77).
     fixed.box(p + .038 * Y, (.043, .007, .041), .002, 3)
-    hanger = hw("Enamel", "PocketHanger")
-    hanger.box(p + .016 * Y, (.0032, .040, .018), .0012, 3)
-    hanger.bar(p - .0017 * X, p + .0017 * X, .0098, 18)
+    # IPC 55-20-00 Fig 1 B/C and IPC 55-10. The two leaves of
+    # the fixed hanger enter a single moving fork. Keep their eyes
+    # concentric in the pivot frame, including under deflection.
+    hanger = hw("Brushed", "PocketHanger")
+    for s in (-1, 1):
+        eye = p + s*.00092*X
+        hanger.box(eye+.017*Y, (.0016, .036, .017), .0006, 2)
+        hanger.bar(eye-.0008*X, eye+.0008*X, .0085, 10)
+        for y in (.019, .028):
+            hw("Fasteners").bar(eye+y*Y, eye+y*Y+s*.00145*X, .0022, 6)
     # Rolled hinge sockets show their dark internal webs in 0474–0477.
     offset, width, height = socket_rim(station)
     lip = q + np.sign(q[0]) * offset * X
@@ -599,7 +653,7 @@ def clevis_seat(hw, moving, p, q, station):
         rib = lip + sign * (span/2 - .0012) * X
         # The two pressed cheeks taper from the hem into the forward
         # opening. Surveyed inner faces at the front of each closing rib.
-        web = moving("Forging", "ClosingRibs")
+        web = moving("Enamel", "ClosingRibs")
         start = len(web.points)
         web.box(rib - .001*Y, (.0018, .027, .043), .0006, 2)
         front = ((.00145, .0472) if station > 1 else
@@ -627,28 +681,32 @@ def clevis_seat(hw, moving, p, q, station):
             (-.003, .027)], 24, True)
         moving("Oxide", "TipWell").box(q + .035 * sign * X - .008 * Z,
                                         (.006, .045, .022), .002, 3)
-        hw("Enamel", "TipReturn").box(p + .022 * Y + .033 * Z, (.048, .004, .005), .001, 3)
+        hw("Enamel", "TipReturn").box(p + .022 * Y + .028 * Z, (.048, .004, .005), .001, 3)
     for side in (-1, 1):
         foot = p + 0.012 * side * X + 0.0345 * Y + 0.008 * Z
         hw("Fasteners").bar(foot, foot - 0.0018 * Y, 0.0038, 6)
-        jaw = q + side * 0.004 * X
-        moving("Forging", "Clevis").box(
-            jaw - 0.011 * Y, (0.002, 0.038, 0.017), 0.0009, 3
-        )
-        moving("Brushed", "Bushing").bar(jaw - .0016 * X, jaw + .0016 * X, .0098, 20)
-        boss = jaw + side * .002 * X
-        moving("Enamel", "Clevis").bar(boss, boss + side*.0017*X, .0092, 14)
-    for side in (-1, 1):
-        mount = q + .012 * side * X - (setback - .007) * Y + .010 * Z
-        moving("Enamel", "SocketHeel").box(mount, (.012, .007, .022), .001, 2)
-        moving("BrakeSteel", "HeelBolts").bar(mount + .011 * Z, mount + .013 * Z, .0022, 10)
-    hw("BrakeSteel").bar(p - 0.012 * X, p + 0.011 * X, 0.0042, 20)
-    hw("Fasteners").bar(p - 0.010 * X, p - 0.006 * X, 0.0067, 6)
-    hw("Brushed").bar(p + 0.006 * X, p + 0.009 * X, 0.0068, 6)
+        jaw = q + side * .0036 * X
+        # Folded angles, with two feet bolted to the elevator spar.
+        # The tan heel and the outer braid lug are visible through
+        # the slot, above the pressed leading skin in 0474.
+        part = moving("Brushed", "Clevis")
+        part.box(jaw-.006*Y, (.0028, .013, .015), .0007, 2)
+        part.bar(jaw-.0014*X, jaw+.0014*X, .0075, 12)
+        centre = q + .0105*side*X - .010*Y
+        moving("BrakeCasting", "SocketHeel").box(centre, (.014, .0032, .020), .001, 2)
+        moving("Brushed", "HeelBolts").bar(centre-.002*Y, centre+.003*Y, .0026, 6)
+    # One through bolt, the nut and a flexible bonding jumper at
+    # the outer station. Anchor its lug on the axis of rotation.
+    hw("BrakeSteel").bar(p-.009*X, p+.009*X, .0026, 12)
+    hw("Fasteners").bar(p-.0075*X, p-.005*X, .0041, 6)
+    hw("Brushed").bar(p+.005*X, p+.008*X, .0041, 6)
     if station > 1:
-        pin = p + 0.011 * X
-        hw("Brushed").sweep([pin - 0.006 * Z, pin + 0.006 * Z,
-                             pin + 0.005 * X + 0.008 * Z], 0.00075, Y, 8)
+        ax = -np.sign(q[0])*X
+        moving("BrakeSteel", "Bond").sweep(
+            [q+.008*ax, q+.011*ax+.003*Z, q+.014*ax-.001*Y+.003*Z,
+             q+.014*ax-.007*Y, q+.011*ax-.009*Y], .0011, Z, 6)
+        moving("HardRubber", "PinEnd").bar(q+.014*ax-.002*Y+.0025*Z,
+                                            q+.014*ax-.007*Y, .0017, 8)
 
 
 def tail_root_covers(assembly):
@@ -951,9 +1009,12 @@ def tip_lens(assembly, part, p, n, hand, nav):
     rim = .001 * (np.outer(1.04*yz[:,0], Y - .12*n) + np.outer(.986*yz[:,1], Z))
     # Rolled pad returns into the tip skin. A longer tail carries the aft screw.
     pad = part("WhitePaint")
-    pad.loft([p + h*n + k*rim - a*Y for h,k,a in (
-        (-.026,1.62,.005),(-.017,1.55,.005),(-.013,1.49,.005),
-        (-.011,1.33,.004),(-.007,1.19,.003))])
+    skin = Cast(assembly.meshes["Airframe/HighWingTrim"])
+    skirt = p + 1.38*rim - .005*Y
+    seat = np.array([skin.point(q[1:],n[0]) for q in skirt])
+    lip = p - .007*n + 1.19*rim - .003*Y
+    pad.loft([seat-.001*n,seat+.00065*n,.64*seat+.36*lip+.001*n,
+              .21*seat+.79*lip,lip])
 
     part("DoorSeal").loft([p - .003*Y + h*n + 1.17*rim for h in (-.0073,-.0055)])
     plate = part("Brushed", "LensPlate")
@@ -991,7 +1052,6 @@ def build(assembly):
     boarding(assembly)
     # Keep the flange hardware on the probe seat measured in 0432–0434.
     airframe_hardware.pitot_probe(assembly, assembly.stage, survey.jig([*wd.survey.pitot_xy,0])[:2], surveyed=True)
-    airframe_hardware.fuel_vent_tube(assembly, assembly.stage)
     airframe_hardware.stall_warning(assembly, assembly.stage, 91.25 * INCH, z=survey.jig(survey.surface(91.25*INCH,0))[2]-.012)
     ports(assembly, Cast(assembly.meshes["Airframe/HighWingTrim"], 2))
     tail_hinges(assembly)

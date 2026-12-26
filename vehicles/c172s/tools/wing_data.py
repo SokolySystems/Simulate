@@ -81,7 +81,7 @@ def panels():
     yield "Aileron", np.r_[np.linspace(BREAK + aileron.panel_gap, inner, 3),
                            np.linspace(loft.light_mid_start, outer, 7), np.linspace(loft.aileron_outer_start, OUTER, 22)]
     yield "Tip", np.r_[OUTER + tip.panel_gap, tip.transition_x, rig.twist_end_ws*INCH,
-                       TIP_STATION + (SPAN/2-TIP_STATION)*np.sin(np.linspace(0, np.pi/2, 10))]
+                       TIP_STATION + (SPAN/2-TIP_STATION)*np.linspace(0, 1, 19)]
 
 
 def raw_height(x):

@@ -34,18 +34,17 @@ photographs are external references. No photo textures enter the package.
 
 | Source | Observations |
 |---|---|
-| [Sam Andrews, N642SP at FDK, 2006](https://image.airport-data.com/aircraft/24252.jpg) | 1920 × 1440, starboard front quarter. The two COMM tips at (1066,517) and (1191,519) disappear behind the wing near (1081,528) and (1209,531). Screen post from (1190,563) to (1211,624), lower bend near (1252,606), cowl handle from (1271,596) to (1289,596). |
+| [Sam Andrews, N642SP at FDK, 2006](https://image.airport-data.com/aircraft/24252.jpg) | 1920 × 1440, starboard front quarter. Screen post from (1190,563) to (1211,624), lower bend near (1252,606), cowl handle from (1271,596) to (1289,596). |
 | [Todd Royer, N642SP at KOSH, 2012](https://image.airport-data.com/aircraft/820598.jpg) | 1920 × 1120, port. Post from (644,483) to (621,545). The lower edge sweeps to the cowl near (535,518). The wing obscures most of the roof. |
 | [BSAA, N642SP](https://www.blueskyaa.com/wp-content/uploads/2021/02/IMG_1014-e1685987888459.jpg) | 750 × 496, starboard. The separate operator camera fit projects the lower screen corner at (437,250), near the visible (433,251). The beacon at (47,149) helps locate the fin cap. The NAV tips are unresolved. |
 | [2001 N51387](https://www.aircraft.com/aircraft/201188989/n51387-2001-cessna-172s-skyhawk-sp) and [2001 N5082W](https://www.aircraft.com/aircraft/217057587/n5082w-2001-cessna-172s-skyhawk-sp) | 614 × 435 cabin. Lower outlets near (43,179) and (569,180), upper pair near (68,10) and (546,7). The light post returns meet the ledge beside the dark brow. A 614 × 409 exterior view shows the small raised handle near (316,179). |
 | [SP-MIR](https://www.plane4you.eu/public/upload/offer/840/images/38855/cessna-172s-centurion-sp-mir-for-sale-by-plane4you-aircraft-sales-center-27.jpg) and [SP-KGB](https://www.plane4you.eu/public/upload/offer/730/images/32589/cessna-172s-sp-kgb-for-sale-by-plane4you-aircraft-sales-center-053.jpg) | 1918 × 1280 and 1920 × 1277, looking forward from above the tail. SP-MIR feet near (1124,469) and (1364,473), tips (1092,362) and (1347,359). SP-KGB feet near (797,373) and (1018,383), tips (774,292) and (1012,300). These views show the two swept whips and their flared bases. |
 | [2018 N20MV](https://www.controller.com/listing/for-sale/248157501/2018-cessna-172s-skyhawk-sp-piston-single-aircraft) | 1440 × 1080. In one view a rod projects from the fin boot near (1147,164) toward (1340,146). In another it extends from (530,94) toward (359,108). This later airframe informs the aft-opening V and the boot shape only. |
 
-### COMM silhouette
+### FDK registration for the airframe
 
 The FDK pinhole fit assumes square pixels, principal point (960,720) and
-zero distortion. The camera in [check_canopy.py](../tools/check_canopy.py)
-has a focal length of 1813.04 px. The 20 registration landmarks below
+zero distortion. Its fitted focal length was 1813.04 px. The 20 registration landmarks below
 exclude the antenna tips. The fit used a soft L1 loss with scale 5 px.
 Stabilizer and screen-centre residuals were weighted 0.75 and the door
 lever 1.2. The unweighted RMS distance is about 10.3 px. Wheel fairings,
@@ -59,27 +58,28 @@ the estimated wing profile, exposure and lens distortion limit precision.
 | Screen corner, pillar, bend, centre and roof edge | (1210,624), (1193,563), (1252,608), (1320,578), (1200,547) |
 | Near main and nose wheel fairing centres | (1049,844), (1410,837) |
 
-Matching the absolute tip pixels alone hides most of each rod behind the
-model's leading edge. The earlier fitted span was ±0.515 m. A second fit weights
-the absolute coordinates at 7.27 px per component and the locally visible
-segments at 3 px per component. It gives approximately 0.46 m aft and
-0.34 m up from each foot. The two coupled checks allow 15 px radial tip
-error and 5 px error per visible component. The tip fit and visibility
-test use the same photograph. They measure agreement with that view.
+### Parked COMM silhouette
 
 The parked views keep the COMM feet at FS 61.2 and X ±0.543 m.
-Measure aft reach, rise and outboard offset from the flange centre.
+Measure aft reach, rise and outboard offset to the nominal end of the
+shaft from the flange centre. The rounded end adds 1 mm along the axis.
 
-| View | Side | Reach, rise, offset in mm | Fitted tip residual in px |
+| View | Side | Reach, rise, offset in mm | Tip error (u, v) in px |
 |---|---|---|---|
-| 0445 | Port | 397.8, 450.7, 23.5 | +0.67, −0.98 |
-| 0454 | Starboard | 456.5, 362.4, 13.0 | +0.37, −1.96 |
+| 0445 | Port | 392.45, 437.5, 1.4 | −0.17, −2.52 |
+| 0454 | Starboard | 457.1, 347.7, 4.55 | +0.02, +1.05 |
 
-The shoulder on the starboard rod is visible 38% along the shaft.
-The port boot ends just above its foot. The fit constrains element
-lengths near the previous dimensions. Pose error can affect the
-inferred splay and rake. Each tip has only one close view. The
-FDK exposure comparison is still pending.
+The starboard shoulder is 38% along the shaft. The port boot ends
+just above its foot. Fit the slight bow above each ferrule against
+the shaft centres. The two close views constrain rake well, but splay
+depends on the more distant 0452 tip. Its radial error is 14.68 px.
+
+`check_canopy.py` uses the frozen N642SP poses in
+[`comm_survey.json`](comm_survey.json). Each eye is in aircraft metres.
+The axes map to right, down and forward. Focal length and principal
+point are in native pixels. Apply radial k1 in normalized coordinates.
+Require both parked tips and the 0452 tip within 15 px, and all 18
+shaft samples within 5 px. Use the 2006 view only for the airframe registration above.
 
 In 0448 and 0452 the NAV tips project from approximately
 (±0.4949, −5.7791, 1.2890) m with boot centres 21 mm aft of the
@@ -182,8 +182,8 @@ left door hidden. A dark line behind the glass may belong to the
 interior reveal. Identify it by its mesh path before changing the rim.
 
 The communication and VOR rods have two intermediate rings along each
-long taper. Keep the same axis and interpolate the radius between the
-shoulder and tip. The whip and VOR rod limit is 400 and the tapered
+long taper. Interpolate radii along the centreline, including the small
+bow in each stainless COMM shaft. The whip and VOR rod limit is 400 and the tapered
 swoosh limit is 512. The ordinary sheet limit stays at 225.
 
 Under `/C172/Airframe/Doors`, hide `Left` for 0399 and `Oil` for 0460.

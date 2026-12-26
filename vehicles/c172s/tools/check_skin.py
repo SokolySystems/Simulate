@@ -24,7 +24,7 @@ TailServices/Seam TailServices/Enamel NoseCowlingWhite NoseCowlingStripe
 CowlHardware/ServiceDoor Doors/Oil/OilDoor CowlHardware/DoorSeal CowlHardware/Heat
 CowlHardware/HardRubber NoseBowl/WhitePaint NoseBowl/Enamel NoseBowl/Baffle NoseBowl/HardRubber"""
 WING = """HighWingTrim WingLights/LandingLightCover WingServices/Seam WingServices/Enamel
-WingServices/ScoopLip WingServices/ScoopMouth"""
+WingServices/ScoopLip WingServices/ScoopMouth WingServices/CoveReturn"""
 HUB = "Powerplant/PropellerHub/"
 X, Y, Z = np.eye(3)
 
@@ -46,6 +46,13 @@ def collect(stage, keys):
             np.array(mesh.GetNormalsAttr().Get())
             @ np.array(mesh.ComputeLocalToWorldTransform(0))[:3, :3]
         )
+        if "/Baggage/" in key:
+            # Closed inclined hinge. The cancelling orientation pair can
+            # leave a double-precision residue at the common jamb edge.
+            # Require identity before testing exact authored edge mates.
+            authored = np.asarray(mesh.GetPointsAttr().Get())
+            check(np.max(abs(points-authored)) < 1.e-14, "hatch must close at identity")
+            points = authored
         xyz = points[faces]
         cross = np.cross(xyz[:, 1] - xyz[:, 0], xyz[:, 2] - xyz[:, 0])
         dots = np.einsum("ij,ikj->ik", cross, normals[faces])
@@ -232,7 +239,17 @@ def dimensions(stage, meshes):
     dim("wheelbase", axles[0][1] - 0.5 * (axles[1][1] + axles[2][1]), 65)
     dim("propeller", np.ptp(meshes[HUB + "PropellerSafetyTips"][:, :, 0]), 76)
     check(abs(panel[:, 1].max() - survey.surface(.6, 0.)[1]) < 1e-6, "wing datum")
-    check(abs(lens[:, :, 1].min() - points[:, 1].min()) < 1e-6, "projection aft of tail lamp")
+    # 0448 / 0452 triangulate the flexible upper discharge wick aft
+    # of the glass in level body coordinates. The POH parked projection
+    # still ends at the lens. No rigid part may project past it.
+    flexible = {"Rudder/StaticWick", "Rudder/StaticWickTip"}
+    aft = min(v[:, :, 1].min() for k,v in meshes.items() if k not in flexible)
+    lamp = lens[:, :, 1].min()
+    check(abs(lamp - aft) < 1e-6, "rigid projection aft of tail lamp")
+    overhang = lamp - meshes["Rudder/StaticWickTip"][:, :, 1].min()
+    check(.020 < overhang < .023, "wrong upper wick length")
+    end = np.min(lens[:, :, 1]*np.cos(angle)-lens[:, :, 2]*np.sin(angle))
+    check(abs(end - ground.min()) < 1e-6, "parked projection aft of tail lamp")
     check(meshes["Rudder/Surface"][:, :, 1].min() - lens[:, :, 1].min() > 0.020,
           "tail lamp buried in rudder cap")
 
@@ -266,11 +283,11 @@ def flap_mouth(m, side, hand):
         edge = local(fixed)
         low = edge[edge[:,2]<survey.pin(x,True)[2]-.020]
         lip = low[low[:,1].argmin()]
-        check(abs(lip[1]+.646)<.002, hand+" rolled lower edge")
+        check(abs(lip[1]-(-.6486+.014*min(.16,x-.9906)))<.002, hand+" rolled lower edge")
         if x==wd.HINGES["Flap"][0]:
-            check(abs(lip[2]-.689)<.001, hand+" WS 39 lip height")
+            check(abs(lip[2]-.7014)<.001, hand+" WS 39 lip height")
         q = local(skin)
-        slot = q[(abs(q[:,1]+.685)<.001) & (abs(q[:,2]-lip[2])<.006)]
+        slot = q[(abs(q[:,1]+.6885)<.001) & (abs(q[:,2]-lip[2])<.006)]
         check(len(slot)>0 and .017<np.ptp(slot[:,0])<.021, hand+" track opening")
         guide = local(blade)
         check(.034<lip[1]-guide[:,1].min()<.045, hand+" exposed track length")
@@ -305,7 +322,12 @@ def planform(m):
     check(np.max(abs(left - right)) < 2e-5, "asymmetric wing outline")
     # Gross planform bridges the D-shaped intake, just as it bridges
     # the control gap. Check the physical recess before interpolating.
-    intake = (x > .67) & (x < .87)
+    # The scoop replaces one nose section. Its triangular shoulders
+    # start at the adjacent intact stations, including any extra cuts
+    # sampled there by access-panel vertices on the opposite face.
+    knots = np.round(dict(wd.panels())["Flap"], 6)
+    centre = np.argmin(abs(knots-wd.root.scoop_x))
+    intake = (x > knots[centre-1]) & (x < knots[centre+1])
     recess = survey.surface(.6, 0.)[1] - right[0, intake]
     check(.0002 < recess.max() < .001 and recess.min() > -1.e-6, "intake profile")
     right[0, intake] = survey.surface(.6, 0.)[1]
@@ -533,12 +555,13 @@ def motion(stage, m):
         aileron = m["Aileron" + hand + "/Surface"]
         check(np.max(abs(flap[:, :, 0])) < np.min(abs(aileron[:, :, 0])), "flap/aileron slot")
 
+    fixed_wing = np.vstack([m["HighWingTrim"],m["WingServices/CoveReturn"]])
     for part in ("GuideBlade GuideCheek GuideFlange TrackBed Runner Guide GuideStop TrackRails TrackWeb TrackAnchor "
                  "BearingFork BearingShoe BearingStem Pushrod").split():
-        clear(m["HighWingTrim"], m["WingServices/"+part], part+" to fixed wing")
+        clear(fixed_wing, m["WingServices/"+part], part+" to fixed wing")
     for key, fixed, limits in (
-        ("FlapLeft", "HighWingTrim CabinTrim CabinWhite CabinGlass", (0, 30)),
-        ("FlapRight", "HighWingTrim CabinTrim CabinWhite CabinGlass", (0, 30)),
+        ("FlapLeft", "HighWingTrim WingServices/CoveReturn CabinTrim CabinWhite CabinGlass", (0, 30)),
+        ("FlapRight", "HighWingTrim WingServices/CoveReturn CabinTrim CabinWhite CabinGlass", (0, 30)),
         ("AileronLeft", "HighWingTrim", (-20, 15)),
         ("AileronRight", "HighWingTrim", (-20, 15)),
         ("Elevator", "Stabilizer TailCone Fin", (-28, 23)),

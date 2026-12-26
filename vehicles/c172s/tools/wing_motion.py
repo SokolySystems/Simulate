@@ -91,7 +91,13 @@ def flap_wells(part,mesh,rows,slots,entries,side):
                 # 0478, then returns to the unbroken lower pressing.
                 row[13:17,1] += [.00035,.00155,.00185,.00055]
                 row[13:17,2] -= [.00025,.00135,.00155,.0005]
-                row[8:17,0] += side*wd.fixtures["flap_track"]["rim_offset_mm"]*.001
+                bias = wd.fixtures["flap_track"]["rim_offset_mm"]
+                t = np.clip((row[8:17,1]-row[8,1])/.039,0.,1.)
+                row[8:17,0] += side*.001*(bias-.15+.86*t)
+                row[8:17,1] += .001*(-.50+1.51*t)
+                # Match the turned shoulder at the mouth to the survey.
+                row[8:17,2] += .001*np.array([-3.01,-2.98,-2.93,-2.69,-2.28,-1.78,-.93,1.65,-2.99])
+                row[15,1] -= .0013+.014*np.clip(u-.9906,-.16,.16)
                 row[8:17,0] -= side*sign*(inset+np.array([.0032,.00095,0,0,0,0,0,0,0]))
             low = row[start:3:-1]+.00165*Z
             low[:,0] = row[0,0]
@@ -198,7 +204,7 @@ def passages():
         for flap,x in ((True,wd.flap.push_ws*wd.INCH),(False,wd.sockets.rod_mm[0][0]*.001)):
             p = foil.pin(s*x,flap)
             y = foil.bank(s*x,foil.gear(flap).web_depth,1)[1]
-            yield (1000*p[0],1000*y,1000*p[2]-(24 if flap else 30)),(24,30,39)
+            yield (1000*p[0],1000*y,1000*p[2]-(21 if flap else 30)),(24,30,33 if flap else 39)
 
 
 def tongue(hw,x):
@@ -208,7 +214,7 @@ def tongue(hw,x):
     # Coordinates relative to the roller datum. Bend beneath the nose
     # into the two track cheeks, leaving the pressed lips free to move.
     def pt(y,z,u=0.):
-        return foil.jig(ref + np.array([side*u,y,z])*.001)
+        return foil.jig(ref + np.array([side*(u-1.),y-3.,z+17*min(1.,max(0.,-z/36.))])*.001)
     arm = hw("PaintLap","GuideBlade")
     # Lower flange, angled cheek and return up to the guide channel.
     def plate(mesh,points,w):
@@ -219,7 +225,8 @@ def tongue(hw,x):
         patch(mesh,loop[1],axes=(1,2),flip=side<0)
     # The pale folded lip and the exposed edge of the inclined flange are
     # distinct in the reverse view. Both are part of the stationary guide.
-    plate(arm,[(57,-47,-.7),(101,-42.5,-.7),(101,-41,-.7),(57,-45.5,-.7)],11.6)
+    stop = 98.45 if abs(x)<1.5 else 101.
+    plate(arm,[(57,-47,-.7),(stop,-42.5,-.7),(stop,-41,-.7),(57,-45.5,-.7)],11.6)
     plate(hw("Forging","GuideCheek"),[(57.5,-46,4.9),(98,-41.5,4.9),
                                       (96,8,4.9),(69,8,4.9)],1.45)
     flange = hw("Rivet","GuideFlange")

@@ -55,7 +55,7 @@ def bead_shoulders(mesh, section, dies):
                 normals[j, raised] = flank[raised] * np.sign(align[raised, None])
 
 
-def foil(mesh, rows, reverse=False, breaks=(), open_tip=False, coves=(), pressings=None):
+def foil(mesh, rows, reverse=False, breaks=(), open_tip=False, coves=(), pressings=None, lining=None):
     """Bridge opposite sides at the ends. Keep the thin trailing face flat shaded."""
     rows = np.asarray(rows)
     start = 0
@@ -71,12 +71,16 @@ def foil(mesh, rows, reverse=False, breaks=(), open_tip=False, coves=(), pressin
         else:
             grid(mesh, section, reverse)
         if (start,end) in coves:
-            survey.cove(mesh, section, (start,end)==coves[0], reverse)
+            survey.cove(mesh, section, (start,end)==coves[0], reverse, lining)
         elif open_tip and end == len(rows) - 1:
             tip_return(mesh, section, reverse)
         else:
             grid(mesh, section[:, [-1, 0]], reverse)
         start = end
+    if coves:
+        # Close the narrow end with the same vertex normals as the
+        # upper and lower rolls. Only the trailing hem has a hard fold.
+        roll_normals = mesh.normals[-2][-rows.shape[1]:]
     if reverse:
         rows = rows[::-1]
     n = rows.shape[1]
@@ -86,6 +90,9 @@ def foil(mesh, rows, reverse=False, breaks=(), open_tip=False, coves=(), pressin
     f = np.vstack((f, [a[-1], b[-1], a[-1] + 1]))
     mesh.add(rows[0], f)
     mesh.add(rows[-1], f[:, ::-1])
+    if coves:
+        cap = mesh.normals[-2 if reverse else -1]
+        cap[:] = roll_normals[:] = unit(cap + roll_normals)
 
 
 def fixed(x, nose, aft, z, end, thick, lip, normal=Z, shape=None):
@@ -260,7 +267,9 @@ def flight_surfaces(assembly, base):
                     static_wick(
                         part, np.array([s * x, wing_edges(x)[1], wing_control(x, False)[3]]) - origin, "StaticWick" + label
                     )
-        foil(wing, panels, s < 0, np.ravel(coves), coves=coves)
+        liner = assembly.group("Airframe/WingServices", "wing_structure")
+        foil(wing, panels, s < 0, np.ravel(coves), coves=coves,
+             lining=liner("InletDark", "CoveReturn"))
 
 
 # Open clevis pockets across the rolled nose. IMG_0474, 0476, 0477.
@@ -404,23 +413,41 @@ def elevator(assembly, s, hand):
     dies = []
     for d in (.1817, .171, .165, .161, .155, .129, .080, .048, .025, .016, .012, .007, .003, .0007, 0.):
         dies.append((d, .0033 if d in (.165, .161) else 0.))
+        # 0449 / 0451 see the full moulded roll outboard of the
+        # last rib. Its aft end returns nearly flush with the sheet.
         x = TAIL / 2 - d
-        k = max(0., 1 - d/.044)
+        k = max(0., 1 - d/.034)
         tip.append(
             fixed(
                 s * x,
                 .161 - corner(d, .012),
                 elev_te_y(x) + corner(d, .025),
-                .032 - .006 * k,
+                .032 - .003 * k,
                 .0125,
-                .027 * (1 - .78 * k**2),
+                .027 * (1 - .39 * k**2),
                 .0017,
             )
         )
     # The balance blends into the pressed sheet at the pin. The old
     # section added its full half thickness above the sheet reference.
-    for row, (_, h) in zip(tip, dies):
-        taper = np.clip((-row[:, 1]-.025)/.025, 0, 1)
+    for row, (d, h) in zip(tip, dies):
+        # The cup steps out behind the 136 in fixed tip. Recede into
+        # the straight trailing fold over the last third of the chord.
+        run = row[:, 1]
+        roll = np.interp(run, [-.36, -.23, -.10, .04, .161],
+                         [.009, .017, .018, .020, .022])
+        row[:, 0] += s * roll * np.clip(1-d/.075, 0, 1)
+        # Both views resolve the lower lip at the front and the raised
+        # trailing roll, from opposite sides of the local chord.
+        lift = np.interp(run, [-.36, -.28, -.17, -.06, .05, .161],
+                         [.006, .014, .012, .008, -.001, -.007])
+        row[:, 2] += lift * np.clip(1-d/.055, 0, 1)
+        if s < 0 and d >= .155:
+            # Rising diagonal adjacent to the outboard knuckle in
+            # 0474. Return to the 0449 die line behind the pressed end.
+            turn = np.interp(run, [-.35, -.13, -.025], [0, .006, -.006])
+            row[:, 0] -= turn * min(1., (.1817-d)/.010)
+        taper = np.clip((-row[:, 1]-.014)/.014, 0, 1)
         taper *= np.clip((row[:, 1]-row[0, 1])/.013, 0, 1)
         row[:, 2] += h * taper * np.sign(np.arange(len(row)) - len(row)//2)
         row[:, 2] -= np.interp(row[:, 1], [-.36, -.09, .02, .161], [.001, .027, .025, .006])
@@ -511,6 +538,16 @@ def stabilizer_lip(assembly, side):
         grid(lip, rings[:, [i, (i + 1) % 4]])
     lip.cap(rings[0][::-1])
     lip.cap(rings[-1])
+    if side < 0:
+        # 0474. A small exposed patch of primer on the port return.
+        # Use the rolled corner itself as a local tangent frame.
+        corner = rings[0, 1]
+        tip = rings[0, 0] - corner
+        bare = assembly.group("Airframe/TailServices", "cabin_exterior")("BrakeCasting", "LipWear")
+        outline = [(.00015, .015), (.008, .015), (.006, .062),
+                   (.0041, .075), (.003, .138), (.00015, .181)]
+        face = np.array([corner + x*X + t*tip for x, t in outline])
+        bare.loft([face-.0001*Z, face+.00022*Z])
 
 
 def stabilizer_section(x, cap=False):
@@ -521,7 +558,9 @@ def stabilizer_section(x, cap=False):
     start = tail_station(HORN-.001)
     u = min(span, start)
     roll = 1 - np.sqrt(max(0., 1-((span-u)/(TAIL/2-start))**4))
-    nose = .748 - .20726*(span-.170) - .02765*roll
+    # 0449 gives the sweep inboard of the last rib. Keep the
+    # spar and chord datum. Round the tip earlier on the moulding.
+    nose = .748 - .2113*(span-.170) - .036*roll
     # Full chord includes the neutral elevator. The cap is trimmed ahead
     # of the balance from the same parent section as the adjoining rib.
     t = np.array([0,.00045,.00185,.0045,.009,.016,.026,.047,.083,.136,.21,.30,.39,.48,.58,
@@ -542,11 +581,11 @@ def stabilizer_section(x, cap=False):
     blend = np.maximum(0., (v-.64)/.46)
     end = .36/.46
     blend = blend**2*(3-2*blend)/(end**2*(3-2*end))
-    half = (half+(.034-half)*blend)*(1-.56*roll)
+    half = (half+(.034-half)*blend)*(1-.30*roll)
     # The centre of the rolled elevator nose sits 17 mm below the
     # bearing, while the neutral chord passes 13.9 mm below it.
     mid = -.0139+.01471*np.sin(np.pi*v**1.32)**2-.0031*v**4
-    mid += .011*roll*t*t*(3-2*t)
+    mid -= .029*roll*t*t*(3-2*t)
     mid -= np.tan(np.deg2rad(3.5))*run
     rows = [x*X + run[:, None]*Y + (mid+s*half)[:, None]*Z for s in (-1,1)]
     return np.vstack((rows[0][:0:-1],rows[1])) + ELEV
@@ -563,6 +602,11 @@ def horizontal_tail(assembly):
             x = HORN - 0.001 + (TAIL / 2 - HORN + 0.001) * np.sin(t)
             rows.append(stabilizer_section(x, cap=True) * [s, 1, 1])
         foil(stab, rows, s < 0, (18, 19), open_tip=True)
+        # Recess behind the rolled perimeter. The dark inner face
+        # stops at the back of the moulding, clear of the balance.
+        centre = np.mean(rows[-4][[0, -1]], axis=0)
+        well = assembly.group("Airframe/TailServices", "cabin_exterior")
+        well("Oxide", "TipSocket").bar(centre+.018*Y, centre+.019*Y, .021, 18)
         stabilizer_lip(assembly, s)
         elevator(assembly, s, hand)
     trim_tab(assembly)
@@ -677,8 +721,8 @@ def rudder_wick(part):
     """Bent upper discharger and the two screw heads on the starboard strap."""
     # The break at the edge of the strap is visible on both flanks.
     base = np.array([0, rudder_te(.964), .964]) - RUDDER
-    knee = np.array([0, -5.817, .964]) - RUDDER
-    tip = np.array([0, -5.917, .917]) - RUDDER
+    knee = np.array([.014, -5.8274, .9746]) - RUDDER
+    tip = np.array([-.0133, -5.965, .918]) - RUDDER
     part("BrakeSteel", "StaticWickBase").box(
         base + .037 * Y + .005 * X, (.004, .085, .011), .0015, 2, (X, Y, Z)
     )
@@ -750,7 +794,9 @@ def rudder(assembly):
         yz[:, 2] *= 1 - turn/radius * np.clip((yz[:, 1]-y+radius)/.012, 0, 1)
         height = np.full(len(yz), z, dtype=float)
         if z > 1.373:
-            height += .013*np.clip((yz[:, 1]+5.770)/.245, 0., 1.)
+            # Nearly straight glass-fibre crown between the hinge split
+            # and the lamp fairing. Both sight lines see the aft rise.
+            height += np.interp(-yz[:, 1], [5.49, 5.69, 5.896], [.013, .013, .020])
         rows.append(np.column_stack((-yz[:, 2], yz[:, 1], height)) - RUDDER)
     foil(part("Enamel", "Surface"), rows)
     ground_tab(part)
@@ -759,9 +805,16 @@ def rudder(assembly):
     # 0448/0452. End the folded edge ahead of the socket. The lens
     # establishes overall length, including the exposed glass aft of the bezel.
     lamp = np.array([0, -5.917, 1.363]) - RUDDER
-    part("WhitePaint", "TailLightShroud").revolve(
-        lamp, -Y, [(-0.098, 0.008), (-0.067, 0.017), (-0.021, 0.020),
-                   (-0.005, 0.019), (0, 0.016)], 24
+    # The upper skirt runs into the crown. The return below the
+    # reflector has a short ledge before the rubber dust boot.
+    skirt = part("WhitePaint", "TailLightShroud")
+    skirt.revolve(lamp, -Y, [(-.141, .006), (-.073, .021), (-.024, .030),
+                              (-.014, .030), (-.012, .023)], 24)
+    for p in skirt.points:
+        p[:, 2] += np.interp(lamp[1]-p[:, 1], [-.141, -.073, -.024, -.012],
+                             [.021, .012, .009, .004])
+    part("DoorSeal", "TailLightBoot").revolve(
+        lamp, -Y, [(-.016, .022), (-.013, .023), (-.010, .021)], 16
     )
     part("Brushed", "TailLightRim").revolve(
         lamp, -Y, [(-.011, .018), (-.009, .020), (-.006, .020), (-.005, .018)], 24
@@ -780,6 +833,30 @@ def build(assembly, base):
     vertical_tail(assembly)
 
 
+def tip_drip():
+    """Follow the lower moulding lap on the triangles of the rolled cap."""
+    rings = np.array([survey.tip_row(t/18) for t in range(19)])
+    # Fractional span rows read at consecutive chord samples. Split at
+    # grid and diagonal crossings to prevent the lap cutting across the roll.
+    rows = [15,10,9,10,11,12,14.6,14.4,15.1,14.9,13.5,11.4,9.3,6.2,5.6]
+    path = [rings[rows[0],0]]
+    for i,(a,b) in enumerate(zip(rows,rows[1:])):
+        steps = {1.}
+        for end in (b,b-1):
+            for j in range(int(min(a,end))+1, int(np.ceil(max(a,end)))):
+                steps.add((j-a)/(end-a))
+        for u in sorted(steps):
+            v = a+u*(b-a)
+            j = int(v)
+            v -= j
+            p = (1-max(u,v))*rings[j,i]+min(u,v)*rings[j+1,i+1]
+            path.append(p+max(u-v,0)*rings[j,i+1]+max(v-u,0)*rings[j+1,i])
+    # Keep the narrowest lap triangles below the sheet aspect limit.
+    spans = [np.linspace(a,b,1+int(np.linalg.norm(b-a)/.095),endpoint=False)
+             for a,b in zip(path,path[1:])]
+    return np.vstack([*spans,path[-1]])
+
+
 def form_tips(assembly):
     """Fit shoe fasteners after the WS 208 return has reached aircraft coordinates."""
     wing = assembly.meshes['Airframe/HighWingTrim']
@@ -789,6 +866,8 @@ def form_tips(assembly):
     part = assembly.group("Airframe/WingLights","wing_hardware")
     path = wd.survey.lamp + np.asarray(wd.tip.seam_mm)*.001
     for side in (-1,1):
+        drip = tip_drip()*[side,1,1]
+        part("PaintLap","TipDrip").sweep(drip,.00069,Z,6)
         # 0456 shows a hairline at the aft return. It disappears into
         # the socket lip instead of enclosing a second, larger lens.
         for a,b in zip(path[5:13],path[6:14]):

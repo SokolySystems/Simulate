@@ -6,6 +6,7 @@
 
 import argparse
 import csv
+import json
 from pathlib import Path
 
 import numpy as np
@@ -18,7 +19,7 @@ from stations import DISC_Y, FIREWALL_Y as FIREWALL
 # points, original image size and the uncertainty of the estimated camera.
 AIRFRAME = "/C172/Airframe/"
 CABIN = "/C172/Cabin/"
-FDK_EYE = np.array([7.43345335, 8.15965904, -0.46166093])
+
 
 
 def geometry(stage, path):
@@ -370,38 +371,6 @@ def check_mount(stage, surface, foot, normal, mount, dx, dy):
     return under_foot(surface, gasket, fairing, foot, normal, mount)
 
 
-def reference_pixel(tip):
-    """FDK 2006. A fitted check on rake and spread, not an independent survey."""
-    axes = np.array(
-        [
-            [-0.83095551, 0.54869521, -0.09190493],
-            [0.06412269, -0.06963633, -0.99550945],
-            [-0.55263118, -0.83311725, 0.02268088],
-        ]
-    )
-    x, y, z = axes @ (tip - FDK_EYE)
-    return np.array([960, 720]) + 1813.03605 * np.array([x, y]) / z
-
-
-def exposure(wing, start, tip):
-    """Find the leading edge which hides the lower section of each COMM whip."""
-
-    def hidden(t):
-        ray = start + t * (tip - start) - FDK_EYE
-        hits = intersections(FDK_EYE, ray, wing)
-        return ((hits > 0) & (hits < 1)).any()
-
-    check(hidden(0) and not hidden(1), "COMM tip should be visible and base hidden")
-    low, high = 0.0, 1.0
-    for _ in range(14):
-        mid = (low + high) * 0.5
-        if hidden(mid):
-            low = mid
-        else:
-            high = mid
-    return reference_pixel(start + high * (tip - start)) - reference_pixel(tip)
-
-
 def check_joint(stage, rod, path):
     """Test the mating end along the shaft's own axis, independent of vertex order."""
     centre = rod.mean(axis=0)
@@ -417,30 +386,62 @@ def check_joint(stage, rod, path):
     return ends[np.argsort(ends[:, 2])]
 
 
-def check_antennas(stage):
+def check_parked_rod(rod, side, exterior):
+    """Use the installed survey for the two different whips on the parked aircraft."""
+    # IMG_0445 and IMG_0454, native pixel coordinates. Each mark after the
+    # tip measures the shaft centre at a fixed image row. Foreshortening
+    # makes the apparent angle vary between the two sides.
+    if side < 0:
+        view, mark = "0445", [2337, 659]
+        centres = [(2143, 996), (2162.5, 963), (2182, 929), (2201.5, 894), (2223.5, 857),
+                   (2244, 820), (2266, 781), (2289, 741), (2312.5, 700)]
+    else:
+        view, mark = "0454", [755, 110]
+        centres = [(572, 703), (584.5, 658), (598, 610), (612.5, 557), (632.5, 499),
+                   (652.5, 436), (674, 367), (698.5, 290), (725, 206)]
+
+    def project(name, points):
+        camera = exterior[name]
+        q = (points-camera["eye"]) @ np.asarray(camera["axes"]).T
+        check(np.all(q[..., 2] > 0), f"{name} rod behind eye")
+        uv = q[..., :2]/q[..., 2:]
+        return (uv*camera["f"]*(1+camera["k1"]*(uv*uv).sum(-1, keepdims=True))
+                + [camera["cx"], camera["cy"]])
+
+    # Eight circular sections precede the two caps. The single straight
+    # least-squares axis used for socket contact cannot measure a bow.
+    check(len(rod) == 162, "unexpected COMM sections")
+    path = rod[:128].reshape(8, 16, 3).mean(axis=1)
+    image = project(view, path)
+    error = np.linalg.norm(image[-1]-mark)
+    check(error < 15, f"{view} COMM tip offset {error:.2f} px")
+    u, v = np.asarray(centres).T
+    check(image[0, 1] > v.max() and image[-1, 1] < v.min(), f"{view} incomplete shaft")
+    drift = np.abs(u-np.interp(v, image[::-1, 1], image[::-1, 0])).max()
+    check(drift < 5, f"{view} COMM shaft offset {drift:.2f} px")
+    report = f"{view} COMM tip {error:.2f} px, maximum shaft offset {drift:.2f} px"
+    if side < 0:
+        far = np.linalg.norm(project("0452", path[-1])-[2300, 1162])
+        check(far < 15, f"0452 COMM tip offset {far:.2f} px")
+        report += f", 0452 tip {far:.2f} px"
+    return report
+
+
+def check_antennas(stage, exterior):
     roof = combine(stage, AIRFRAME + "CabinTrim", AIRFRAME + "HighWingTrim",
                    AIRFRAME + "WingServices/RootNose")
     fin = combine(stage, AIRFRAME + "CabinWhite", AIRFRAME + "Fin")
     metrics = []
-    for side, comm, label, mark, length in (
-        (1, "Com1Whip", "Right", [1066, 517], [15, 11]),
-        (-1, "Com2Whip", "Left", [1191, 519], [18, 12]),
-    ):
+    for side, comm, label in ((1, "Com1Whip", "Right"), (-1, "Com2Whip", "Left")):
         base = np.array([0.543 * side, FIREWALL - 61.2 * 0.0254, 0])
         root = check_mount(
             stage, roof, base, np.array([0, 0, 1]), comm + "Base", [0.015, 0, 0], [0, 0.027, 0]
         )
         rod, _ = geometry(stage, AIRFRAME + comm)
-        start, tip = check_joint(stage, rod, comm + "Base")
+        _, tip = check_joint(stage, rod, comm + "Base")
         check(tip[1] < root[1] - 0.39 and tip[2] > root[2] + 0.25, f"bad rake on {comm}")
-        error = np.linalg.norm(reference_pixel(tip) - mark)
-        visible = exposure(roof, start, tip)
-        check(error < 15, f"{comm} tip offset {error:.1f} px")
-        check(np.abs(visible - length).max() < 5, f"{comm} exposed segment {visible} px")
-        metrics.append(
-            f"{comm} offset {error:.1f} px, visible {visible[0]:.1f} × {visible[1]:.1f} px"
-        )
-        foot = np.array([0, -5.148, 1.787])
+        metrics.append(check_parked_rod(rod, side, exterior))
+        foot = np.array([0, -5.140, 1.783])
         anchor = check_mount(
             stage,
             fin,
@@ -454,12 +455,13 @@ def check_antennas(stage):
         check_joint(stage, whisker, "AntennaHardware/Fasteners")
         spread = (whisker - anchor) * np.array([side, -1, 1])
         check(
-            spread[:, 0].max() > 0.45 and spread[:, 1].max() > 0.26, f"reversed NAV element {label}"
+            spread[:, 0].max() > 0.40 and spread[:, 1].max() > 0.42, f"reversed NAV element {label}"
         )
         # IMG_0448 and IMG_0452 place each tip below its side boot.
-        tip = np.array([side * 0.4949, -5.552, 1.753])
+        tip = np.array([side*.444, -5.589 if side < 0 else -5.569,
+                        1.767 if side < 0 else 1.766])
         check(np.linalg.norm(whisker - tip, axis=1).min() < 0.004, f"NAV tip {label}")
-        base = np.array([side * 0.053, -5.169, 1.788])
+        base = np.array([side*.066, -5.184, 1.782])
         direction = (tip - base) / np.linalg.norm(tip - base)
         off_axis = np.linalg.norm(np.cross(whisker - base, direction), axis=1)
         check(off_axis.max() < 0.009, f"bent NAV element {label}")
@@ -470,10 +472,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("package", type=Path)
     args = parser.parse_args()
+    exterior = json.loads((args.package / "design/comm_survey.json").read_text())
     for tail in TAILS:
         stage = Usd.Stage.Open(str(args.package.resolve() / f"usd/{tail}.usda"))
         check_handles(stage)
-        metrics = [check_glazing(stage), check_apron(stage), check_antennas(stage), check_visors(stage)]
+        metrics = [check_glazing(stage), check_apron(stage), check_antennas(stage, exterior), check_visors(stage)]
         if tail == "n642sp":
             metrics.append(check_display_clearance(stage))
         else:

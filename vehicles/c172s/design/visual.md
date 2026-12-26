@@ -656,12 +656,11 @@ Fixed switchgear is under `/C172/Cabin/InstrumentPanel/Surround`, together with
 The wet compass face remains at `Instruments/glareshield/compass`
 under the panel.
 
-From (−0.26, 0.10, 0.53) m, project the neutral yoke and brow triangles
-onto the screen at Y = 0.5994 m and clip to the glass depth and image
-width. The yoke clears the bottom by 61.30 mm and the brow clears the
-top by 1.82 mm. They cover 0% of the image in this pose. Verify the
-four corner rays too. The upper margin is smaller than the placement
-uncertainty. Recheck after any change in eye, brow or panel geometry.
+From (−0.260000, 0.106175, 0.513205) m the neutral N642SP yoke
+clears the display centre and the four glass corner rays in the installed
+frame. Check these rays after any change in eye, brow or panel geometry.
+On N172SP the pilot cap masks the ADF centre at that eye. A 20 mm
+rise along cabin up clears it.
 The `main_display` inspection view looks forward from (−0.236, 0.190,
 0.184) m at 29° vertical field of view, about 94% frame height at 16:9.
 
@@ -757,7 +756,7 @@ bins. This fixes the model origin at structural X = 122.4724 in. Only
 |---|---|
 | Propeller disc | FS −38.4, Y = 2.08264 m, thrust Z = 0.055 m. [McCauley design](mccauley_1a170e_jha7660.json) gives 76 × 60 in. The two visible blades and spinning disc share a 0.9652 m radius. The twist follows a constant pitch helix with estimated section thickness and chord. |
 | Axles | Fig. 6-9 stations −6.8 and 58.2 give Y = 1.280 and −0.371 m in both poses. Free hubs are at Z = −1.036 and −0.8857 m. [BOGEY](../fdm/c172s.xml) heights are the free tread bottoms measured from the thrust line at Z = +0.055 m. |
-| Pilot eye | Model (−0.26, 0.10, 0.53) m corresponds to structural (118.54, −10.24, 18.70) in. The XML EYEPOINT follows the S datum. The camera mounting contract remains shared across the family. |
+| Pilot eye | Model (−0.260000, 0.106175, 0.513205) m corresponds to structural (118.292, −10.236, 18.040) in. The XML EYEPOINT follows the S datum. The camera mounting contract remains shared across the family. |
 
 ### Suspension datum and reference load
 
@@ -1306,7 +1305,10 @@ the return. The port guide is mirrored. Keep the slotted guide and the drain gro
 when fitting their mounting stations. The oil hatch uses a flat inboard hinge edge and
 an asymmetric outer arc, with a recessed slotted latch. The eight
 flush rim marks use 0459 and the fitted cowl depth. The tail lamp lens
-defines the aft limit and projects beyond the folded rudder edge.
+defines the rigid aft limit and the parked ground projection. In level
+body axes the flexible rudder wick projects about 22 mm aft of the glass
+(0448 and 0452). It sits about 433 mm lower, so the 2.96° parked pitch
+brings its tip just forward of the lamp in the ground plane.
 
 Count the complete aircraft again after loading. The USD counts omit
 runtime instrument geometry. The limits are 1,500,000 triangles and
