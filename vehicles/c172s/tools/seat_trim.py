@@ -3,7 +3,7 @@
 import c172_upholstery as pattern
 import numpy as np
 from cabin_stations import FLOOR_FRAME, FLOOR, survey_y
-from surfaces import RELIEF, FINISHES, X, Y, Z, circle, rounded, smooth_curve, triangles, unit
+from surfaces import CABIN_COLOURS, RELIEF, FINISHES, X, Y, Z, circle, rounded, smooth_curve, triangles, unit
 
 UP = unit(Z - .136 * Y)
 AHEAD = np.cross(UP, X)
@@ -812,11 +812,19 @@ def seat_pair(assembly, front, pilot_advance=0., passenger_advance=0.,
         restraints(part, side, front, y, offset, angle, lift)
 
 
-# Washed wool on the back, more compressed and soiled on the pan.
-# Both use the same curled pile and the same neutral lighting response.
+# Same fibre on the pan, back and turned edges. The shader varies only
+# the scalar reflectance with lay and wear. Neutral references are the
+# jamb and headrest in 0399 and the exposed tracks in 0418 and 0419.
+WOOL = ((.353, .338, .319), 0., .92)
 FINISHES.update({
-    "RearBelt": ((.395, .362, .349), 0., .81),
-    "Sheepskin": ((.369, .313, .349), 0., .92),
-    "SeatPile": ((.18, .166, .185), 0., .92),
+    "RearBelt": ((.403, .359, .348), 0., .81),
+    "Sheepskin": WOOL,
+    "SeatPile": WOOL,
+})
+# Separate the rear hides from the forward pearl leather used as a
+# reference in 0400. Preserve the common grain and gloss.
+CABIN_COLOURS.update({
+    ("Leather", "Leather"): (.663, .628, .551),
+    ("Leather", "Headrests"): (.461, .428, .378),
 })
 RELIEF["RearBelt"] = ("webbing", .002)

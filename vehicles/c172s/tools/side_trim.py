@@ -19,11 +19,15 @@ class DoorSection:
         self.bottom = flange[:,2].min()+14
         self.crown = glass[:,2].min()+5
         self.rear = flange[:,1].min()+15
-        self.length = flange[:,1].max()-flange[:,1].min()
+        # The card parting line follows the sloping hinge post.
+        # Fit it to the straight run of the throat below the glass.
+        leg = flange[(flange[:,1]>0) & (abs(flange[:,2])<self.crown)]
+        self.rake, self.intercept = np.polyfit(leg[:,2], leg[:,1], 1)
         self.head = glass[:,1].max()-28
 
     def front(self,z):
-        return self.head + .062*self.length*max(0, self.crown-z)/(self.crown-self.bottom)
+        """Leading land on the extension of the straight hinge line."""
+        return self.intercept + self.rake*z
 
     def wall_land(self, z):
         """Intersection of a survey course with the raked metal jamb, mm."""
@@ -76,10 +80,18 @@ def kick_wall(part, side, door):
         # back inside the dark bore. Do not pass a wall across the dish.
         if side > 0:
             face[-1] = (x - 3 - 8 * flat, crease-34)
-        heights = np.linspace(crease-10, top, 23)
+        # Keep the dish courses below the bead at their original pitch.
+        # The upper return narrows towards the forward screw, then opens
+        # toward the post where the rubber turns up around the corner.
         if side > 0:
             heights = np.r_[crease-11, crease-4, crease, crease+3,
                             np.linspace(crease+9, top, 19)]
+            if 290 < y < 715:
+                top = np.interp(y, [290, 361, 408, 500, 565, 605, 640, 666, 688, 715],
+                                [284, 293, 296, 311, 326, 335, 336, 332, 324, 304])
+                heights[-6:] = np.linspace(heights[-7], top, 7)[1:]
+        else:
+            heights = np.linspace(crease-10, top, 17)
         for z in heights:
             r = np.hypot((y-cy)*1.077, z-cz)
             if side > 0:
@@ -117,7 +129,8 @@ def kick_wall(part, side, door):
     # The screw over the right diagonal bead is visible at grazing
     # incidence in 0393 and nearly broadside in 0398.
     bead = (518.5, 190.5) if side > 0 else (509, 186)
-    for y, z in ((624, 292), bead, (284, 232), (270, 179)):
+    upper = (628, 316) if side > 0 else (624, 292)
+    for y, z in (upper, bead, (door.wall_land(232)+17, 232), (door.wall_land(179)+24, 179)):
         xs = [np.interp(z, np.array(r)[:-5,2], np.array(r)[:-5,0]) for r in sections]
         us = [np.interp(z, np.array(r)[:-5,2], np.array(r)[:-5,1]) for r in sections]
         cup(part, .001*np.array([np.interp(y, us, xs), y, z]), -side*X)
@@ -149,13 +162,13 @@ def kick_return(part, side, door):
             high += np.interp(y, [249, 380, 421, 467, 520, 561, 595], [0, 6, 8, 6, 6, 7, 6])
             x -= np.interp(y, [249, 420, 520, 561, 595], [0, 1, 4, 7, 5])
         low += 64
-        rows.append([(side*u, max(y, door.wall_land(z)+3+(y-249)*.45), z) for u,z in (
+        rows.append([(side*u, max(y, door.wall_land(z)+3+(y-249)*.44), z) for u,z in (
             (505, high), (x+8, high), (x+3, high-1), (x, high-6),
             (x+depth*.30, low+min(5, .25*(high-low))), (x+depth*.42, low), (505, low))])
     section(part("DoorTrim", "KickPanel"), .001*np.array(rows))
     for y, z in ((.418, .161), (.388, .157)):
         cup(part, [side*.478, y, z + (.0067 if side > 0 else 0)], Z)
-    cup(part, [side*.482, .282, .015], -side*X)
+    cup(part, [side*.482, .001*(door.wall_land(15)+26), .015], -side*X)
     joint = .001*np.array([(side*x, door.front(z)+6.5, z) for x,z in (
         (502, door.crown), (502, 211), (502, 91), (496, -35), (482, -180),
         (466, -336), (465, door.bottom))])
@@ -164,13 +177,13 @@ def kick_return(part, side, door):
     returns = []
     for x, y, z in joint:
         returns.append([(x, y + .001, z), (side*.533, y + .001, z),
-                        (side*.533, y - .021, z), (side*.526, y - .021, z),
-                        (side*.526, y - .005, z), (x, y - .005, z)])
+                        (side*.533, y - .004, z), (side*.526, y - .004, z),
+                        (side*.526, y - .002, z), (x, y - .002, z)])
     section(part("WindowTaupe", "HingeStile"), np.asarray(returns))
     # Short return tucked behind the ledge. The inner face ends under
     # the post flange while the outer edge meets the door seal land.
     shoulder = []
-    for y, z in ((door.head + 2, 309), (263, 311), (298, 310), (316, 305)):
+    for y, z in ((door.wall_land(271)+4, 305), (314, 308), (332, 310), (352, 313)):
         # Inner edge follows the kick wall, outer roll seats under
         # the fixed jamb. Keep the return inside the closed leaf.
         rebate = 1000*to_survey([0., .001*y, .001*z])[2]
@@ -179,9 +192,11 @@ def kick_return(part, side, door):
             (531, rebate-4), (531, 271))])
     section(part("DoorTrim", "KickReturn"), .001*np.array(shoulder))
     toe = []
-    for y, x, z in ((268, 463, -355), (278, 461, -336), (288, 463, -317), (296, 465, -315), (310, 456, -310),
-                    (336, 449, -305), (355, 446, -305)):
-        toe.append([(side*u, y, h) for u,h in [(x, z), (x+2, z-10), (x, -375),
+    for y, x, z in ((0, 469, -355), (6, 467, -336), (11, 465, -317),
+                    (16, 465, -315), (23, 464, -310), (37, 463, -305), (47, 462, -305)):
+        # The return widens under the threshold, forward of the card.
+        land = door.front(z)+4+y
+        toe.append([(side*u, land, h) for u,h in [(x, z), (x+2, z-10), (x, -375),
                     (x-5, -393), (x+6, -396), (485, -381), (492, z)]])
     section(part("DoorTrim", "JambToe"), .001*np.array(toe))
     part("WindowTaupe").sweep(joint, 1., X, section=rounded(.012, .012, .004, 3))
@@ -298,11 +313,11 @@ def upholstery(leaf, side, door):
     for y, bottom in [(-544, -311), (-541, -330), (-533, -350), (-519, -362),
                       (-495, -365), (-450, -367), (-350, -368), (-215, -368),
                       (-90, -368), (0, -368), (86, -368), (152, -368), (190, -368),
-                      (205, -367), (216, -364), (224, -358), (228, -350), (229, -339)]:
+                      (205, -365), (216, -354), (224, -335), (228, -309), (229, -280)]:
         # Lower leading edge inclines forward under the latch. Both faces
         # lie above the threshold when the door swings outward.
         crown = door.crown
-        bottom += door.bottom+368
+        bottom += door.bottom+368 + 6*np.clip((y-86)/104, 0., 1.)
         seam = door.crown - 32 - 19*((y+82)/462)**2
 
         def at(x, z):
@@ -310,9 +325,11 @@ def upholstery(leaf, side, door):
             taper = np.interp(z, [bottom, -220, -50, seam], [16, 7, 0, 0])
             # Leave a landing for the 3 mm welt below the fixed
             # jamb bead. The turned corner must clear it at first opening.
-            edge = door.along(y) + rake*(seam-z)/(seam-bottom) - 6*np.clip((y-190)/39, 0, 1)
-            if y == 229:
-                edge = door.front(z) - 6
+            # Round the toe into the straight leg. The same generator
+            # lines carry the welt, turned edge and pressed face.
+            edge = door.along(y) + rake*(seam-z)/(seam-bottom)
+            flare = np.clip((y-86)/143, 0., 1.)
+            edge += flare*(door.front(z)-6-door.head-55*(seam-z)/(seam-bottom))
             return (side*(x-taper), edge, z)
         face = [at(x,z) for x,z in (
             (511, bottom), (505, bottom+1), (501, bottom+4),
@@ -325,8 +342,10 @@ def upholstery(leaf, side, door):
         if y == -544:
             aft = [at(501, h) for h in (seam-6, 86, -80, -180, -240, -290)]
         if y == 229:
-            front = [at(501, h) for h in (-315, -260, -215, -180, -80, 80, seam-6)]
-        ledge.append([(side*x, door.along(y) - 6*np.clip((y-190)/39, 0, 1), z) for x,z in (
+            front = [at(501, h) for h in (-255, -215, -180, -120, -60, 80, seam-6)]
+        # The leading lip tucks outboard of the post cap.
+        cap = 2.8*np.clip((y-152)/53, 0., 1.)
+        ledge.append([(side*(x+cap), at(x, z)[1], z) for x,z in (
             (521, seam-9), (505, seam-9), (501.65, seam-5), (501.65, seam+6),
             (501.65, crown-4), (503, crown+1), (510, crown+4), (542, crown+4), (542, seam))])
     section(leaf("CardVinyl", "DoorCards"), .001*np.array(cards))
@@ -437,8 +456,8 @@ def quarter_panel(part, side):
 
 
 FINISHES.update({
-    "QuarterVinyl": ((.599,.545,.542),0.,.64),
-    "QuarterShadow": ((.237,.208,.212),0.,.65),
+    "QuarterVinyl": ((.565,.547,.508),0.,.64),
+    "QuarterShadow": ((.222,.211,.193),0.,.65),
     "InsertCloth": ((.593,.529,.482),0.,.91),
     "InsertHoles": ((.262,.219,.215),0.,.83),
 })

@@ -124,7 +124,10 @@ fn shearling(finish: Finish, local: vec3<f32>, n: vec3<f32>, footprint: f32) -> 
     let back = smoothstep(-286.0, -181.0, mm.z);
     let return_nap = back * (1.0 - smoothstep(0.18, 0.62, n.y));
     let wear = (1.0 - back) * (1.0 - smoothstep(24.0, 155.0, abs(mm.x)));
-    out.albedo *= mix(vec3<f32>(1.0), vec3<f32>(2.54, 2.82, 2.72), return_nap) * (1.0 - 0.38 * wear);
+    // Compression on the cushion and longer fibres on the return
+    // alter the amount of diffuse light, with one dye throughout.
+    let lay = mix(0.53, 1.0, back) + 1.52 * return_nap;
+    out.albedo *= lay * (1.0 - 0.38 * wear);
     if (pixel >= 3.6) { return out; }
     let power = n * n * n * n;
     let w = power / (power.x + power.y + power.z);

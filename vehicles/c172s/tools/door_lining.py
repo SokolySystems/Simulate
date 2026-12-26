@@ -22,8 +22,8 @@ def armrest(leaf, side, door):
             (164, 438, 104, 23, 18), (180, 438, 102, 20, 20),
             (193, 439, 95, 16, 18), (208, 441, 81, 14, 6),
             (219, 437, 78, 13, 3), (222, 432, 84, 12, 2),
-            (225, 426, 108, 12, 0), (228, 419, 122, 14, 0),
-            (230, 416, 126, 18, 0)):
+            (225, 426, 108, 12, 0), (228, 419, 130, 14, 0),
+            (230, 416, 135, 18, 0)):
         h = top + door.crown - 278
         b = bottom + door.crown - 278
         a = min(x+13, 495.5)
@@ -37,8 +37,10 @@ def armrest(leaf, side, door):
         lead = np.clip((y-216)/14, 0., 1.)
         ring = []
         for u,z in profile:
-            reach = lead*(max(0., 477-u)**2*.0195 - 7)
-            ring.append((side*u, door.along(y)+reach, z))
+            reach = lead*(max(0., 477-u)**2*.012 + 29)
+            # Roll the nose back down to the wall at the dish.
+            drop = 27*lead*np.clip((u-425)/72, 0., 1.)*np.clip((z-b)/(h-b), 0., 1.)
+            ring.append((side*u, door.along(y)+reach, z-drop))
         rings.append(ring)
     section(leaf("CardVinyl", "Armrest"), .001*np.array(rings))
     # Black lever emerges through the back wall of the hollow.
@@ -127,9 +129,12 @@ def fittings(leaf, side, door, rims):
     window(leaf,side,door)
     hardware(leaf,side,door,rims)
     # Keep the finishing cups on the moving side of the parting line.
-    for x,y,z in ((502,213,277),(502,219,211),(501,222,127),(498,240,-35),
-                  (502,-476,184),(498,-478,-111),(484,167,-340)):
-        p = .001*np.array([side*x,door.along(y),z+door.crown-278])
+    # Measure the leading fasteners aft from the raked flange.
+    for x,y,z in ((502,door.along(213),277),(502,door.front(217)-28,217),
+                  (503,door.front(136)-25,136),(499,door.front(-29)-62,-29),
+                  (502,door.along(-476),184),(498,door.along(-478),-111),
+                  (484,door.along(167),-340)):
+        p = .001*np.array([side*x,y,z+door.crown-278])
         n = -side*X
         leaf("Brushed","Cups").revolve(p,n,[(-.002,.005),(.001,.0055),
              (.0018,.0042),(.0008,.0025),(-.002,.0025)],9,True)
