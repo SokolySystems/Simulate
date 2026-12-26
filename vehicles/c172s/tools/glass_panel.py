@@ -25,7 +25,8 @@ def display(assembly, path, unit, width, height):
     bezel = part("AnodizedBlack", "Bezel")
     window_frame(bezel, np.zeros(3), width, height, .006 if main else .002,
                  window, z, BEZEL, .0016 if main else .00085, x,
-                 lip_left=.00125 if path.endswith(("Transponder", "SecondRadio")) else 0.)
+                 lip_left=.00125 if path.endswith(("Transponder", "SecondRadio")) else 0.,
+                 splay=.0048 if path.endswith("Navigator") else 0.)
     if main:
         # The bottom left cheek flares beyond the switch row in 0394.
         # Ease it into the outside corner without changing the lit recess.
@@ -212,16 +213,18 @@ def audio(assembly, path, width, height):
 
 
 def standby(assembly, path):
-    encoder(assembly, path, "SettingKnob", at(30, -39), scale=.82)
-    button = control(assembly, path + "/Keys/Power", at(-31, -39))
+    encoder(assembly, path, "SettingKnob", at(30, -37.2), scale=.82)
+    button = control(assembly, path + "/Keys/Power", at(-31, -37.2))
     button.revolve(np.zeros(3), -Y, [(0, .0047), (.002, .0047), (.003, .0039)])
     symbol = assembly.group(path + "/Keys/Power")("Ivory", "PowerMark")
     arc = np.linspace(.65, 2 * np.pi - .65, 19)
     symbol.sweep([.0024 * (np.sin(t) * X + np.cos(t) * Z) - .0031 * Y for t in arc], .00031, Y)
     symbol.bar(-.0031 * Y, -.0031 * Y + .0029 * Z, .00032)
     part = assembly.group(path)
-    part("Nylon").bar(at(-16, -39), at(-16, -39, .4), .0017)
-    part("DisplayOff", "CardSlot").box(at(0, -34), (.011, .001, .0014))
+    part("Nylon").bar(at(-16, -37.2), at(-16, -37.2, .4), .0017)
+    part("DisplayOff", "CardSlot").box(at(0, -31.1), (.011, .001, .0014))
+    part("RimNickel").bar(at(0, -37.2), at(0, -37.2, .5), .0022, 14)
+    part("HardRubber").bar(at(0, -37.2, .5), at(0, -37.2, .6), .00155, 12)
 
 
 def navigator(assembly, path):
@@ -232,6 +235,8 @@ def navigator(assembly, path):
     part("Ivory").bar(at(68, 18), at(68, 18, .5), .0017)
     part("Retainer").box(at(-70, -2, .6), (.005, .0015, .026), .001)
     part("HardRubber", "CardSlot").box(at(-70, -2, 1.4), (.002, .0004, .023))
+    for z in np.linspace(-12, 8, 7):
+        part("Retainer").bar(at(-71, z, 1.6), at(-69, z, 1.6), .00026, 5)
 
 
 def second_radio(assembly, path):
@@ -318,7 +323,7 @@ def build(assembly, layout):
         else:
             depth = unit["behind_panel_mm"] * MM
         part("Charcoal", "Chassis").box(
-            depth / 2 * Y, (w - .001, depth, h - .001), .003, 5, bevel=.001
+            depth / 2 * Y, (w - .001, depth, h - .001), .003, 3, bevel=.001
         )
         if name != "StandbyDisplay":
             # Painted mounting lip around the chassis, between the rack and bezel.

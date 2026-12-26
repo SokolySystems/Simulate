@@ -57,7 +57,7 @@ def windscreen(inside, rims):
     up = unit(rims["sillTangent"] - edge)
     sill(inside, edge, up, unit(np.cross(up, np.gradient(edge, axis=0))))
     copilot_outlet(inside)
-    outlet(inside, np.array([-.482, .491, .049]), X - .42 * Y + .06 * Z)
+    outlet(inside, np.array([-.4726, .5396, .0735]), X - .24 * Y + .078 * Z)
 
 
 def valve_seat(part, center, axis):
@@ -98,7 +98,9 @@ def copilot_outlet(part):
 def outlet(part, center, facing):
     """Recessed directional eyeball air vent in a tapered molded surround."""
     axis = unit(facing)
-    valve_seat(part, center, X - .4 * Y)
+    part("IvoryBoss").revolve(center, axis, [
+        (-.024, .049), (-.013, .043), (-.004, .037), (.002, .033),
+        (.003, .0295), (-.003, .027)], 44, True)
     # Turned satin-black retaining bezel with stepped inner groove.
     part("AnodizedBlack").revolve(
         center,
@@ -113,7 +115,7 @@ def outlet(part, center, facing):
             (0.0010, 0.0218),
             (-0.002, 0.0230),
         ],
-        32,
+        44,
         True,
     )
     # 0398 shows the silver dished valve in the lower outlet. The upper

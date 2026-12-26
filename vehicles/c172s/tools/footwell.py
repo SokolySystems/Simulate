@@ -25,65 +25,77 @@ def document_sleeves(part):
     """Pilot-side slip pockets in 0406 with a raised welt and a pale insert behind each window."""
     # Four corners in order from the near end of the opening, clockwise
     # as seen from the seat. The returns taper into the kick plate below.
-    for rim, sleeve in (
-        (((-437, 337, -328), (-430, 606, -286), (-425, 674, -528), (-439, 358, -535)),
-         ((-423, 398, -366), (-420, 552, -351), (-421, 581, -461), (-423, 415, -469))),
-        (((-439, 550, -282), (-432, 864, -227), (-421, 922, -480), (-433, 653, -538)),
-         ((-417, 660, -336), (-417, 889, -344), (-417, 900, -487), (-417, 691, -496))),
-    ):
-        for inner, corners in enumerate((rim, sleeve)):
-            a, b, c, d = PEDAL + np.array(corners)*.001
-            rings = []
-            for t in np.linspace(0., 1., 17):
-                curve = np.sin(np.pi * t)
-                bow = (.009 if inner else .014) * curve * X
-                upper = (1 - t) * a + t * b + bow - (.002 if inner else .005) * curve * Z
-                bottom = (1 - t) * d + t * c + bow
-                inset = (.013 if inner else .015) * X
-                # Bias-cut material under the end stud is pulled diagonally.
-                fold = np.exp(-((t-.13)/.103)**2)
-                shoulder = .83*upper + .17*bottom + X*(.0006 if inner else .003+.005*fold)
-                hip = .36*upper + .64*bottom + X*(.0006 if inner else .0025-.005*fold)
-                rings.append([upper, shoulder, hip, bottom, bottom - inset, upper - inset])
-            if inner:
-                seams = part("Pocket", "SlipSeams")
-                seams.loft(rings)
-                # Let the welt turn through the two corners on a radius.
-                path = [d, a+.008*unit(d-a), a+.002*(unit(d-a)+unit(b-a)),
-                        a+.008*unit(b-a), b+.008*unit(a-b),
-                        b+.002*(unit(a-b)+unit(c-b)), b+.008*unit(c-b), c]
-                seams.sweep(path, .0015, X, 6)
-                seams.sweep([d, c], .00135, X, 6)
-                for p, q in ((a, d), (d, c), (c, b)):
-                    seams.bar(p+.001*X, q+.001*X, .00065, 5)
-            else:
-                part("Pocket", "SlipPockets").loft(rings)
-                rim_path = np.array([ring[0] for ring in rings])
-                part("Retainer", "PocketWelts").sweep(rim_path, .00185, Z, 8)
-                part("Retainer", "PocketWelts").sweep(rim_path - .026 * Z + .0005 * X, .00055, X, 6)
-                part("Pocket").sweep([b, c], .0023, X, 8)
-    # 0406 shows the white certificate over a warmer, longer sheet.
-    # Preserve the printed rules and contrasting paper where legible through the vinyl.
-    for x, ends in ((-.410, ((404, -380, 417, -462), (546, -367, 563, -452))),
-                    (-.407, ((703, -380, 731, -490), (885, -385, 890, -478)))):
-        rim = []
-        for a, b, c, d in ends:
-            rim.append([(x, a / 1000, b / 1000), (x, c / 1000, d / 1000),
-                        (x - .011, c / 1000, d / 1000), (x - .011, a / 1000, b / 1000)])
-        part("Sleeve", "WindowBacking").loft(PEDAL + rim)
-        left, right = (PEDAL + np.array(rim))[:, :2]
-        def row(depth):
-            return (1-depth)*np.array([left[0], right[0]]) + depth*np.array([left[1], right[1]])
-        top, lower = row(.008), row(.59)
-        card = np.array([[q, r, r+.00045*X, q+.00045*X] for q, r in zip(top, lower)])
-        part("Nylon", "Certificates").loft(card[::-1])
-        ink = part("Retainer", "FormRules")
-        for line in (.118, .198, .306, .405, .53, .68, .73, .76, .83, .91):
-            p, q = row(line) + (.00054 if line < .59 else .00010)*X
-            ink.bar(.97*p+.03*q, .03*p+.97*q, .00017, 4)
-        for u in (.17, .64):
-            p, q = row(.118), row(.306)
-            ink.bar(p[0]*(1-u)+p[1]*u+.00054*X, q[0]*(1-u)+q[1]*u+.00054*X, .00017, 4)
+    outlines = [
+        [(-437, 337, -328), (-430, 606, -286), (-425, 674, -528), (-439, 358, -535)],
+        [(-439, 550, -282), (-432, 864, -227), (-421, 922, -480), (-433, 653, -538)],
+    ]
+    for corners in outlines:
+        a, b, c, d = PEDAL + np.array(corners)*.001
+        rings = []
+        for t in np.linspace(0., 1., 17):
+            curve = np.sin(np.pi * t)
+            bow = .012 * curve * X
+            upper = (1-t)*a + t*b + bow - .005 * curve * Z
+            bottom = (1-t)*d + t*c + bow
+            fold = np.exp(-((t-.13)/.103)**2)
+            shoulder = .83*upper + .17*bottom + X*(.003+.005*fold)
+            hip = .36*upper + .64*bottom + X*(.0025-.005*fold)
+            rings.append([upper, shoulder, hip, bottom, bottom-.015*X, upper-.015*X])
+        part("Pocket", "SlipPockets").loft(rings)
+        edge = np.array([ring[0] for ring in rings])
+        part("Retainer", "PocketWelts").sweep(edge, .00185, Z, 8)
+        part("Thread", "WeltSeam").sweep(edge - .026*Z + .0005*X, .00039, X, 4)
+        part("Pocket").sweep([b, c], .0023, X, 8)
+    for i, rim in enumerate((
+            [(-422,399,-364), (-420,561,-347), (-420,599,-471), (-423,419,-479)],
+            [(-418,660,-336), (-418,889,-344), (-418,900,-487), (-418,691,-496)])):
+        window(part, np.array(rim), i == 0)
+
+
+def window(part, corners, near):
+    """One slip of paper under the arched, stitched cover. No identifying text."""
+    a, b, c, d = corners
+    def at(u, v, h):
+        p = (1-v)*((1-u)*a + u*b) + v*((1-u)*d + u*c)
+        p[0] += h + 7.2*np.sin(u*np.pi)
+        return PEDAL + .001*p
+
+    edge = np.linspace(0., 1., 9)
+    # The film and sheet are in optical contact. Use a common glossy
+    # outer finish over both substrates and model the rolled edge separately.
+    def sheet(mesh, left, right, top, foot, h, thickness):
+        strip = [[at(u, v, height) for v, height in
+                  ((top, h), (foot, h), (foot, h-thickness), (top, h-thickness))]
+                 for u in np.linspace(left, right, 9)]
+        section(mesh, strip)
+
+    sheet(part("WindowVinyl", "PouchFilm"), 0., 1., 0., 1., 0., .8)
+    part("WindowFilm", "Binding").sweep([at(u, .015, .69) for u in edge], .00058, Z, 5)
+    sheet(part("CoveredSheet", "Certificates"), .037, .926, .181, .756, .54, .35)
+    sheet(part("Sleeve", "Patina"), .037, .926, .755, .966, .51, .35)
+    ruled = part("Thread", "FormRules")
+    for v in (.26, .37, .525, .58, .71, .82, .89):
+        sheet(ruled, .072, .89, v, v+.0023, .76, .24)
+    for u in (.24, .56, .74):
+        ruled.bar(at(u,.26,.73),at(u,.37,.73),.00019,4)
+    border = part("Thread", "Stitching")
+    for i in range(4):
+        n = (20 if i%2 else 31) if near else 10
+        for j in range(n):
+            points = []
+            for along, inset in ((.1,.005), (.1,.011), (.68,.011), (.68,.005)):
+                u = (j+along)/n
+                uv = [(u,inset),(1-inset,u),(1-u,1-inset),(inset,1-u)][i]
+                points.append(at(*uv, 1.26))
+            # Short, tapered thread passing into the seam at each end.
+            a0, b0, c0, d0 = points
+            start, end = (a0+b0)/2, (c0+d0)/2
+            along, width = unit(end-start), unit(b0-a0)
+            normal = unit(np.cross(along, width))
+            centre = (start+end)/2 - .00052*X
+            ring = [centre+.00039*v for v in (width, normal, -width, -normal)]
+            faces = [(j, (j+1)%4, 4) for j in range(4)] + [((j+1)%4, j, 5) for j in range(4)]
+            border.add(ring+[end-.0012*X, start-.0012*X], faces)
 
 
 def pocket(part, side):
@@ -475,7 +487,9 @@ def pulley_drive(part, hub):
     pulley = part("BluedSteel", "SheaveCheek")
     pulley.box(hub - .021 * Y - .029 * X - .030 * Z,
                (.047, .004, .053), .007, 4, bevel=.001)
-    part("Brass").bar(hub - .016 * Y, hub - .024 * Y, .004, 16)
+    part("Brushed", "HubWasher").bar(hub - .016*Y, hub - .023*Y, .0056, 14)
+    part("SwitchChrome", "AxleNut").revolve(hub - .023*Y, -Y, [
+        (0., .0044), (.0032, .0044), (.0038, .0036)], 6)
     for dx in (-.046, -.013):
         p = hub + dx * X - .023 * Y - .050 * Z
         part("Oxide").bar(p, p - .002 * Y, .0034, 8)

@@ -81,16 +81,16 @@ def washer(part, x, z, radius=.0057, y=.6064, boss=0.):
     centre = np.array([x, y + panel_sheet.setback(x, z), z])
     if boss:
         # Raised seat underneath the cup on the two starboard returns.
-        part("Cup", "WasherSeats").bar(centre, centre+boss*Y, radius*1.13, 16)
+        part("Panel", "WasherSeats").bar(centre, centre+boss*Y, radius*1.13, 16)
     # Frosted nylon with a countersunk steel head below the top rim.
     profile = [(0, 1.17), (.0012, 1.18), (.0021, 1.03), (.0021, .69),
                (.0008, .48), (0, .48)]
-    part("Cup", "Washer").revolve(centre, -Y, [(d, radius * r) for d, r in profile], 24, True)
+    part("Cup", "Washer").revolve(centre, -Y, [(d, radius * r) for d, r in profile], 18, True)
     part("RimNickel", "CupHeads").revolve(centre, -Y, [(0, .41 * radius), (.00145, .57 * radius),
-                                       (.0017, .52 * radius)], 16, seated=True)
+                                       (.0017, .52 * radius)], 14, seated=True)
     for axis in (X + .4 * Z, Z - .4 * X):
         p = centre - .00170 * Y
-        part("Retainer").bar(p - radius * .36 * axis, p + radius * .36 * axis, .00032, 6)
+        part("Retainer").bar(p - radius * .36 * axis, p + radius * .36 * axis, .00032, 5)
 
 
 def label(assembly, name, text, x, z, w, h=.007, y=FACE - .00035):
@@ -161,13 +161,17 @@ def fittings(assembly, part):
     for x, z in ((.18168, -.01992), (.22814, -.02113), (.24206, -.02060),
                  (.32825, -.01911), (.41552, -.01905)):
         washer(part, x, z)
-    for x in (-.328, -.229, -.113, .0, .177, .288, .377):
-        washer(part, x, .292 if x == .177 else .291 if abs(x) < .32 else .283, .004)
-    for x, z in ((-.464, .081), (-.0065, .180),
+    for x in (-.328, -.229, -.113, .0):
+        washer(part, x, .291 if abs(x) < .32 else .283, .004)
+    for x, z in ((.181, .294), (.288, .291), (.393, .2758)):
+        if x > .38:
+            washer(part, x, z, .00525, y=.6064 - panel_sheet.setback(x, z), boss=.011)
+        else:
+            washer(part, x, z, .00485, y=.6040, boss=.0031)
+    for x, z in ((-.0065, .180),
                  (-.0017, .085), (.181, .181), (.18122, .06013), (.18156, .04434)):
         washer(part, x, z)
-    washer(part, .400, .2758, .0052, .6011)
-    washer(part, .48915, .1829, .0057, .6088)
+    washer(part, .484, .1829, .0053, .6031 - panel_sheet.setback(.484, .1829), boss=.010)
     # The folded end rises outboard. The flange and the round-over are
     # different surfaces, with the two screw heads on the recessed land.
     # The fold ends level with the washer under the falling cowl shoulder.
@@ -278,7 +282,7 @@ def rocker(part, x, z, w, h, paint):
     part(paint).box(p, (w, .017, h), .00085, 3, (X, y, up), .0004)
     for dz in np.linspace(-h * .411, h * .411, 20):
         q = p + dz * up - .0084 * y
-        part(paint).bar(q - .44 * w * X, q + .44 * w * X, .00032, 6)
+        part(paint).bar(q - .44 * w * X, q + .44 * w * X, .00032, 5)
 
 
 def ignition(assembly, part):
@@ -496,8 +500,8 @@ def utility(assembly, part):
                 ((262.5, -74.5, 22.6, text), (256.9, -78.7, 11.2, "PULL"),
                  (254.6, -82.9, 6.4, "ON"))
             ), strict=True)):
-                legend(assembly, f"Vents{i}" + suffix, words, cx + (.34 if i == 2 else .10),
-                       cz - (.26 if i == 2 else .55), width + 2., 4.0, horizontal=(.205, .192, .224)[row])
+                legend(assembly, f"Vents{i}" + suffix, words, cx + (1.32 if i == 2 else 1.14),
+                       cz - (.09 if i == 2 else .39), width + 2., 4.0, horizontal=(.205, .192, .224)[row])
     base = np.array([-.09977, FACE, -.09683])
     part("SatinNickel", "GoAroundRing").revolve(base, -Y, [(0, .007), (.0016, .007), (.0038, .0058),
                                       (.0044, .0041), (.0044, .0024), (0, .0024)], 24, True)

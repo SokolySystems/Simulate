@@ -241,10 +241,12 @@ def passenger_lead(slide):
     # A free collar on the shaft carries the socket just ahead of the
     # turning boss. The tail has to be straight before it enters the
     # fairlead at maximum forward travel (69 mm).
-    swivel = np.array([.234, .459, .049])
-    clip = slide("DrawnMetal", "ConduitClip")
-    clip.revolve(swivel, Y, [(-.006, .013), (-.006, .016), (-.005, .017),
-                             (.005, .017), (.006, .016), (.006, .013)], 18, True)
+    swivel = np.array([.234, .460, .049])
+    clip = slide("Ferrule", "ConduitClip")
+    clip.revolve(swivel, Y, [(-.010, .013), (-.010, .016), (-.009, .017),
+                             (.009, .017), (.010, .016), (.010, .013)], 24, True)
+    slide("SwitchChrome", "ClipBolt").revolve(swivel, -X, [
+        (.016, .003), (.017, .0034), (.018, .0027), (.018, .0013), (.017, .0013)], 12)
     socket = np.array([.272, .454, .037])
     neck = unit(swivel - socket)
     clip.revolve(socket, neck, [(-.002, .0095), (0., .0102), (.003, .009),
@@ -263,8 +265,8 @@ def passenger_lead(slide):
                        [.0085, .00765, .0068, .0059, .0059])
     radius += .00083 * np.cos(np.arange(len(curve))*np.pi/2) * np.clip((.534-curve[:, 1])/.012, 0, 1)
     mesh = slide("FlexNickel", "ColumnLoom")
-    mesh.sweep(curve, radius, X, 11)
-    rings = mesh.points[0].reshape(len(curve),11,3)
+    mesh.sweep(curve, radius, X, 10)
+    rings = mesh.points[0].reshape(len(curve),10,3)
     radial = unit(rings-curve[:,None,:])
     around = np.cross(unit(np.gradient(curve,axis=0))[:,None,:],radial)
     mesh.normals[0] = unit(np.cross(around,np.gradient(rings,axis=0))).reshape(-1,3)
@@ -312,7 +314,14 @@ def yoke(assembly, fixed, side, column_travel, wheel_turn, *, parked_lead=False)
                 washer(fixed, -.2463, .0307, .0036)
             else:
                 washer(fixed, flange_x + u, flange_z + v, .0036)
-    group("BrownSteel", "Chrome").bar(center, center + .277 * Y, .0125, 32)
+    group("BrownSteel", "Chrome").bar(center, center + .277 * Y, .0125 if side < 0 else .012, 32)
+    if side > 0:
+        # The polished shaft is visible through the dark oxblood jacket.
+        # Bake transmission over steel into the sleeve finish, retaining
+        # the uncoated return and the clearance inside the .0128 bore.
+        group("BootResin", "ColumnJacket").revolve(center, Y, [
+            (.017, .012), (.017, .0124), (.018, .01252),
+            (.254, .01252), (.255, .0124), (.255, .012)], 32, True)
     slide = assembly.group("Cabin/Controls/" + name, "cockpit_control", joints[:1])
     outlet = np.array([-.231, .605, .015]) if side < 0 else np.array([.2387, .611, .015])
     fixed("Spiral", "Grommet").revolve(outlet,-Y, [
@@ -355,11 +364,18 @@ def wheel_pad(group, wheel, center, side):
         shoulder = np.maximum(height - .34, 0.) / .66
         shield -= np.outer(shoulder, (.0045, .00235, .00315))
         shield[:, 2] *= .977
+        shield += np.outer(1.-height, -.0027 * X)
+        shield += np.outer(height, .0042 * Z)
         wheel.revolve(center + .012 * Y, Y, [(0, .018), (.014, .019), (.022, .015)], 24)
+    else:
+        shield += np.outer(height, .002 * Z)
+        shield[:, 0] -= .0036
     wheel.loft([hub + y * Y + r * shield for y, r in
                 (((.019, .42), (.003, .62), (-.020, .86), (-.029, .91)) if side > 0 else
-                 ((.031, .55), (.015, .97), (-.023, 1.03), (-.029, 1.00)))])
-    sections = ((.028, .935), (.032, .995), (.047, 1), (.052, .982),
+                 ((.031, .55), (.015, .89), (-.023, .961), (-.029, .975)))])
+    if side < 0:
+        shield[:, 0] += .0045
+    sections = ((.028 if side > 0 else .019, .935), (.032, .995), (.047, 1), (.052, .982),
                 (.055, .96), (.057, .92), (.058, .89), (.0583, .84))
     group("HubLeather").loft([hub - d * Y + r * shield for d, r in sections])
     if side < 0:
@@ -404,11 +420,11 @@ def wheel_switches(assembly, group, wheel, center, side, joints):
             # A steel tab carrying the red disconnect next to the centre pad.
             tilt = np.radians(11)
             right = np.cos(tilt) * X - np.sin(tilt) * Z
-            tab = center - .053 * X - .023 * Y + .0025 * Z
+            tab = center - .052 * X - .023 * Y + .0038 * Z
             group("Yellow").box(tab, (.026, .003, .050), .003, 3, (right, Y, np.cross(right, Y)), .001)
             # Folded foot secured to the inner face of the cross bar.
-            foot = tab - .036 * Z - .0068 * X
-            group("Yellow", "Bracket").box(foot, (.024, .0026, .029), .0016, 2, (right, Y, np.cross(right, Y)))
+            foot = tab - .031 * Z - .006 * X + .004 * Y
+            group("Yellow", "Bracket").box(foot, (.022, .006, .016), .0016, 2, (right, Y, np.cross(right, Y)))
             group("WheelEnamel", "Clamp").bar(foot + .005 * Z, foot + .005 * Z - .003 * Y, .0024, 16)
             button = tab + .013 * Z + .0032 * X
             group("Chrome", "DisconnectCollar").bar(button, button - .006 * Y, .007, 24)
@@ -566,6 +582,8 @@ def grip_section(center, hand, side, station, dimensions):
         y += 3.0 * turn
         z += 2.7 * turn
     cap = center + .001 * np.array([hand * x, y, z])
+    if side > 0:
+        cap += turn * ((.006*X + .001*Y) if hand < 0 else (-.003*X + .008*Z))
     tangent = Y * np.cos(a) + Z * np.sin(a)
     across = hand * Z * np.cos(b) - X * np.sin(b)
     if side < 0 and turn > 0:
@@ -692,9 +710,9 @@ def power_controls(assembly, fixed, fascia, power_travel, flap_step):
         # The origins and the whole 62 mm slide are shared with the old
         # mechanism. Leave some bright shaft between grip and barrel at full in.
         mount = np.array([x, .596, height])
-        nut = fixed("DrawnMetal", "Collars")
+        nut = fixed("DrawnMetal" if finish == "Yoke" else "BrightCollar", "Collars")
         nut.revolve(mount, -Y, [(0,.016),(.001,.0167),(.0055,.0167),(.007,.015)], 6)
-        barrel = fixed("TurnedNickel", "Barrel")
+        barrel = fixed("TurnedNickel" if finish == "Yoke" else "BrightCollar", "Barrel")
         if finish == "Yoke":
             # 0407 shows one narrow band of teeth behind a smooth end
             # rim. Keep the shaft bore open through the rolled edge.

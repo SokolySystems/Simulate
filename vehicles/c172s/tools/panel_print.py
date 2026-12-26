@@ -88,6 +88,8 @@ def outline(char, weight):
 def lettering(path, label, width, height):
     """Set extents in mm from the printed cap boxes in 0394, 0407–10."""
     name = path.split("/")[-1]
+    if name in ("WING", "FLAPS"):
+        return 2.18, 2.92, 3.75
     if path.startswith("Cabin/ControlLock/Line"):
         # The last two lines are slightly condensed. All dimensions
         # refer to the printed guard, independent of the pin attitude.
@@ -168,8 +170,9 @@ WORD_ENDS = {
     "Guard3": ((.25, 2.1), (2.15, 0.)),
     "Guard4": ((.19, 1.2), (1.65, -.12)),
     "Line1": ((0., -.85), (.05, 0.)),
-    "Line2": ((0., -.8), (.34, 0.)),
-    "Line3": ((0., -1.65), (-.9, 0.)),
+    "Line2": ((.19, .26), (1.42, -.2)),
+    "Line3": ((.32, .13), (1.58, -.05)),
+    "Line4": ((.32, -.83), (.42, -.41)),
     "Starter": ((.39, .49), (-.09, .23), (-.07, -.24)),
     "Starter1": ((-.17, -.05), (-.15, .24), (.26, -.21), (.02, .42), (.51, .56), (.25, .22)),
     "Starter3": ((-.54, -.29), (-.43, .03), (-.30, .49), (.14, .12)),
@@ -179,7 +182,7 @@ WORD_ENDS = {
     "Starter7": ((-.48, -.13), (-.30, -.39), (-.26, -.20), (.58, .18), (.61, .55), (.61, .45), (.31, .70)),
     "Starter8": ((-.17, .26), (.12, .22), (-.06, .07), (.24, .46), (.37, .53), (.33, .14), (.03, .31)),
     "Vents2": ((-.09, .62), (.65, .81)),
-    "Vents3": ((-.1, .32), (.04, .94)),
+    "Vents3": ((-.1, .32), (.04, .61)),
     "Speed": ((.10, .14), (.26, .53), (.39, .72), (1.10, .78), (.38, -.15)),
     "Mixture": ((.33, -.14),),
     "Mixture1": ((.34, .69),),
@@ -262,6 +265,8 @@ def edges(path, text, points, supports=None):
     weight = .24 if name.startswith(("Bus", "Light", "Starter", "Speed", "Flaps")) else 0.
     if path.startswith("Cabin/ControlLock/Line"):
         weight = .25 if text == "!" else .405
+    if name.startswith("Vents"):
+        weight = .78
     if "/Breakers/Row" in path:
         # Measured vertical stems of the condensed tape and recessed numerals in 0408.
         weight = -.32 if name.endswith("Label") else -.20
@@ -283,7 +288,12 @@ def edges(path, text, points, supports=None):
             if name.startswith(("Light", "Off", "Power", "Dimmer1")):
                 letter[:, 0] += .024 * letter[:, 1] * height / width
             strokes.append(letter + offset)
-    if supports is not None and (name in PRINTED or name == "Jack"):
+    if supports is not None and (name.startswith("Guard") or name in GATE):
+        # Keep the ink inside a clear margin, away from atlas neighbours.
+        top = max(.005, np.min([s[:, 1].min() for s in strokes]) - .012)
+        bottom = min(.995, np.max([s[:, 1].max() for s in strokes]) + .012)
+        supports.append([(.003, bottom), (.997, bottom), (.997, top), (.003, top)])
+    elif supports is not None and (name in PRINTED or name == "Jack"):
         # Trim the carrier to each printed character, retaining the label's
         # continuous ink coordinates for the dial atlas.
         for stroke in strokes:
