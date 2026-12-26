@@ -406,7 +406,7 @@ def door_travel(stage):
 
     fixed = {}
     for k in ("JambFacing","JambSeal","StrikePlate","HingeReturn","CentrePillar","DoorFrame",
-              "Rail","JambWelt","JambRoll","BeltBezel","BeltPassage"):
+              "Rail","DoorFrame/HingeFacing","JambWelt","JambRoll","BeltBezel","BeltPassage"):
         vertices, faces = points("Cabin/Frame/"+k)
         fixed[k] = vertices[faces]
     base, triangles = points("Cabin/Lining/DoorTrim")

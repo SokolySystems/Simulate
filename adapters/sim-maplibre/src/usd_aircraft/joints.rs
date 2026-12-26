@@ -27,6 +27,7 @@ pub(super) fn part_may_articulate(part: &UsdMeshPart) -> bool {
             | PartRole::NoseCowling
             | PartRole::DisplaySurface
             | PartRole::NavReadout(_)
+            | PartRole::EngineWindow(_)
             | PartRole::CabinGlass
             | PartRole::PilotFigure
             | PartRole::BeaconLight

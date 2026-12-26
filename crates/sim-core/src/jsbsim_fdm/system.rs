@@ -102,6 +102,10 @@ pub struct SystemControls {
     pub deice_active: bool,
     /// Engages the yaw damper, on aircraft whose flight controls have one.
     pub yaw_damper: bool,
+    /// Normalized glove box opening, shut at zero.
+    pub glove_box_norm: f64,
+    /// Auxiliary instrument controls, independent of ignition.
+    pub auxiliary: crate::analog::auxiliary::Switches,
     /// The canopy's hatch and side windows. The flight model takes no drag or
     /// noise from an open canopy; this is what the airframe is drawn with.
     pub canopy: CanopyOpening,
@@ -145,6 +149,8 @@ impl SystemControls {
             carb_heat: false,
             deice_active: false,
             yaw_damper: true,
+            glove_box_norm: 0.0,
+            auxiliary: crate::analog::auxiliary::Switches::new(true),
             canopy: CanopyOpening {
                 hatch: 0.0,
                 side_windows: [0.0; 2],
@@ -164,6 +170,7 @@ impl SystemControls {
             landing_light: false,
             wheel_brake_norm: 1.0,
             yaw_damper: false,
+            auxiliary: crate::analog::auxiliary::Switches::new(false),
             canopy: CanopyOpening {
                 hatch: 0.0,
                 side_windows: [0.0; 2],
@@ -179,6 +186,7 @@ impl SystemControls {
         let lever = |v: f64| if v.is_nan() { 0.0 } else { v.clamp(0.0, 1.0) };
         let sym = |v: f64| if v.is_nan() { 0.0 } else { v.clamp(-1.0, 1.0) };
         Self {
+            glove_box_norm: lever(self.glove_box_norm),
             mixture_norm: lever(self.mixture_norm),
             prop_pitch_norm: lever(self.prop_pitch_norm),
             flaps_norm: lever(self.flaps_norm),

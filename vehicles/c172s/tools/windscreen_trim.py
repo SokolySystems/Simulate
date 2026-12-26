@@ -13,9 +13,9 @@ def screw(part, point, normal, radius=.0036):
     n = unit(normal)
     part("Ivory", "Washer").revolve(p, n, [
         (-.002, 1.48*radius), (.0004, 1.47*radius), (.001, 1.25*radius),
-        (.0008, radius), (-.002, .9*radius)], 16, True)
+        (.0008, radius), (-.002, .9*radius)], 12, True)
     part("Fasteners").revolve(p, n, [
-        (-.001, radius), (.00055, radius), (.001, .82*radius), (.0013, .42*radius)], 16)
+        (-.001, radius), (.00055, radius), (.001, .82*radius), (.0013, .42*radius)], 12)
     u = unit(np.cross(n, Z if abs(n[2]) < .85 else X))
     v = np.cross(n, u)
     for d in (u + .35*v, v - .35*u):
@@ -40,8 +40,8 @@ def cover_edges(side):
     # lowered visor. The right-hand cover is narrower against the hinge
     # stile. Use independent tangents but a common land at the header.
     if side < 0:
-        front = bezier([(534.5,409,308), (466,358,457), (485,318,583), (485,303,653)],21)
-        rear = bezier([(505,302,294), (490,261,453), (481,236,578), (470,226,616)],21)
+        front = bezier([(534.5,409,308), (460,374,457), (485,322,583), (483,306,653)],21)
+        rear = bezier([(505,302,294), (488,249,453), (473,250,578), (468,229,616)],21)
         # The port screw sits directly on the moulded return. Carry
         # the elbow through its foot, then turn up onto the rail.
         heel = bezier([rear[-1], (465,216,643), (466,184,648), (469,166,653)],12)
@@ -81,7 +81,7 @@ def post(part, rims, side, hand):
     a = rear + radius*width
     b = front - radius*width
     mid = [a*(1-t) + b*t + radius*(1 + 1.7*t*(1-t))*normal
-           for t in np.linspace(0, 1, 6)]
+           for t in np.linspace(0, 1, 4)]
     def roll(c, sign):
         return [c + radius*(sign*np.cos(t)*width + np.sin(t)*normal)
                 for t in np.linspace(-np.pi/2, np.pi/2, 7)[:-1]]
@@ -103,7 +103,7 @@ def post(part, rims, side, hand):
     # return is left full depth it crosses the welt on the bend.
     lap = (.018-.012*np.exp(-((z-.631)/.049)**2))[:,None]*Y
     if side < 0:
-        land += np.outer(np.exp(-((z-.63)/.042)**2), -.004*X+.006*Y)
+        land += np.outer(np.exp(-((z-.607)/.052)**2), -.004*X+.020*Y)
     section(part("PostVinyl", "PostFlange"),
             np.stack((land, seam, seam-lap, land-lap), axis=1))
     section(part("GlazingRubber", "PostSeal"), np.stack(
@@ -236,8 +236,14 @@ def header(part, rims):
     profile = HEADER[1:] + np.array([(-35,8), (-35,2), (-34,.5), (-25,-1),
                                     (-2,-1), (0,0), (0,7), (-4,10), (-32,10)])*.001
     for a,b in ((-.432,-.2673), (-.2669,.2669), (.2673,.432)):
-        section(part("PaintedIvory", "HeaderStrip"),
-                [np.column_stack((np.full(len(profile), x), profile)) for x in (a,b)])
+        # Turn the ends down into the post instead of leaving a
+        # square shoulder behind the dark track.
+        end = .0035
+        run = []
+        for x in (a, a+end, b-end, b):
+            tuck = .0024 if abs(x) > .431 else 0.
+            run.append(np.column_stack((np.full(len(profile), x), profile+[tuck,tuck])))
+        section(part("PaintedIvory", "HeaderStrip"), run)
     for side in (-1,1):
         part("WindowTaupe", "StripJoint").box((side*.2671,HEADER[1]-.020,HEADER[2]+.003),(.0005,.027,.007))
         screw(part, np.array([side*.415, HEADER[1]-.020, HEADER[2]-.001]), -Z, .0023)
@@ -303,7 +309,7 @@ def blade(part, acrylic, side, deployed):
     v = np.sin(yaw)*side*X+np.cos(yaw)*Y
     w = np.cross(u,v)
     down = np.cos(tilt)*v + side*np.sin(tilt)*w
-    hinge = part("BlackGloss", "VisorHinges")
+    hinge = part("HingeResin", "VisorHinges")
     hinge.box(heel, (.020,.010,.004),.001,2)
     hinge.bar(pivot, p, .006, 14)
     hinge.bar(pivot+.002*Z,pivot-.006*Z,.0068,16)
@@ -312,8 +318,12 @@ def blade(part, acrylic, side, deployed):
         # Small pale maker plate on the fixed face of the port clamp.
         part("Ivory", "ClampPlate").box(p-.0124*v-.0004*w, (.011,.0007,.007),
                                          .0003,1,(u,v,w))
-    part("Chrome", "PivotPin").bar(p-.011*v,p-.012*v,.0026,16)
-    rail = part("VisorRail")
+    part("Chrome", "PivotPin").bar(p-.011*v,p-.013*v,.0026,12)
+    if side < 0:
+        # Lock screw in the lower corner of the slider block.
+        pin = p-.009*u-.007*w
+        part("Chrome","PivotPin").bar(pin-.011*v,pin-.012*v,.0023,10)
+    rail = part("SatinRail","VisorRail")
     rail.box(p+.141*u, (.254,.014,.015),.003,3,(u,v,w),.0015)
     rail.box(p+.143*u+.006*v, (.236,.008,.018),.003,2,(u,v,w),.001)
     groove = p+.137*u-.00755*v
@@ -338,6 +348,12 @@ def blade(part, acrylic, side, deployed):
     turn = .70 * (tilt - np.radians(17)) if side < 0 else 0.
     lateral = v*np.cos(turn) + side*w*np.sin(turn)
     crown = v*np.sin(turn) - side*w*np.cos(turn)
+    fold = np.sin(turn)
+    if side < 0:
+        start += .001 * fold
+        tip -= .0005 * fold
+        wrap += .00475 * fold
+        lift += .00093 * fold
     for distance, inset in ((start,.001),(start+.003,0.),(tip-.010,0.),(tip-.003,.001),(tip,.002)):
         across, depth = rounded(breadth-2*inset,thickness-2*inset,.002,3).T
         height = lift - side*depth
@@ -350,18 +366,18 @@ def blade(part, acrylic, side, deployed):
         cutback = bias*side*depth if distance <= start+.003 else .12*across
         felt.append(p + np.outer(distance+cutback,u) + np.outer(across+wrap,lateral)
                     + np.outer(height,crown))
-    section(part("PaintedIvory","VisorPad"),felt)
+    section(part("VisorFelt","VisorPad"),felt)
     if side < 0:
         # Small identification plate on the cabin side of the block.
-        hinge_face = p-.01265*v+.002*w
-        part("Ivory","PivotBadge").box(hinge_face,(.011,.0006,.007),.00025,2,(u,v,w))
+        hinge_face = p-.0131*v-.001*w
+        part("Ivory","PivotBadge").box(hinge_face,(.013,.0006,.008),.00025,2,(u,v,w))
         for j in (-1,0,1):
-            mark = hinge_face-.00036*v+j*.0015*w
+            mark = hinge_face-.00055*v+j*.0015*w
             part("HardRubber","PlateMarks/Weave").bar(mark-.004*u,mark+.003*u,.00022,5)
     # One shape in the parked, door and side-window poses.
     # The measured outline includes the bevel. Its sweep follows this inset cut.
-    cut = np.array([[-23.55,19.01],[39,19.01],[39,3],[277.13,3],[277.13,222.10],
-                    [68.72,222.10],[-23.55,153.60]],float)
+    cut = np.array([[-23.55,19.01],[39,19.01],[39,3],[277.13,3],[278.3,222.5],
+                    [70.1,222.10],[-23.55,153.60]],float)
     arc = []
     for j,pt in enumerate(cut):
         r = (11,2,2,8,13,6,8)[j]
@@ -369,12 +385,19 @@ def blade(part, acrylic, side, deployed):
                            pt+r*unit(cut[(j+1)%len(cut)]-pt)],5))
     a,b = .001*np.asarray(arc).T
     contour = p+np.outer(a,u)+np.outer(b,down)
-    acrylic.cap(contour[::side])
+    # The face which can mirror the sky is the upper face when stowed.
+    # The crew sees the cabin side through the folded copilot pane (0405).
+    acrylic.cap(contour[::-side])
     # A polished bevel, not a second absorbing pane. The clips bridge
     # the clear step from the groove to the shoulder of the acrylic.
     face = unit(np.cross(u, down))
-    edge = part("VisorBevel")
+    edge = part("CutAcrylic","VisorBevel")
     edge.sweep(contour, 1., face, section=rounded(.0021, .0011, 0., 0), closed=True)
+    if side < 0:
+        # Small dull rectangular tab on the acrylic below the felt end.
+        tab = p + .249*u + .160*down + .0003*face
+        tag_axis = unit(u + .78*down)
+        part("VisorTab").box(tab, (.010,.0045,.00025), axes=(tag_axis, np.cross(face,tag_axis), face))
     for a in (.042, .248):
         clip = p + a*u + .008*down
         hinge.box(clip, (.018,.011,.006), .001, 2, (u,down,face))
@@ -385,7 +408,7 @@ def build(assembly, rims, deployed):
     part = assembly.group("Cabin/WindowReveals/Windscreen")
     header(part, rims)
     visor = assembly.group("Cabin/Lining")
-    panes = assembly.group("Cabin/Lining", "cabin_glass")("VisorTint", "SunVisors")
+    panes = assembly.group("Cabin/Lining", "cabin_glass")("CabinSmoke", "SunVisors")
     for side, hand in ((-1,"Left"),(1,"Right")):
         post(part, rims, side, hand)
         blade(visor, panes, side, deployed)
@@ -394,7 +417,15 @@ def build(assembly, rims, deployed):
 from surfaces import FINISHES
 
 FINISHES.update({
+    # One neutral smoke filter. The opacity feeds the renderer's pane
+    # absorption curve, not a second filter at the exit face.
+    "CabinSmoke": ((.050,.045,.043), 0., .55, .824),
+    "HingeResin": ((.037,.034,.033),.14,.39),
+    "SatinRail": ((.138,.088,.107),.29,.36),
+    "CutAcrylic": ((.037,.043,.044),.05,.20),
+    "VisorTab": ((.042,.039,.037),0.,.61),
+    "VisorFelt": ((.84,.827,.796),0.,.92),
     "VentBakelite": ((.070,.048,.046),.14,.34),
     "VentCollar": ((.068,.052,.051),.31,.43),
-    "TrackSatin": ((.059,.057,.060),.19,.47),
+    "TrackSatin": ((.080,.075,.074),.16,.44),
 })

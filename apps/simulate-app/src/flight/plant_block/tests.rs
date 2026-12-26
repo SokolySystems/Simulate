@@ -238,3 +238,31 @@ fn a_drone_out_of_reach_hears_neither_sticks_nor_commands() {
         "the link rewinds too"
     );
 }
+
+#[test]
+fn conventional_counters_and_clock_rewind_with_the_plant() -> Result<(), crate::error::AppSimError>
+{
+    let plant = FreeFlightPlant::new_at(
+        FreeFlightVehicle::JsbsimC172,
+        aloft(),
+        HEADING_RAD,
+        FIELD_M,
+        test_utc(),
+    )?;
+    let mut block = PlantBlock::new(plant, WorldSurfaceHandle::new());
+    assert!(block.engine_bank().is_none());
+    block.fit_bank(true);
+    fly(&mut block, 0, 100);
+    let before = block.engine_bank().cloned();
+    let snapshot = block.snapshot();
+    fly(&mut block, 100, 250);
+    let after = block.engine_bank().cloned();
+    assert_ne!(before, after);
+    block.restore(&snapshot);
+    assert_eq!(block.engine_bank(), before.as_ref());
+    fly(&mut block, 100, 250);
+    assert_eq!(block.engine_bank(), after.as_ref());
+    block.fit_bank(false);
+    assert!(block.engine_bank().is_none());
+    Ok(())
+}

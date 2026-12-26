@@ -6,6 +6,7 @@
 //! and Indicate's analog dials pose the pointers the airframe model draws, so
 //! the mechanism owns lag and instrument error and Indicate owns the scale.
 
+mod conventional;
 mod flight_state;
 mod sources;
 

@@ -36,6 +36,8 @@ pub enum ControlChannel {
     GearPosition,
     /// Measured flap angle in degrees, independent of the selector.
     FlapAngle,
+    /// Glove box lid, zero shut to one fully open.
+    GloveBox,
     /// Reading light swivel between vertical and panel settings.
     MapLightAim,
     /// Front bow latch, 0 stowed to 1 swung down, indexed from port.
@@ -91,6 +93,7 @@ impl ControlChannel {
             Some(("gear", "position")) => Self::GearPosition,
             Some(("flap", "angle")) => Self::FlapAngle,
             Some(("latch", side)) => Self::HatchLatch(side_index(side)?),
+            Some(("glove", "box")) => Self::GloveBox,
             Some(("map", "light_aim")) => Self::MapLightAim,
             Some(("gear", "lever")) => Self::GearLever,
             Some(("canopy", "hatch")) => Self::CanopyHatch,
@@ -135,6 +138,7 @@ impl ControlChannel {
             | Self::GimbalPan
             | Self::GimbalRoll
             | Self::GimbalTilt => f64::NAN,
+            Self::GloveBox => cockpit.glove_box_norm.clamp(0., 1.),
             Self::MapLightAim => cockpit.map_light_aim_norm.clamp(0., 1.),
             Self::GearLever => f64::from(u8::from(cockpit.gear_lever_down)),
             Self::HatchLatch(i) => pick(&cockpit.hatch_latch_norm, i).clamp(0., 1.),
@@ -247,6 +251,26 @@ pub(super) fn from_wp3d(authored: &[sim_wp3d::Wp3dControlJoint]) -> Vec<ControlJ
             })
         })
         .collect()
+}
+
+/// The export stage has no mesh inventory. Use the centre and unit direction
+/// of the pin endpoints after switch_panel.py's inclined_fascia mount. The
+/// differential shift along the rail also turns the axis slightly. The open
+/// angle is the lowered survey pose in build_detail.py.
+pub(super) fn lid_matrix(art: &AirframeArticulation) -> DMat4 {
+    ControlJoint {
+        channel: ControlChannel::GloveBox,
+        origin: DVec3::new(0.38494475, 0.6022803798523253, -0.10526262999055992),
+        axis: DVec3::new(
+            0.999682201376875,
+            0.02517716006460065,
+            -0.0012676203559207468,
+        ),
+        per_unit: 98_f64.to_radians() + 0.087,
+        rest: 0.,
+        slides: false,
+    }
+    .matrix(art)
 }
 
 #[cfg(test)]
