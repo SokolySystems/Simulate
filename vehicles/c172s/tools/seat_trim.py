@@ -111,9 +111,9 @@ def leather(u, v, across, half, base):
     return u, v, pad + bead + .0012*gather - depth
 
 
-def cushion(mesh, centre, width, length, depth, back=False, fleece=False, binding=None):
+def cushion(mesh, centre, width, length, depth, back=False, fleece=False, binding=None, frame=BACK):
     """Closed cushion with a rolled edge. The covering follows the crown into each fold."""
-    a, b, n = BACK if back else (X, Y, Z)
+    a, b, n = frame if back else (X, Y, Z)
     half = np.array([width, length]) * .5
     radius = .071
     across = -.084 if back else .079
@@ -159,7 +159,7 @@ def cushion(mesh, centre, width, length, depth, back=False, fleece=False, bindin
             shoulder = shoulder**2 * (3 - 2*shoulder)
             inner = np.clip((u+.075)/(.075+half[0]), 0., 1.)
             u -= .092 * shoulder * inner
-            v -= (.028 + .044*inner**2) * shoulder
+            v -= (.032 + .059*inner**2) * shoulder
     else:
         u, v, pad = leather(u, v.copy(), across, half, not back)
     edge = np.clip(1 - rim / .054, 0, 1)
@@ -220,6 +220,19 @@ def cushion(mesh, centre, width, length, depth, back=False, fleece=False, bindin
                 shift -= fullness * (1-outside) * (1. - .6*inside**3)
                 shift -= .082 * np.exp(-((t-.045)/.127)**2) * inside**1.5
                 shift += .012 * np.exp(-((t-.232)/.035)**2) * inside
+                # Gather at the shoulder, above the straight fall of the skirt.
+                shift -= .016 * np.exp(-((t-.133)/.051)**2) * inside
+                # Full fleece over the front of the shoulder. Tuck the
+                # rear skirt behind the frame below the lumbar pad.
+                face = (vertices-centre) @ n
+                shift += .031*np.exp(-((t-.145)/.095)**2) * np.clip((face+.052)/.105, 0., 1.)
+                shift -= .044*np.exp(-((t+.141)/.094)**2)*inside**2
+                shift += .012*np.exp(-((t-.042)/.041)**2)*inside
+            else:
+                # The pilot cover wraps behind the outer bolster in 0399.
+                shift -= .033 * np.exp(-((t-.089)/.192)**2) * outside**2
+                vertices = vertices - np.outer(outside**3 * .014*np.exp(-((t-.105)/.197)**2), X)
+                vertices -= np.outer(.009*np.clip((t-.217)/.047, 0., 1.), b)
             return vertices + np.outer(shift, Y)
 
         points = [wrap(layer) for layer in points]
@@ -329,22 +342,23 @@ def bound_edge(mesh, ring, normal):
     mesh.loft(np.stack(loops, axis=1), closed=True)
 
 
-def headrest(part, back, height):
+def headrest(part, back, height, frame=BACK, lift=0.):
     """An oval drum with slightly flattened underside and piped end panels."""
     # A single crown is weak evidence for the track stop. Keep the
     # mounting centred on the rails and set the two headrest stems.
+    _, up, ahead = frame
     front = back[1] > -.9
     extension = (-.012 if back[0] < 0 else -.046) if front else (.001 if back[0] > 0 else -.036)
     for dx in (-.064, .064):
-        base = back + dx * X + (.5 * height - .035) * UP
-        part("Chrome").bar(base, base + (.097 + extension) * UP, .006, 10)
-        part("Charcoal").bar(base + .030 * UP, base + .041 * UP, .011, 12)
-    head = back + (.5 * height + .063 + extension) * UP
+        base = back + dx * X + (.5 * height - .035) * up
+        part("Chrome").bar(base, base + (.097 + extension + lift) * up, .006, 10)
+        part("Charcoal").bar(base + .030 * up, base + .041 * up, .011, 12)
+    head = back + (.5 * height + .063 + extension + lift) * up
     c, s = circle(32)
     # Squeeze the lower rear quarter against the posts. Small radial gathers
     # die out a few centimetres inboard of the welt.
     flat = np.maximum(s, -.84 + .10 * c)
-    section = np.outer(.061 * c - .008 * s, AHEAD) + np.outer(.069 * flat, UP)
+    section = np.outer(.061 * c - .008 * s, ahead) + np.outer(.069 * flat, up)
     angle = np.arctan2(s, c)
     gather = ((.017 * np.cos(13 * angle + 3 * c) + .012 * np.sin(17 * angle))
               * (.68 - .58 * s))[:, None]
@@ -353,9 +367,9 @@ def headrest(part, back, height):
         # The welt in 0400 runs along a flattened rear panel, with
         # the forward arc slightly fuller at the shoulder.
         head += .0026 * np.sign(back[0]) * X + .004 * Y - .009 * Z
-        face = (.062 if back[0] < 0 else .076) * c - .006 * s
-        flat_back = (-.049 if back[0] < 0 else -.054) + .001 * s
-        section = np.outer(np.maximum(face, flat_back), AHEAD) + np.outer((.074 if back[0] < 0 else .085) * flat, UP)
+        face = (.062 if back[0] < 0 else .068) * c - .006 * s
+        flat_back = (-.049 if back[0] < 0 else -.055) + .001 * s
+        section = np.outer(np.maximum(face, flat_back), ahead) + np.outer((.074 if back[0] < 0 else .083) * flat, up)
     profile = [(.128, .10), (.127, .33), (.126, .71), (.124, .89), (.120, .95),
                (.115, .98), (.106, 1.), (.073, 1.035), (.039, 1.046)]
 
@@ -387,13 +401,15 @@ def headrest(part, back, height):
 
 def webbing(part, curve, guide, width, finish="Strap", warp=False):
     """Sweep 1.2 mm webbing. The two lighter woven bands follow its twist."""
-    profile = rounded(width, .0012, .00045, 2)
+    # Two points on each 0.45 mm quarter turn keep the selvage
+    # closed without an extra longitudinal strip on the chamfer.
+    profile = rounded(width, .0012, .00045, 1)
     if warp:
         # Split the broad faces on the warp boundaries. Otherwise the
         # diagonal of a twisted web cuts through the narrower stripes.
         loom = np.array([.01125, .00475, -.00475, -.01125])
         land = np.column_stack((loom, np.full(4, .0006)))
-        profile = np.vstack((profile[:3], land, profile[3:9], -land, profile[9:]))
+        profile = np.vstack((profile[:2], land, profile[2:6], -land, profile[6:]))
     part(finish).sweep(curve, 1., guide, section=profile)
     if warp:
         for offset in (-.008, .008):
@@ -403,8 +419,9 @@ def webbing(part, curve, guide, width, finish="Strap", warp=False):
 
 def belt(part, path, finish="Strap", guide=X, width=.038):
     """Form a strap over a padded surface."""
-    curve = smooth_curve(path, 21, samples_per_seg=24)
+    curve = smooth_curve(path, 21 if len(path) >= 6 else 13, samples_per_seg=24)
     webbing(part, curve, guide, width, finish, finish == "Strap" and guide is X)
+    return curve
 
 
 def shoulder(part, side, station, guide, latch, offset):
@@ -414,14 +431,19 @@ def shoulder(part, side, station, guide, latch, offset):
     x = -.0285 * side
     start = plate(x, slot_axis(x), 0.) - FLOOR_FRAME
     if side < 0:
-        lower = [(-.143, station-.299, .218), (-.169, station-.262, .161),
-                 (-.220, station-.218, .065), (-.262, station-.167, -.053),
-                 (-.282, station-.143, -.129)]
+        lower = [(-.143, station-.317, .218), (-.162, station-.286, .161),
+                 (-.212, station-.226, .065), (-.257, station-.150, -.053),
+                 (-.282, station-.131, -.129)]
     else:
-        lower = [(.115, station-.346, .197), (.128, station-.304, .160),
-                 (.145, station-.276, .129),
+        lower = [(.114, station-.346, .198), (.129, station-.308, .157),
+                 (.146, station-.275, .119),
                  (.166, station-.238, .072), (.240, station-.187, -.037),
                  (.305, station-.158, -.130)]
+    # Turn through the guide onto the shoulder. Avoid a free span
+    # between two distant control points as the back is reclined.
+    if side > 0:
+        lower[0] = guide + [.004, .015, -.034]
+        lower[1] = .52*lower[0] + .48*np.array(lower[2])
     contact = smooth_curve([guide, *lower, latch], 16, samples_per_seg=24)
     # Vertical through the plate, then a straight span. Roll away from
     # the slot angle as the two inner selvages pass each other.
@@ -429,35 +451,62 @@ def shoulder(part, side, station, guide, latch, offset):
     # At independent aft settings each strap bears against the edge of
     # the other web. Break its straight line once at that contact.
     t = np.linspace(0., 1., len(span))
-    span[:, 1] -= side*.60*max(0., offset-.006)*np.minimum(t, .84*(1.-t))
+    span[:, 1] -= side*.60*max(0., offset+.013)*np.minimum(t, .84*(1.-t))
     curve = np.vstack((start+.010*Z, start-.004*Z, span[:-1], contact))
     twist = np.r_[.30, .30, .30, .012, .035, np.linspace(.03, 0., 5), np.linspace(0., .58, len(contact))]
     if side > 0:
         twist[6:10] = np.linspace(.05, .12, 4)
-        twist[10:] = np.linspace(.12, -.12, len(contact))
+        twist[10:] = np.linspace(.12, -.24, len(contact))
+    else:
+        # The lap tongue turns the last few centimetres edge-on.
+        twist[-4:] += np.array([.02, .19, .40, .61])
     webbing(part, curve, X-side*twist[:, None]*Y, .045, warp=True)
 
 
-def restraints(part, side, front, station, offset=0.):
+def reclined(point, station, angle):
+    """Rotate the back and post fittings together about the transverse pivot."""
+    centre = np.array([0., station-.269, -.245])
+    c, s = np.cos(angle), np.sin(angle)
+    return centre + (np.asarray(point)-centre) @ np.array([[1,0,0],[0,c,s],[0,-s,c]])
+
+
+def restraints(part, side, front, station, offset=0., angle=0., lift=0.):
     """Fit the sliding front harness or the fixed rear lap and shoulder hardware."""
     if front:
         port = side < 0
-        guide = np.array([-.130, station-.340, .269] if port else [.110, station-.368, .236])
-        latch = np.array([-.313, station-.118, -.176] if port else [.367, station-.132, -.189])
+        # The ring hangs from a short swinging arm at the inboard post.
+        drop = np.clip(-lift/.008, 0., 1.)
+        guide = np.array([-.130, station-.340, .269] if port else
+                         [.110, station-.350+.004*drop, .229-.025*drop])
+        guide = reclined(guide + lift*UP, station, angle)
+        latch = np.array([-.316, station-.108, -.176] if port else [.367, station-.119, -.192])
         shoulder(part, side, station, guide, latch, offset)
         # The rounded guide returns to a collar on the inboard headrest post.
         u, v = circle(20)
-        across = X + (.36 if port else .51)*Z
-        along = Y + (-.55 if port else .29)*Z
+        across = X + (-.14 if port else .49)*Z
+        along = Y + (.36 if port else .29)*Z
         hoop = guide + np.outer(.041*u, across) + np.outer(.032*v, along)
-        stem = np.array([-.208 if port else .2054, station-(.386 if port else .413), .276])
+        # Locate the collar on the same inner tube as the headrest.
+        base = np.array([-.208 if port else .2054, station-(.347 if port else .370), .001])
+        stem = reclined(base + (.276+lift-.023*drop)*UP, station, angle)
+        # In the lowered setting the return swings round the inboard
+        # shoulder before bending back to the stem.
+        elbow = stem if port else stem - drop*(.092*X+.050*Y+.055*Z)
         trim = part("WindowTaupe")
-        trim.sweep(hoop, .008, Z, 8, closed=True)
-        trim.bar(guide + side*.041*across, stem, .007, 8)
-        trim.bar(guide-.032*along, stem-.006*UP, .005, 8)
+        trim.sweep(hoop, 1., Z, closed=True, section=rounded(.017, .011, .003, 1))
+        if np.linalg.norm(elbow-stem) > .001:
+            trim.bar(elbow, stem, .007, 8)
+        # The two legs meet at the rear tangent as the ring swings down.
+        heel = guide-.032*along
+        neck = guide + side*.041*across
+        trim.bar(neck, (1.-drop)*elbow + drop*heel, .007, 8)
+        trim.bar(heel, elbow-.006*UP, .006, 8)
         trim.bar(stem-.006*UP, stem+.006*UP, .014, 12)
-        belt(part, [(side*.045, station-.157, -.238), (side*.068, station-.128, -.210),
-                    (side*.160, station-.092, -.203), latch], "Strap", Y, .044)
+        # Take up the slack across the crown of the pilot cushion.
+        # Opposite, the loose lap web lies in the angle of the back.
+        crown = (-.178, station-.084, -.180) if port else (.175, station-.139, -.204)
+        lap = belt(part, [(side*.045, station-.157, -.238),
+                          (side*.068, station-.128, -.210), crown, latch], "Strap", Y, .044)
         axis = unit(side*1.04*X-Z-.10*Y)
         flat = unit(np.cross(axis, Y+1.12*side*X))
         normal = np.cross(flat, axis)
@@ -474,6 +523,14 @@ def restraints(part, side, front, station, offset=0.):
             end = latch+sign*.024*flat
             metal.bar(end-.009*axis, end+.014*axis, .0035, 8)
         metal.bar(latch-.024*flat, latch+.024*flat, .0035, 8)
+        # Rolled tongue ends and the keeper on the returned lap web.
+        for sign in (-1, 1):
+            end = latch + sign*.020*flat + .011*axis
+            metal.bar(end-.002*normal, end+.003*normal, .006, 10)
+        along = unit(lap[-2]-lap[-4])
+        face = unit(np.cross(along, Y))
+        part("Brushed").box(lap[-3], (.004,.046,.004), .001, 1,
+                            (along, np.cross(face, along), face))
     else:
         # The two loose tongues rest at different distances from the bolster.
         offset = .096 if side < 0 else 0.
@@ -624,7 +681,8 @@ def support(part, x, station):
     part("Scuffed").box((side*.254, station-.012, -.394), (.362, .377, .029), .010, 4, bevel=.005)
 
 
-def seat_pair(assembly, front, pilot_advance=0., passenger_advance=0.):
+def seat_pair(assembly, front, pilot_advance=0., passenger_advance=0.,
+              passenger_recline=0., passenger_lift=0.):
     """Install a complete seat in its rail frame. Only the carriage uses the detent."""
     path = "Cabin/" + ("FrontSeats" if front else "RearBench")
     group = assembly.group(path)
@@ -648,21 +706,26 @@ def seat_pair(assembly, front, pilot_advance=0., passenger_advance=0.):
             y = -.186 + pilot_advance if side < 0 else -.161 + passenger_advance
         x = side * (.225 if front else .168)
         back = np.array([x, y - .304, .001] if front else [x, -1.054, -.020])
+        angle = np.radians(passenger_recline) if front and side > 0 else 0.
+        lift = passenger_lift if front and side > 0 else 0.
+        up = np.cos(angle)*UP - np.sin(angle)*AHEAD
+        frame = (-X, up, np.cross(up, X))
         if front:
+            back = reclined(back, y, angle)
             support(part, x, y)
             cushion(part("Sheepskin"), back, .419, height, .122, back=True, fleece=True,
-                    binding=part("FurBinding"))
+                    binding=part("FurBinding"), frame=frame)
             cushion(part("SeatPile"), np.array([side*.254, y, -.330]), .405, .479, .171,
                     fleece=True)
         stem = back.copy()
         if front:
             stem[0] = -.272 if side < 0 else .2694
-            stem[1] -= .043 if side < 0 else .070
+            stem -= (.043 if side < 0 else .066) * (np.cos(angle)*Y + np.sin(angle)*Z)
         else:
             stem[0] = .240 if side > 0 else -.176
             stem[1] += .010 if side > 0 else .052
-        headrest(part, stem, height)
+        headrest(part, stem, height, frame, lift)
         # The near guide is higher. As both seats travel aft it takes
         # up longitudinal slack sooner than the other guide.
         offset = passenger_advance - pilot_advance - .16*min(0., passenger_advance)
-        restraints(part, side, front, y, offset)
+        restraints(part, side, front, y, offset, angle, lift)

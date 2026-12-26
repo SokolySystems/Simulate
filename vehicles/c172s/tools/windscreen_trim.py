@@ -51,8 +51,8 @@ def cover_edges(side):
     if side < 0:
         # The door-side edge of the port moulding sweeps more slowly
         # into the header. Keep the tangency at the rail screw.
-        top = bezier([elbow[-1], (464,171,678), (456.6,207,782),
-                      (422,235,798)], 9)
+        top = bezier([elbow[-1], (464,171,678), (457,207,782),
+                      (422,235,805)], 9)
     scale = .001*np.array([side, 1, 1])
     return (np.vstack((front, cheek[1:], nose[1:]))*scale,
             np.vstack((rear, elbow[1:], top[1:]))*scale)
@@ -174,7 +174,13 @@ def pod(part, side, edge):
     if side > 0:
         # Draw in the inside cheek where the parked visor passes the
         # plinth. Preserve the tangent at the screw and the socket rim.
-        ellipse += np.outer(np.maximum(np.cos(t),0.)**2,.021*(X+.22*Y-.105*Z))
+        cheek = np.maximum(np.cos(t), 0.)**2
+        ellipse += np.outer(cheek, .027*X + .008*Y + .003*Z)
+        # The lower return meets the wing cap along its underside.
+        # Haul in the apron under the outlet without raising the screw.
+        under = np.maximum(np.sin(t), 0.)**2
+        ellipse += np.outer(under, .006*X - .011*Y + .019*Z)
+        ellipse += np.outer(.016*under*cheek, Z)
         fixing = np.array([.5094,.3752,.8168])+drop*Z
         tangent = unit(fixing-flange-n*((fixing-flange)@n))
         radius = (fixing-flange)@tangent
@@ -250,29 +256,33 @@ def bracket(part, side):
 def blade(part, acrylic, side, deployed):
     """Separate knuckle, grooved slider and clipped acrylic sheet about the same two axes."""
     heel = bracket(part, side)
-    # Survey settings of the ball joints. Origins in station millimetres,
-    # followed by the two rod angles and the rotation of the acrylic.
+    # Carriage travel inboard from the bracket datum (mm), arm azimuth
+    # and depression, then extrusion yaw, dip and pane tilt (degrees).
+    # 0403, 0405 and 0399 are survey poses only. The sockets and the
+    # 23.5 mm link between their centres are common to every setting.
     if side < 0:
-        spec = (368.76,315.26,782.36,-98.77,-1.82,107.46) if deployed is True else (
-            367.57,343.86,793.06,-3.31,-1.06,17.10)
+        spec = (-6.14, -91.89, 54.03, -99.51, -2.34, 108.09) if deployed is True else (
+            7.06, -0.99, 27.57, -2.97, -0.99, 16.92)
     elif deployed == "folded":
-        spec = (352.23,324.05,782.77,-.97,-4.56,137.68)
+        spec = (9.20, -64.87, 52.63, -0.76, -4.80, 137.85)
     elif deployed == "door":
-        spec = (364.38,332.47,786.55,1.68,-3.85,33.88)
+        spec = (7.30, -35.83, 45.17, -2.53, -5.04, 34.89)
     elif deployed:
-        spec = (364.99,325.82,787.73,-1.75,-3.50,34.71)
+        spec = (-2.65, -69.81, 38.50, -1.80, -3.39, 35.29)
     else:
-        spec = (367.27,333.04,787.64,1.44,-3.63,18.)
-    x,y,z = spec[:3]
-    yaw,dip,tilt = np.radians(spec[3:])
-    p = heel + .001*np.array([side*(x-375),y-318,z-802.3])
+        spec = (3.30,-22.,41.,1.44,-3.63,18.)
+    azimuth, drop, yaw, dip, tilt = np.radians(spec[1:])
+    pivot = heel - side * .001 * spec[0] * X
+    radial = side*np.sin(azimuth)*X + np.cos(azimuth)*Y
+    p = pivot + .0235*(np.cos(drop)*radial - np.sin(drop)*Z)
     u = np.cos(dip)*(-side*np.cos(yaw)*X+np.sin(yaw)*Y)+np.sin(dip)*Z
     v = np.sin(yaw)*side*X+np.cos(yaw)*Y
     w = np.cross(u,v)
     down = np.cos(tilt)*v + side*np.sin(tilt)*w
     hinge = part("BlackGloss", "VisorHinges")
-    hinge.bar(heel, p, .007, 16)
-    hinge.bar(heel+.002*Z,heel-.006*Z,.010,20)
+    hinge.box(heel, (.033,.011,.004),.001,2)
+    hinge.bar(pivot, p, .006, 14)
+    hinge.bar(pivot+.002*Z,pivot-.006*Z,.0085,16)
     hinge.box(p,(.032,.023,.024),.004,3,(u,v,w),.002)
     part("Chrome", "PivotPin").bar(p-.011*v,p-.012*v,.0026,16)
     rail = part("VisorRail")
@@ -283,18 +293,18 @@ def blade(part, acrylic, side, deployed):
     for j in (-1,1):
         rail.bar(groove-.082*u+j*.002*w,groove+.082*u+j*.002*w,.00065,6)
     if side > 0:
-        b = p+.060*u
+        b = p+.054*u
         part("Chrome", "Stud").bar(b,b-.018*v,.0015,10)
-        part("Red", "VisorKnob").bar(b-.014*v,b-.021*v,.005,16)
+        part("Red", "VisorKnob").bar(b-.014*v,b-.022*v,.005,16)
     # The white felt folds over the tip of the extrusion. Its inner
     # edge runs on the bias across the groove in 0403 and 0404.
     felt = []
     if side < 0:
-        start, tip, breadth, thickness = .253, .286, .0125, .015
-        wrap, lift = -.007, .007
+        start, tip, breadth, thickness = .253, .2875, .0125, .015
+        wrap, lift = -.007 - .004*np.sin(.5*tilt)**2, .008 - .0003*np.sin(.5*tilt)**2
     else:
-        start, tip, breadth, thickness = .257, .284, .016, .014
-        wrap, lift = .007, .006
+        start, tip, breadth, thickness = .252, .287, .020, .011
+        wrap, lift = .001 + .010*np.sin(.5*tilt)**2, .0095
     # The pile folds with the leaf on the left. Its free edge turns
     # partway round the slider while the base is caught under the screw.
     turn = .70 * (tilt - np.radians(17)) if side < 0 else 0.
@@ -306,7 +316,7 @@ def blade(part, acrylic, side, deployed):
         # A flap rolls over the end of the bar. Limit the bias to
         # keep the cut underneath the first straight section.
         turn_in = np.clip(.5 - across / breadth, 0., 1.)
-        height -= .005*max(0.,(.277-distance)/.03)*turn_in
+        height -= (.005 if side < 0 else .008)*max(0.,(.277-distance)/.03)*turn_in
         height -= .0025*max(0.,(distance-tip+.010)/.010)**2
         bias = 1.12 if side < 0 else 1.25
         cutback = bias*side*depth if distance <= start+.003 else .12*across
@@ -315,14 +325,15 @@ def blade(part, acrylic, side, deployed):
     section(part("PaintedIvory","VisorPad"),felt)
     if side < 0:
         # Small identification plate on the cabin side of the block.
-        hinge_face = p-.0124*v+.004*w
+        hinge_face = p-.01265*v+.002*w
         part("Ivory","PivotBadge").box(hinge_face,(.011,.0006,.007),.00025,2,(u,v,w))
         for j in (-1,0,1):
             mark = hinge_face-.00036*v+j*.0015*w
             part("HardRubber","PlateMarks/Weave").bar(mark-.004*u,mark+.003*u,.00022,5)
     # One shape in the parked, door and side-window poses.
-    cut = np.array([[-25.02,19.01],[39,19.01],[39,3],[281.3,3],[281.3,222.06],
-                    [68.39,222.06],[-25.02,153.86]],float)
+    # The measured outline includes the bevel. Its sweep follows this inset cut.
+    cut = np.array([[-23.55,19.01],[39,19.01],[39,3],[277.13,3],[277.13,222.10],
+                    [68.72,222.10],[-23.55,153.60]],float)
     arc = []
     for j,pt in enumerate(cut):
         r = (11,2,2,8,13,6,8)[j]
@@ -331,6 +342,14 @@ def blade(part, acrylic, side, deployed):
     a,b = .001*np.asarray(arc).T
     contour = p+np.outer(a,u)+np.outer(b,down)
     acrylic.cap(contour[::side])
+    # A polished bevel, not a second absorbing pane. The clips bridge
+    # the clear step from the groove to the shoulder of the acrylic.
+    face = unit(np.cross(u, down))
+    edge = part("VisorBevel")
+    edge.sweep(contour, 1., face, section=rounded(.0021, .0011, 0., 0), closed=True)
+    for a in (.042, .248):
+        clip = p + a*u + .008*down
+        hinge.box(clip, (.018,.011,.006), .001, 2, (u,down,face))
 
 
 def build(assembly, rims, deployed):

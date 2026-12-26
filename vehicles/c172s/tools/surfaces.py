@@ -150,7 +150,8 @@ FINISHES = {
     "WhiteJewel": ((0.55, 0.54, 0.50), 0.08, 0.14),
     # Translucent finishes: (diffuse_rgb, metallic, roughness, opacity).
     "CoverGlass": ((0.86, 0.90, 0.92), 0.0, 0.04, 0.085),
-    "VisorRail": ((0.071, 0.043, 0.056), 0.68, 0.26),
+    "VisorRail": ((0.092, 0.058, 0.073), 0.46, 0.28),
+    "VisorBevel": ((.025, .033, .034), .06, .18),
     "VisorTint": ((0.0015, 0.0035, 0.0030), 0.0, 0.10, 0.95),
 }
 
