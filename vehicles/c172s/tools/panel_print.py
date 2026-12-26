@@ -98,6 +98,8 @@ def lettering(path, label, width, height):
             widths = (12.3, 11.9, 10.5, 13.0) if "/Row0/" in path else (
                 20., 13.7, 20.6, 16.9, 14.7, 16.1, 16.2, 0., 40.6)
             return widths[index], 5.05 if "/Row0/" in path else 4.78, 0.
+        if "/Row1/" in path and name in {"Button8", "Button9"}:
+            return (4.17 if len(label) > 1 else 2.42), 4.15, 0.
         return (4.6 if len(label) > 1 else 2.95), 4.6, 0.
     if "/Placards/" not in path:
         return None
@@ -107,7 +109,7 @@ def lettering(path, label, width, height):
         row = int(name[7:] or 0)
         width -= (1.6 if row in (3, 5, 6, 7) else 0.)
         return width - .3, (3.98, 1.94, 2.29, 4.10, 3.65, 3.55, 2.36, 2.36, 2.40)[row], 0.
-    if name.startswith("Bus"):
+    if name.startswith("Bus") and name[3:].isdigit():
         i = int(name[-1])
         width = (10.95, 9.55, 11.84, 12.83, 15.74, 9.67, 5.5, 8.8, 13.2, 7.9)[i]
         # Single headings and the two smaller rows over the bus pair

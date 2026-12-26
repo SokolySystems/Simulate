@@ -99,32 +99,58 @@ def rings(part):
             eyes.sweep(path, .002, Y, 5, closed=True)
 
 
+def facing_panel(hatch, rim):
+    """Press the inner cover into the rounded hatch rebate, including the tapered foot."""
+    facing = hatch("CardVinyl", "Facing")
+    # Use sections parallel to the sloping lower edge at the foot.
+    # Gradually level them toward the top, so the ribs stay horizontal.
+    y, z = rim[:, 1:].T
+    h = z + .065*(y-y.mean()) * np.clip(-z/.25, 0., 1.)
+    loops = []
+    ribs = []
+    for level in (h.min()+.005, h.min()+.011, h.min()+.022, h.min()+.039,
+                  -.216, -.175, -.08, .034, .095, .207, .224, .236, .244, h.max()-.005):
+        i = np.flatnonzero((h > level) != (np.roll(h, -1) > level))
+        j = (i+1) % len(rim)
+        t = (level-h[i]) / (h[j]-h[i])
+        ends = rim[i]+t[:, None]*(rim[j]-rim[i])
+        rear, front = ends[np.argsort(ends[:, 1])]
+        # A turned lip on each end lands on the metal inner pressing.
+        edge = min(level-h.min(), h.max()-level)
+        rise = np.clip((edge-.005)/.01, 0., 1.)*.004
+        length = front[1]-rear[1]
+        # The metal return lies 11 mm outside the flange line and
+        # sweeps in rapidly under the lower corners. Keep a bond line.
+        foot = np.clip((-.195-level)/.060, 0., 1.)
+        backing = -.010 + .0046*foot
+        crown = np.clip((level-.10)/.11, 0., 1.)
+        bow = .003*crown + .002*foot
+
+        def land(u, lift):
+            return rear + (front-rear)*(u/length) + lift*X
+        loops.append([land(u, lift) for u, lift in (
+            (.005, backing), (.5*length, backing+bow), (length-.005, backing),
+            (length-.005, .001),
+            (length-.010, .003+rise), (length-.025, .005+rise),
+            (.025, .005+rise), (.010, .003+rise), (.005, .001))])
+        if level in (.034, .095):
+            ribs.append((loops[-1][6], loops[-1][5]))
+    facing.loft(loops[::-1])
+    # Two broad ribs over the flat central field, visible in 0465.
+    for rear, front in ribs:
+        spans = []
+        for u, half in ((.07,.003),(.11,.009),(.89,.009),(.93,.003)):
+            p = rear + u*(front-rear)
+            spans.append([p + dx*X + dz*half*Z for dx,dz in
+                          ((-.002,-1),(.003,-1),(.006,-.7),(.006,.7),(.003,1),(-.002,1))])
+        facing.loft(np.array(spans)[:,::-1])
+
+
 def build(assembly, rim):
     """Lined baggage space behind the bench, with a shelf under the rear glazing."""
     part = assembly.group("Cabin/Baggage")
     jamb(part, rim)
-    # Fabric facing follows the hatch and stops short of its latch and hinge.
-    # Width decreases rapidly below the lower stringer of the new tub.
-    hatch = assembly.group("Airframe/Doors/Baggage/Cabin")
-    facing = hatch("CardVinyl", "Facing")
-    courses = []
-    for z, front, rear in ((-.293, -.421, -.340), (-.266, -.443, -.370),
-                           (-.244, -.457, -.396),
-                           (-.18, -.468, -.417), (-.08, -.474, -.420),
-                           (.06, -.477, -.422), (.226, -.481, -.424),
-                           (.242, -.478, -.422)):
-        courses.append([(x+d, y, z) for x,y,d in ((rear,-1.58,0.), (front,-1.214,0.),
-                        (front,-1.214,.003), (rear,-1.58,.003))])
-    facing.loft(courses[::-1])
-    # Pair of horizontal pressed lands seen on the inside of the hatch in 0465.
-    for height in (.034, .095):
-        spans = []
-        for u, h in ((0.,.003),(.014,.009),(.264,.009),(.278,.003)):
-            y = -1.532+u
-            x = np.interp(height, [-.08,.06,.226],[-.420,-.422,-.424])-.15*u-.006
-            spans.append([(x+dx,y,height+dz) for dx,dz in
-                          ((-.004,-h),(.003,-h),(.006,-.7*h),(.006,.7*h),(.003,h),(-.004,h))])
-        facing.loft(np.array(spans)[:,::-1])
+    facing_panel(assembly.group("Airframe/Doors/Baggage/Cabin"), rim)
     carpet = part("Carpet")
     mid = (REAR + FRONT) / 2
     # The carpet wraps over a thin pan. Relieve the underside near FS108
@@ -136,8 +162,12 @@ def build(assembly, rim):
             ((0., BOTTOM), (.004, BOTTOM), (.007, .065),
              (.007, LEDGE), (0., LEDGE), (0., .065))]
     carpet.brow([[(x, y, z) for x, z in wall[1:] + wall[:1]] for y in (FRONT, REAR)], hard_sides=True)
-    carpet.box((0, FRONT + .0035, (LEDGE + BOTTOM) / 2),
-               (2 * HALF + .012, .008, LEDGE - BOTTOM))
+    # Carry the bulkhead carpet all the way to the flared hatch jamb.
+    # The floor is narrower than the shelf by 2 3/4 inches per side.
+    carpet.loft([[(x, y, z) for x, z in (
+        (-HALF-.002, BOTTOM), (-.427, .065), (-.427, LEDGE),
+        (.427, LEDGE), (.427, .065), (HALF+.002, BOTTOM))]
+        for y in (FRONT-.0005, FRONT+.0075)])
     # Terminate in a thin tongue under the forward lip of the parcel
     # deck at Y -1365. No second top face under the rear window.
     liner = part("Liner")

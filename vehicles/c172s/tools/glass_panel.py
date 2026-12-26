@@ -376,7 +376,7 @@ def sheet_breakers(assembly):
             part("BluedSteel").loft([c - d*Y + r*hexagon for d, r in (
                 (.0008, .00755), (.0038, .00755), (.00435, .00695))])
             collar.loft([c - d*Y + r*hexagon for d, r in (
-                (.00366, .00762), (.00391, .00759), (.00418, .00724), (.00418, .0069))], True)
+                (.00366, .00743), (.00391, .00741), (.00418, .00717), (.00418, .0069))], True)
             collar.revolve(c, -Y, [(.0038, .0065), (.0042, .00655),
                                    (.0046, .00628), (.005, .00636),
                                    (.00522, .0056), (.004, .0051)], 14, True)
@@ -385,7 +385,7 @@ def sheet_breakers(assembly):
             reach = c[1] - face[1]
             part("BreakerCap", "HardRubber").revolve(face, Y, [
                 (.00012, .00335), (-.00038, .00380), (-.00046, .00430), (.00009, .00483),
-                (.00076, .00497), (.00152, .00494), (.00214, .00441),
+                (.00076, .00497), (.00181, .00441),
                 (reach - .0051, .00441)], 20)
             collar.revolve(c, -Y, [(.0044, .00567), (.00546, .00563),
                                     (.00586, .00531), (.00586, .00447)], 16, seated=True)
@@ -400,9 +400,11 @@ def breaker_legend(assembly, path, title, row, i):
     """0394 and 0408. The strip spacing changes between COM2 and GPS1."""
     upper = ((-468.05, 14), (-450, 14), (-430.59, 13), (-410.74, 15))
     lower = ((-471.43, 20.7), (-450.69, 16), (-429.78, 21.3), (-408.94, 18.38),
-             (-386.54, 17.84), (-365.8, 18), (-343.95, 18), None, (-306.98, 42.82))
+             (-386.54, 17.84), (-365.8, 18), (-343.43, 18.14), None, (-306.40, 42.27))
     x, width = (upper if row == 0 else lower)[i]
     z = .02655 if not row else MM * (-5.12 + .0046 * (x + 470))
+    if row and i >= 6:
+        z -= .0003
     text = "-- SPARES --" if title == "SPARES" else title
     name = path + "Label"
     # The lettering follows the bend in the tape. A flat XPDR tile
@@ -429,7 +431,7 @@ def breaker_legend(assembly, path, title, row, i):
     # Continuous matte backing visible between the inscriptions.
     if i == 0:
         strip = assembly.group(panel.FASCIA + "/Breakers")("HardRubber", "LabelStrips")
-        stations = (-486, -452, -395, -360, -329, -280.35, -279.45) if row else (-480, -401)
+        stations = (-486, -452, -395, -360, -329, -279.1, -278.15) if row else (-480, -401)
         profile = []
         for station in stations:
             sx = station * MM + .0019

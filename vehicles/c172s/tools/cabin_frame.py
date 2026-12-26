@@ -487,11 +487,18 @@ def apron(part, path, side):
     zz = .218 + (cz+b-.218)*(top-.218)/(.629-.218)
     # The aft post rakes forward under the new single-piece backlight.
     u = np.maximum(u, jamb(zz))
+    if side < 0:
+        # Tuck the aft end above the baggage head binding and behind
+        # the port wall. End the low skirt before the hatch rebate.
+        turn = np.clip((-u-1.072)/.112, 0., 1.)
+        zz = np.maximum(zz, .218 + .075*turn)
     x = rail(u)[0]-.008-.009*np.exp(-((zz-.241)/.056)**2)
     # Tuck the sill behind the rolled edge of the sidewall. Its half-width
     # is constant to the bench shoulder, then tapers aft by 120 mm/m.
     belt = .494 - .120*.040*np.logaddexp(0., (-u-.797)/.040)
     x += (belt-x)*np.clip((.325-zz)/.085, 0., 1.)
+    if side < 0:
+        x = np.maximum(x, .431 * turn * np.clip((.345-zz)/.048, 0., 1.))
     land = to_model(np.column_stack((side*x,u,zz)))
     closed(part("RailPaint","QuarterApron"),np.stack(
         (path,land,land+.004*side*X,path+.004*side*X),axis=1),(0,1,2,3))

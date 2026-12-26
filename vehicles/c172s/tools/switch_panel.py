@@ -275,9 +275,14 @@ def ignition(assembly, part):
         radial = np.cos(a) * X + np.sin(a) * Z
         along = np.sin(a) * X - np.cos(a) * Z
         key = PATH + "Ignition" + text
-        assembly.display(key, np.zeros(3), .00245 * len(text) + .001, .004, text)
+        # The two words sit closer to the flats than the single letters.
+        dx, dr, span, height = {"BOTH": (.00010, -.00140, .0097, .00425),
+                                "START": (.00039, -.00173, .0124, .0042)}.get(
+                                    text, (0., 0., .00245*len(text)+.001, .004))
+        assembly.display(key, np.zeros(3), span, height, text)
         points = assembly.meshes[key].points[0]
-        points[:] = p - .0013 * Y + .01845 * radial - .00152 * Z + np.outer(points[:, 0], along) + np.outer(points[:, 2], radial)
+        line = p - .0013*Y + (.01845 + dr)*radial - .00152*Z
+        points[:] = line + np.outer(points[:, 0]+dx, along) + np.outer(points[:, 2], radial)
 
 
 def bank_face(z):
@@ -295,23 +300,23 @@ def bank_text(assembly, name, text, x, z, width, height):
 def switches(assembly, part):
     ignition(assembly, part)
     for x in (-.40082, -.39182):
-        rocker(part, x, -.06895, .0083, .02835, "Orange")
-    label(assembly, "Master", "MASTER", -.39761, -.04867, .022, .005)
-    bank_text(assembly, "Battery", "ALT  BAT", -.39796, -.09849, .023, .0046)
+        rocker(part, x, -.06978, .0083, .02895, "Orange")
+    label(assembly, "Master", "MASTER", -.39804, -.04952, .0214, .005)
+    bank_text(assembly, "Battery", "ALT  BAT", -.39812, -.09978, .0227, .0045)
     label(assembly, "MasterOn", "ON", -.41831, -.06672, .012)
     # Match the label plane separately from the ends of the switches.
     # The printed strip projects slightly more at the bottom.
     up = (Z + .046 * Y) / np.hypot(1., .046)
-    part("Crackle", "SwitchStrip").box((-.257, bank_face(-.075) + .00424, -.075),
-                                       (.244, .008, .089), .003, 3, (X, np.cross(up, X), up), .001)
+    part("Crackle", "SwitchStrip").box((-.2608, bank_face(-.073) + .00424, -.073),
+                                       (.2516, .008, .093), .001, 3, (X, np.cross(up, X), up), .00035)
     # Drill centres and front faces in the inclined rail frame, mm.
     # G5 is a taller black plunger. The far-right ELT seat drops 2 mm.
-    caps = ((-374.52, 588.06, -52.75), (-353.93, 587.96, -52.82), (-333.41, 588.38, -52.74),
-              (-312.93, 588.5, -52.93), (-292.59, 588.93, -52.76), (-271.58, 589.28, -52.97),
+    caps = ((-374.52, 588.06, -52.75), (-353.93, 587.96, -52.82), (-332.6, 588.38, -53.16),
+              (-311.78, 588.5, -53.56), (-291.31, 588.93, -53.57), (-270.7, 589.28, -53.18),
               (-251.27, 585.29, -52.54), (-210.26, 588.46, -53.74), (-189.88, 587.96, -53.96),
               (-169.72, 587.93, -55.43))
-    titles = ((-374.4, -41.21), (-353.94, -41.31), (-334.76, -39.2),
-              (-313.87, -39.16), (-293.32, -39.05), (-272.56, -38.38),
+    titles = ((-373.86, -41.64), (-353.32, -41.8), (-334.5, -39.67),
+              (-312.96, -39.45), (-292.78, -39.46), (-271.74, -39.14),
               (-251.86, -38.33), (-210.23, -39.44), (-190.91, -41.3),
               (-169.4, -41.95))
     names = ("FLAP", "INST", "AVN\nBUS 1", "AVN\nBUS 2", "TURN\nCOORD",
@@ -320,25 +325,25 @@ def switches(assembly, part):
         x, face, z = .001 * np.array(caps[i])
         p = np.array([x, bank_face(z) + .0017, z])
         part("Oxide" if i != 6 else "Retainer").bar(p, p - .0036 * Y, .00772, 22)
-        part("SteelNut", "BreakerSeats").revolve(p, -Y, [(.0032, .00679), (.004, .00673),
-                                        (.004, .00525), (.0033, .00525)], 16, True)
+        part("SteelNut", "BreakerSeats").revolve(p, -Y, [(.0032, .0069), (.004, .00678),
+                                        (.0043, .00636), (.00428, .0050), (.0033, .0050)], 16, True)
         length = p[1] - face - .00016
         part("Yoke" if i == 6 else "Bone").revolve(p, -Y, [
-            (.002, .00478), (.0036, .00478), (length - .0012, .00476),
+            (.002, .00478), (length - .0012, .00476),
             (length - .00031, .00471), (length, .00442), (length, .00391),
             (length - .00026, .00398)], 16, seated=True)
         key = PATH + f"Breaker{i}"
-        assembly.display(key, p - (length + .0002) * Y, .006, .005, amps)
+        assembly.display(key, p - (length + .0002) * Y, .00555, .00495, amps)
         if i != 6:
             assembly.metadata[key] = "Bone", "display_surface", (), amps
         title_x, height = titles[i]
-        bank_text(assembly, f"Bus{i}", text, (title_x - .3) * .001, (height + .2) * .001, .017,
-                  .0109 if "\n" in text else .0059)
+        bank_text(assembly, f"Bus{i}", text, (title_x - .3) * .001, (height + .2) * .001,
+                  .0166 if i in (3, 5) else .017, .0107 if "\n" in text else .0053 if i==0 else .0059)
     lighting_switches(assembly, part)
     bank_text(assembly, "AvionicsOn", "ON", -.25082, -.06472, .009, .005)
     rocker(part, -.23355, -.0734, .0145, .030, "Ivory")
     bank_text(assembly, "Avionics", "AVIONICS", -.2328, -.04968, .025, .005)
-    bank_text(assembly, "AvionicsMaster", "MASTER", -.2301, -.1000, .023, .005)
+    bank_text(assembly, "AvionicsMaster", "MASTER", -.23162, -.09986, .0227, .0047)
     for i, text in enumerate(("A/P", "A/P TRIM", "FS 210")):
         p = np.array([(-.2106, -.1901, -.1741)[i], FACE, (-.0938, -.0951, -.0941)[i]])
         part("Red" if i < 2 else "Retainer").bar(p, p - .008 * Y, .0075, 24)
@@ -397,8 +402,8 @@ def lighting_switches(assembly, part):
 
 def utility(assembly, part):
     knobs = (
-        (-.05263, -.06658, None),
-        (-.05258, -.11523, None),
+        (-.05325, -.0671, None),
+        (-.05286, -.11476, None),
         (.28009, -.04485, "CABIN HT"),
         (.27658, -.08604, "CABIN AIR"),
     )
@@ -416,28 +421,33 @@ def utility(assembly, part):
             # Recessed silver end and radiused skirt, seen obliquely
             # in 0407. Keep the inner spindle on the measured axis.
             part("BlackGloss").revolve(tip, -Y, [
-                (-.004, .0119), (-.002, .01257), (.001, .01315), (.003, .01295),
+                (-.004, .0121), (-.002, .01291), (.001, .01341), (.003, .01304),
                 (.006, .0118), (.0105, .0101), (.0128, .0087), (.013, .0065)], 32)
             part("SatinNickel", "KnobCaps").revolve(tip, -Y, [(.012, .0073), (.014, .0071),
-                                               (.0153, .0067), (.0156, .00615)], 24)
+                                               (.0153, .00655), (.0156, .00595)], 24)
         else:
             part("BlackGloss").revolve(tip, -Y, [(-.004, .013), (0, .015), (.003, .015),
                                                  (.006, .011), (.012, .010), (.013, .009)])
             part("SatinNickel", "KnobCaps").revolve(tip, -Y, [(.012, .0081), (.015, .0081), (.016, .0073)])
+        if i == 0:
+            # Exposed locating pin below the upper skirt in 0407.
+            stop = np.array([-.05256, DIMMER_FACE, -.0789])
+            part("Brushed").bar(stop, stop - .0004*Y, .00162, 12)
+            part("Brass").bar(stop-.0004*Y, stop-.00065*Y, .00118, 12)
         if i < 2:
             # Zero and reference dot at the left end of the dimmer scales.
             centre = np.array([-.07222, DIMMER_INK, -.04696]) if not i else np.array([-.08278, DIMMER_INK, -.09208])
             part("Ivory").bar(centre, centre - .0002 * Y, .00084, 14)
             part("Ivory").revolve(centre - .0049 * Z, -Y,
                                   [(0, .0014), (.0002, .0014), (.0002, .00084), (0, .00084)], 16, True)
-            label(assembly, f"Bright{i}", "B\nR\nT", x - (.01858 if not i else .01755),
-                  z + (-.00226 if not i else .00177), .005, .014, DIMMER_INK)
+            label(assembly, f"Bright{i}", "B\nR\nT", x - (.01796 if not i else .01727),
+                  z + (-.00174 if not i else .00130), .005, .014, DIMMER_INK)
             for sign in (-1, 1):
                 # The arc runs almost to the letters at both ends.
                 arc = np.linspace(.396, .844, 10)
                 path = p - (FACE - DIMMER_INK) * Y + .019 * (np.outer(np.sin(arc) * sign, Z)
                                                  - np.outer(np.cos(arc), X))
-                path += (.00042 * X + .00113 * Z if i else .00038 * X - .00058 * Z)
+                path += (.00070 * X + .00066 * Z if i else .001 * X - .00006 * Z)
                 part("Ivory").sweep(path, .00027, Y, 5)
                 tip = path[-1]
                 if sign > 0:
@@ -457,14 +467,15 @@ def utility(assembly, part):
                                       (.0044, .0041), (.0044, .0024), (0, .0024)], 24, True)
     part("BluedSteel").bar(base - .002 * Y, base - .012 * Y, .0024)
     part("HardRubber").bar(base - .009 * Y, base - .013 * Y, .00255)
-    part("HardRubber").box((-.09925, .5938, -.11188), (.025, .0024, .0118), .001)
-    label(assembly, "GoAround", "GO\nAROUND", -.09925, -.11188, .021, .0106, .59237)
-    base = np.array([.03569, FACE, -.11438])
+    part("HardRubber").box((-.09834, .5938, -.1124), (.023, .0024, .0112), .001)
+    label(assembly, "GoAround", "GO\nAROUND", -.09834, -.1124, .0205, .01005, .59237)
+    base = np.array([.03735, FACE, -.11491])
     part("PolishedRod", "AlternateShaft").bar(base, base - .01635 * Y, .003)
     base -= .00435 * Y
     part("Orange").revolve(base, -Y, [(.003, .0059), (.004, .00655), (.014, .00655), (.0156, .0083),
                                       (.0188, .0083), (.0197, .0074)], 28)
-    part("Nylon").bar(base - .019 * Y, base - .0202 * Y, .0042)
+    part("SatinNickel", "StaticButton").revolve(base, -Y, [
+        (.0195,.0045), (.0201,.00445), (.02035,.0038)], 16, seated=True)
     power_legends(assembly)
     starter_plate(assembly, part)
 

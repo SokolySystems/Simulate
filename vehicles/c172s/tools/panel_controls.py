@@ -360,9 +360,11 @@ def wheel_pad(group, wheel, center, side):
     wheel.loft([hub + y * Y + r * shield for y, r in
                 (((.019, .42), (.003, .62), (-.020, .86), (-.029, .91)) if side > 0 else
                  ((.031, .55), (.015, .97), (-.023, 1.03), (-.029, 1.00)))])
-    group("HubLeather").loft([hub + y * Y + r * shield for y, r in
-                              ((-.028, .96), (-.031, 1), (-.049, 1), (-.052, .99),
-                               (-.055, .96), (-.057, .92), (-.058, .89), (-.0583, .84))])
+    sections = ((.028, .96), (.031, 1), (.049, 1), (.052, .99),
+                (.055, .96), (.057, .92), (.058, .89), (.0583, .84))
+    group("HubLeather").loft([hub - d * Y + r * shield for d, r in sections])
+    if side < 0:
+        crown_wear(group, hub, shield, sections)
     pad_pressing(group, hub)
     if side > 0:
         # Extend the lower casting around both counterbores. The front
@@ -422,6 +424,31 @@ def wheel_switches(assembly, group, wheel, center, side, joints):
                 transmit_switch(group, wheel, cap, across, tangent, normal)
             group("SwitchHead", "CapPlates").box(cap + .0009 * normal, size,
                                            .004, 4, (across, -normal, tangent), .0006)
+
+
+def crown_wear(group, hub, shield, sections):
+    """Small polished patch wrapping the pilot's rolled edge in 0393 and 0420."""
+    points, normals, faces = [], [], []
+    depth, scale = np.array(sections).T
+    for d, mid, width, angle in ((.045, .57, .014, 0), (.049, .59, .05, 6),
+                                 (.052, .62, .096, 24), (.055, .65, .116, 50),
+                                 (.057, .685, .078, 68), (.0579, .66, .012, 82)):
+        n = np.cos(np.radians(angle)) * Z - np.sin(np.radians(angle)) * Y
+        for a in (mid - width, mid + width):
+            edge = a * shield[4] + (1 - a) * shield[5]
+            points.append(hub - d * Y + np.interp(d, depth, scale) * edge + .000085 * n)
+            normals.append(n)
+    for i in range(0, len(points) - 2, 2):
+        faces.extend(((i, i+2, i+3), (i, i+3, i+1)))
+    # Return just inside the hide, so the rolled ends have a closed section.
+    n = len(points)
+    back = np.array(points) - .00025 * np.array(normals)
+    faces.extend((a+n, c+n, b+n) for a, b, c in faces.copy())
+    rim = list(range(0, n, 2)) + list(range(n-1, 0, -2))
+    for a, b in zip(rim, rim[1:] + rim[:1]):
+        faces.extend(((b, a, a+n), (b, a+n, b+n)))
+    group("BuffedHide", "CrownWear").add(np.vstack((points, back)), faces,
+                                        np.vstack((normals, -np.array(normals))))
 
 
 def pad_pressing(group, hub):
