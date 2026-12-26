@@ -507,7 +507,7 @@ def quarter_panel(part, side):
 
 
 FINISHES.update({
-    "MapHide": ((.264,.295,.368),0.,.40),
+    "MapHide": ((.287,.329,.408),0.,.47),
     "MapBinding": ((.028,.026,.032),0.,.58),
     "QuarterVinyl": ((.565,.547,.508),0.,.64),
     "QuarterShadow": ((.222,.211,.193),0.,.65),
