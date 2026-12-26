@@ -309,22 +309,50 @@ def shelf(part, edge, up, normal):
 def ledge(part, side, edge):
     """Soft grey sill along the glass. Return under the post and up to the pad."""
     rail = edge[-15:][::-1] if side > 0 else edge[:15]
-    path = [(241, 501.65, 285, 531, 303), (295, 501, 290, 534, 306),
+    path = [(296, 501.65, 301, 531, 303), (320, 501, 306, 534, 306),
             (360, 502, 315, 538, 312)]
     for x, y, z in 1000*rail:
         # Narrow moulding at the foot of the glass. The raised
         # coaming takes over at the end of the run.
         inside = np.interp(y, [408, 522, 605, 642, 690], [504, 501, 496, 492, 485])
-        top = z + np.interp(y, [408, 525, 605, 665, 690], [25, 32, 36, 31, 14])
+        # The moulding offsets were measured above the survey sill
+        # (rev 8). The airframe rim at these stations is 15 mm lower.
+        # Restore the trim height independently of the outer rebate.
+        top = z + np.interp(y, [408, 525, 605, 665, 690], [40, 47, 51, 46, 29])
         # Turn from the photographed inner bead to the stationary rebate.
         edge_height = 1000*to_survey([0., y*.001, z*.001])[2]
         path.append((y, inside, top, abs(x)-10, max(top-3, edge_height+19)))
+    # The inside moulding curves up before reaching the post. Start
+    # the arc 9 mm forward of the corner station with a short overlap
+    # under the post. Roll the binding onto the inboard face.
+    y0, z0 = path[5][0] + 9, path[5][2] + 2
+    radius = y0 - path[3][0] + 9
+    for j in (3, 4, 5):
+        y, x, _, out, high = path[j]
+        z = z0 + radius - np.sqrt(radius**2 - (y0-y)**2)
+        # The inner corner tucks under the face of the right post.
+        if side > 0 and j == 3:
+            x += 6
+        path[j] = y, x, z, out, max(z-3, high)
     path.extend([(700, 481, 320, 493, 322), (712, 476, 320, 486, 325)])
     rings = []
+    edging = []
     for y, x, z, out, high in path:
-        lip = [(x+7, -27), (x, -8), (x+1, -4), (x+4, -1), (x+8, 0),
-                   (out-3, high-z-1), (out, high-z), (out+2, -27)]
-        rings.append([(side*a, y, z+b) for a, b in lip][::side])
+        run = np.clip(min((y-360)/50, (690-y)/48), 0., 1.)
+        fall = high-z - 10*run
+        depth = max(27+8*run, z-286) if y < 470 else 27+8*run
+        # The narrow ivory binding is visible just inside the dark
+        # seal. It rolls inwards with the top of the kick panel.
+        width = np.clip((y-424)/102, 0., 1.)
+        a = x + 2 - 4*width
+        b = -2 - 7*width
+        if 390 < y < 650:
+            edging.append([(side*(a+u), y, z+b+v) for u,v in
+                           ((1,-1), (-1,.5), (1.4,2))])
+        lip = [(x+7, -depth), (a, b), (a+2, b*.45), (x+5, -.6), (x+8, 0),
+               (out-3, fall-1), (out, fall), (out+2, -depth)]
+        rings.append([(side*u, y, z+h) for u, h in lip][::side])
     section(part("DoorTrim", "ForwardLedge"), .001*np.array(rings))
-    part("Brushed", "SillBead").sweep(.001*np.array([(side*(x+9), y, z+.5) for y,x,z,_,_ in path]),
-                                       .0017, Z, 8)
+    bead = .001*np.array([(side*(x+9), y, z+.5) for y,x,z,_,_ in path])
+    part("GlazingRubber", "SillBead").sweep(bead, .0017, Z, 8)
+    section(part("RailPaint", "SillBinding"), .001*np.array(edging))

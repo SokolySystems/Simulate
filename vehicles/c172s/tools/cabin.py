@@ -15,12 +15,6 @@ import numpy as np
 from surfaces import X, Y, Z
 
 
-def door(assembly, side):
-    """Keep the complete movable trim below the exterior hinge root."""
-    name = "Left" if side < 0 else "Right"
-    return assembly.group(f"Airframe/Doors/{name}/Cabin")
-
-
 def glazing(assembly, openings):
     """The inner seals follow the surveyed glass edges, in outward winding."""
     group = "Cabin/WindowReveals/Windscreen"
@@ -33,8 +27,8 @@ def glazing(assembly, openings):
             assembly.origins[path] = PANEL_FRAME - .006*Y
 
 
-def side_walls(part, leaf, side, door):
-    """Lower base of the fixed B pillar and the hinged glass latch."""
+def side_walls(part, side, door):
+    """Lower base of the fixed B pillar."""
     axes = (Y, -X, Z)
     # Leave a running gap outside the rolled welt at the rear of the
     # card. The fixed pillar continues down to the inner sill flange.
@@ -46,19 +40,12 @@ def side_walls(part, leaf, side, door):
         (side*.49225, (aft+front)/2, (foot+top)/2),
         (front-aft, .032, top-foot), .025, 4, axes, .007
     )
-    # The hinged glass latch remains on the moving door, clear of its upholstery.
-    leaf("AnodizedBlack").revolve(
-        (side*.527, -.416, .254), -side*X,
-        [(0, .0185), (.014, .0175), (.024, .0135), (.026, .010)], 20)
-    leaf("Chrome").bar((side*.503, -.416, .254), (side*.501, -.355, .259), .005, 12)
-    leaf("Yoke").box((side*.500, -.351, .260), (.024, .011, .012), .004, 3, axes, .002)
 
 
 def interior(assembly, openings):
     part = assembly.group("Cabin/Lining")
     for side in (-1, 1):
-        leaf = door(assembly, side)
-        side_walls(part, leaf, side, side_trim.DoorSection(openings, side))
+        side_walls(part, side, side_trim.DoorSection(openings, side))
     footwell.build(assembly, part, openings)
     side_trim.build(assembly, openings)
     for side in (-1, 1):

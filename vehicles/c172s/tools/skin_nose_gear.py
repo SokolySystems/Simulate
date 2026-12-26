@@ -113,6 +113,8 @@ def arch(fork):
         lathe(white, tow, ax, [(25, 19), (32, 18), (37, 13)], 12)
         lathe(fork("Oxide"), tow, ax, [(36, 11), (39, 10)], 10)
     pivot(fork, HEEL, 23.5)
+    from skin_wear import fork_finish
+    fork_finish(fork, white, HEEL)
 
 
 def pivot(part, q, width):
@@ -217,7 +219,9 @@ def install(assembly):
     unload_springs(assembly)
     mount = assembly.stage.GetPrimAtPath("/C172/" + WHEEL)
     mount.GetAttribute("xformOp:translate").Set(Gf.Vec3d(*AXLE))
+    from skin_wear import sidewall
     wheel(assembly.group(WHEEL, "nose_wheel"))
+    sidewall(assembly.group(WHEEL, "nose_wheel"), True)
     arch(assembly.group(CARRIER, "nose_fork"))
     moving = [assembly.group(CARRIER + "/" + leaf, "nose_fork")
               for leaf in ("LowerLink", "UpperLink", "Slider")]

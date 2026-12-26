@@ -480,6 +480,14 @@ def refuelling_plate(hw, wall, side, marks):
 def boarding(assembly):
     hw = assembly.group("Airframe/ExteriorHardware", "cabin_exterior")
     p = Cast(assembly.meshes["Airframe/TailCone"], 2).point((0, -4.45), -1)
+    # Forged tail eye. Bolts and washer stay above the surveyed low point.
+    hw("Forging", "EyeFoot").box(p-.002*Z, (.039,.006,.062), .008, 2, axes=(X,-Z,Y))
+    for dy in (-.021, .021):
+        q = p + dy*Y - .005*Z
+        hw("OldZinc", "EyeBolts").bar(q,q-.001*Z,.005,10)
+        hw("DullAlloy", "EyeBoltsHex").bar(q-.001*Z,q-.004*Z,.0038,6)
+    hw("OldZinc", "EyeShoulder").revolve(p, -Z, [
+        (.004,.016),(.007,.016),(.009,.014),(.014,.0135)],18)
     tie(hw, p, X)
 
 
@@ -626,51 +634,146 @@ def ports(assembly, wing):
         wing_motion.linkage(hw,s)
 
 
-def clevis_seat(hw, moving, p, q, station):
-    """Painted spar face, bearing, pivot bolt and paired thin cheeks in 0474–77."""
-    from skin_foils import socket_rim, socket_setback
+def hinge_spar(hw, p, station):
+    """Rear web and boxed doubler under the fixed lip, IPC 55-10-00 Fig 1."""
+    # The cheek rotates with the elevator. Leave a narrower fixed
+    # shelf below its swept lower edge, all dimensions here in metres.
+    span, width = ((.045, .0482) if station > 1 else
+                   (.0407, .0407) if station > .7 else (.038, .0362))
+    web = hw("ZincPrimer", "SparWell")
+    web.box(p+.039*Y-.0148*Z, (span,.002,.0556))
+    skirt = hw("WellShadow", "WellLiner")
+    skirt.box(p+.02275*Y-.042*Z, (width,.0335,.002))
+    for side in (-1, 1):
+        foot = p + .037*Y + .011*side*X - .008*Z
+        web.box(foot, (.019, .0021, .023), .0018, 2)
+        web.box(foot-.0105*Z-.001*Y, (.017,.002,.0016))
+        # Doubler flanges on either side of the fixed strap, plainly
+        # visible from above in 0476 and 0477. Bend at the rear edge.
+        plate = hw("WellPrimer", "WebReturn")
+        shelf = p + .009*side*X + .025*Y - .004*Z
+        plate.box(shelf, (.0134,.0012,.024), .0016, 2, axes=(X,-Z,Y))
+        plate.box(shelf-.011*Y-.0016*Z, (.013,.00115,.003))
+        pin = shelf-.0035*Y+.0005*Z
+        hw("DullAlloy", "BracketRivets").bar(pin, pin+.001*Z,.0022,9,.00165)
+        for dz in (-.005, .006):
+            t = foot+dz*Z
+            hw("BrakeCasting","SparBolts").bar(t,t-.002*Y,.00225,8,.0017)
+    # The arm is one pressed strap with a rounded eye. Leave daylight
+    # between the strap and the moving fork, but no path into the wing.
+    arm = hw("Patina", "PocketHanger")
+    arm.box(p+.018*Y,(.014,.0029,.042),.004,3,axes=(Z,X,Y))
+    # Folded edge of the two plies seen in 0474 and 0477.
+    edge = hw("OldZinc", "BracketRivets")
+    edge.bar(p + .003*Y + .007*Z, p + .036*Y + .007*Z, .00031, 6)
+    bearing = hw("PinSteel", "BronzeRace") if station < .7 else hw("DullAlloy", "HingeRace")
+    half = .002 if station > 1 else .00265
+    bearing.bar(p-half*X,p+half*X,.0068,14)
+    for side in (-1,1):
+        for y in (.019,.026):
+            t = p+y*Y
+            hw("DullAlloy","HangerBolts").bar(t,t+side*.0019*X,.0016,7)
 
-    fixed = hw("Forging")
-    # The web and its feet use the pin datum. The slot sides are
-    # folded ribs on the moving member (MM hinge access, 0474/76/77).
-    fixed.box(p + .038 * Y, (.043, .007, .041), .002, 3)
-    # IPC 55-20-00 Fig 1 B/C and IPC 55-10. The two leaves of
-    # the fixed hanger enter a single moving fork. Keep their eyes
-    # concentric in the pivot frame, including under deflection.
-    hanger = hw("Brushed", "PocketHanger")
-    for s in (-1, 1):
-        eye = p + s*.00092*X
-        hanger.box(eye+.017*Y, (.0016, .036, .017), .0006, 2)
-        hanger.bar(eye-.0008*X, eye+.0008*X, .0085, 10)
-        for y in (.019, .028):
-            hw("Fasteners").bar(eye+y*Y, eye+y*Y+s*.00145*X, .0022, 6)
-    # Rolled hinge sockets show their dark internal webs in 0474–0477.
+
+def hinge_pin(hw, p, station):
+    """Single AN bolt, slotted nut and splayed split pin at the common axis."""
+    # 0476 looks at the castellated end inboard. On the port balance
+    # the braid is on the inboard end instead. Dimensions in metres.
+    direction = -np.sign(p[0]) * X
+    root = p + (.00385 if station < 1 else .0047)*direction
+    head = 2*p-root
+    # Extra packing under the middle head and inner nut. Keep the
+    # bolt coaxial with the hinge instead of translating the bearing.
+    washer = hw("OldZinc", "PinEnd")
+    if .7 < station < 1:
+        washer.bar(head,head-.0023*direction,.0031,10)
+        head -= .0023*direction
+    elif station < .7:
+        washer.bar(root,root+.0012*direction,.0031,10)
+        root += .0012*direction
+    hw("BrakeSteel").bar(head-.002*direction,root+.0031*direction,.00165,10)
+    nut = hw("OldZinc","HingeNut")
+    nut.bar(head,head-.0025*direction,.0026,6)
+    nut.bar(root,root+.00175*direction,.00285,6)
+    for a in np.arange(6)*np.pi/3:
+        u = np.cos(a)*Y + np.sin(a)*Z
+        nut.box(root+.00215*direction+.002*u, (.0011,.001,.0014),
+                axes=(direction,u,np.cross(direction,u)))
+    t = root+.0026*direction
+    nut.sweep([t-.0032*Z-.00085*direction,t-.0016*Z,t+.0029*Z,
+               t+.0036*Z+.0006*direction,t+.0029*Z+.0011*direction],.00031,Y,5)
+
+
+def socket_liner(seal, q, lip, half):
+    """Turn the light seal up under the cylindrical nose of the elevator."""
+    # In the neutral sheet chart Z is 17 mm below the pin datum.
+    # The centre clears the hanger. The outer folds reach farther
+    # forward on either side of the doubler to keep the lap at -28°.
+    def bend(centre, start, end, profile):
+        rows = [centre + .001 * np.array([[u, y, z+17] for u in (start, end)])
+                for y, z in profile]
+        grid(seal, rows, end < start)
+
+    bend(lip, -half, half, [(17,-34),(20,-34),(21,-31),(22,-25),(23,-18)])
+    for side in (-1, 1):
+        outer = side*(half+2.8)
+        bend(lip, outer-13*side, outer, [(19,-30),(23,-20),(26,-18),(29,-20)])
+        bend(q, 16.9*side, side*(half+6), [(23,-20),(28,-14),(31,-8)])
+        cheek = lip + .001*side*(half-1)*X
+        grid(seal, [[cheek + .001*(y*Y + z*Z) for y in (16,23)]
+                    for z in (-16,-1)], side < 0)
+
+
+def clevis_seat(hw, moving, p, q, station):
+    """IPC 55-20-00 Fig 1 details B and C, photographed in 0474, 0476 and 0477."""
+    from skin_foils import socket_rim, socket_setback
     offset, width, height = socket_rim(station)
-    lip = q + np.sign(q[0]) * offset * X
-    span = width - .002
+    lip = q + np.sign(q[0])*offset*X
     setback = socket_setback(station)
-    for sign in (-1, 1):
-        rib = lip + sign * (span/2 - .0012) * X
-        # The two pressed cheeks taper from the hem into the forward
-        # opening. Surveyed inner faces at the front of each closing rib.
-        web = moving("Enamel", "ClosingRibs")
-        start = len(web.points)
-        web.box(rib - .001*Y, (.0018, .027, .043), .0006, 2)
-        front = ((.00145, .0472) if station > 1 else
-                 (.0028, .0422) if station > .65 else (-.00345, .04325))
-        face = q[0] + np.sign(q[0])*front[0] + sign*(front[1]/2 + .0009)
-        slope = (face - rib[0]) / .027
-        for points, normals in zip(web.points[start:], web.normals[start:]):
-            points[:, 0] += slope * (points[:, 1] + .0145)
-            normals[:, 1] -= normals[:, 0] * slope
-            normals[:] = unit(normals)
-    floor = lip - .019 * Z + (.026 - setback) * .5 * Y
-    moving("Oxide", "SocketFloor").box(floor, (span, .018 + setback, .002), .00065, 2)
-    moving("Forging", "SocketWeb").box(lip - (setback - .004) * Y, (span, .002, .056), .0007, 2)
-    # The folded forward edge of the pressed skin covers the base of the
-    # clevis. A narrow rolled hem continues across the adjoining nose.
+    hinge_spar(hw, p, station)
+    # One continuous bent channel around the well, radiused at its
+    # bottom corners. Fold the sides under the rolled nose. The long
+    # overlap faces the inside of the closed stabilizer at full stroke.
+    wall = moving("WellPrimer","ClosingRibs")
+    seal = moving("WellShadow","SocketFloor")
+    span = width + .001
+    u = span/2
+    for side in (-1,1):
+        # The moving skin chart sits 17 mm below the bearing datum.
+        path = np.array([[u+.001, .023], [u-.0004,.022], [u-.0004,-.013],
+                         [u-.001,-.015], [u-.003,-.0165],[u-.006,-.017]])
+        rows = [lip+np.outer(side*path[:,0],X)+np.outer(path[:,1],Z)+y*Y
+                for y in (-setback, .003, .015, .024)]
+        # Press the side wall inward toward its measured forward
+        # tangent. The mouth and the hem have different centres and
+        # widths in all three castings. Keep the narrow return attached.
+        centre, gap = ((.00145, .0472) if station > 1 else
+                       (.0028, .0422) if station > .65 else (-.00345, .04325))
+        front = q[0] + np.sign(q[0])*centre + side*gap/2
+        delta = front - rows[-1][1, 0]
+        for row, fraction in zip(rows, (0, .28, .91, 1)):
+            row[:, 0] += fraction*delta
+        # Roll below the swept fixed lip, including full down travel.
+        rows[3][2:, 1] -= .004
+        rows[2][:2, 2] -= .012
+        rows[3][:2, 2] -= .021
+        grid(wall, rows, side > 0)
+        # Tuck a narrow dark return into the cut rather than standing
+        # a second thick plate above the inner surface.
+        edge = lip+side*(u-.0004)*X
+        strip = unit(Y+(.28*delta/(setback+.003))*X)
+        seal.box(edge+.15*delta*X-.005*Y+.019*Z,(.0009,.018,.002),
+                 axes=(np.cross(strip,Z),strip,Z))
+    seal.box(lip+.001*Y-.0175*Z,(span,.038,.0012))
+    socket_liner(seal, q, lip, round(width*500))
+    # Tuck the liner under the hem and lap the cut face of the lower
+    # skin. The balance tube requires an extra 0.85 mm of overlap.
+    reach = setback - (.00185 if station > 1 else .001)
+    moving("WellShadow","SocketWeb").box(lip-reach*Y+.004*Z,
+                                          (span,.0016,.051),.002,2)
+    # The aft hem is rolled metal, just below the first row of heads.
     edge = moving("Enamel", "SocketHem")
-    edge.box(lip - (setback + .0018) * Y + height * Z, (span + .002, .006, .002), .0007, 2)
+    edge.box(lip-(setback+.0018)*Y+height*Z,(width,.006,.002),.0007,2)
     if station > 1:
         # Rolled end of the pressed tube and the dark recess behind the
         # vertical balance gap. Both belong to the rotating side.
@@ -682,24 +785,41 @@ def clevis_seat(hw, moving, p, q, station):
         moving("Oxide", "TipWell").box(q + .035 * sign * X - .008 * Z,
                                         (.006, .045, .022), .002, 3)
         hw("Enamel", "TipReturn").box(p + .022 * Y + .028 * Z, (.048, .004, .005), .001, 3)
-    for side in (-1, 1):
-        foot = p + 0.012 * side * X + 0.0345 * Y + 0.008 * Z
-        hw("Fasteners").bar(foot, foot - 0.0018 * Y, 0.0038, 6)
-        jaw = q + side * .0036 * X
-        # Folded angles, with two feet bolted to the elevator spar.
-        # The tan heel and the outer braid lug are visible through
-        # the slot, above the pressed leading skin in 0474.
-        part = moving("Brushed", "Clevis")
-        part.box(jaw-.006*Y, (.0028, .013, .015), .0007, 2)
-        part.bar(jaw-.0014*X, jaw+.0014*X, .0075, 12)
-        centre = q + .0105*side*X - .010*Y
-        moving("BrakeCasting", "SocketHeel").box(centre, (.014, .0032, .020), .001, 2)
-        moving("Brushed", "HeelBolts").bar(centre-.002*Y, centre+.003*Y, .0026, 6)
-    # One through bolt, the nut and a flexible bonding jumper at
-    # the outer station. Anchor its lug on the axis of rotation.
-    hw("BrakeSteel").bar(p-.009*X, p+.009*X, .0026, 12)
-    hw("Fasteners").bar(p-.0075*X, p-.005*X, .0041, 6)
-    hw("Brushed").bar(p+.005*X, p+.008*X, .0041, 6)
+    # Fold the two thin ears onto a shallow channel on the elevator
+    # spar, leaving the recess open between the ears and the arm.
+    bridge = moving("WellPrimer", "SocketHeel")
+    bridge.box(q-.0126*Y-.0038*Z, (.041,.0015,.009),.002,2,axes=(X,-Z,Y))
+    bridge.box(q-.011*Y-.0054*Z, (.041,.0014,.004))
+    # 0474 and 0477 show the rounded neck of the two lugs folded back
+    # over the heel, with a narrow grease line along each inside edge.
+    outer = station > 1
+    gauge = .00235 if outer else .00115
+    bridge.box(q-.0137*Y+.0004*Z, (.041,.0012,.006),.001,2,axes=(X,-Z,Y))
+    for side in (-1,1):
+        jaw = q + side*(.00345 if outer else .0033)*X
+        leaf = moving("WornCoat", "Clevis")
+        neck = .0238 if outer else .0215
+        leaf.box(jaw-(neck/2-.00735)*Y, (.0134,gauge,neck),.0058,4,axes=(Z,X,Y))
+        fold = jaw + .0067*Z
+        moving("JointOil","KnuckleStain").bar(fold-.008*Y, fold-.003*Y, .00021, 6)
+        bridge.box(jaw+.002*side*X-.012*Y+.0008*Z,
+                   (.0046,.0014,.012),.00125,2,axes=(X,-Z,Y))
+        foot = q + .0129*side*X - .012*Y - .003*Z
+        moving("WellPrimer","SocketHeel").box(foot,(.016,.0014,.021),.0014,2)
+        # Small return at the ends of the pressed mounting flange.
+        bridge.box(foot+.007*side*X+.0005*Y, (.0014,.003,.018))
+        t = foot+.003*side*X+(.0045 if outer else .003)*Z
+        moving("DullAlloy","HeelBolts").bar(t,t+.0026*Y,.0021,9,.0016)
+        # The lower flange rolls up behind the leaf. A strip of old
+        # sealant remains along the fastened edge.
+        web = moving("ZincPrimer", "SocketHeel")
+        web.box(foot-.001*Y-.0125*Z,(.017,.006,.004))
+        seam = moving("JointOil","KnuckleStain")
+        seam.bar(foot-.0076*side*X+.0007*Y-.009*Z,
+                 foot-.0076*side*X+.0007*Y+.009*Z,.00044,6)
+        seam.bar(foot-.007*X+.0008*Y-.009*Z,
+                 foot+.007*X+.0008*Y-.009*Z,.00062,6)
+    hinge_pin(hw,p,station)
     if station > 1:
         ax = -np.sign(q[0])*X
         moving("BrakeSteel", "Bond").sweep(
@@ -919,8 +1039,6 @@ def tail_hinges(assembly):
             q = x * X
             p = q + ELEV
             clevis_seat(hw, moving, p, q, station)
-            # Folded return in shadow, behind the bearing. Leave the U open below.
-            hw("Oxide", "SparWell").box(p + .037 * Y, (.041, .004, .055), .002, 3)
             for sign in (-1, 1):
                 if station > 1:
                     continue
@@ -1065,3 +1183,38 @@ def install_receiver(assembly):
     part = assembly.group("Airframe", "cabin_exterior")
     hardware = assembly.group("Airframe/AntennaHardware", "cabin_exterior")
     dorsal_receiver(part, hardware, Cast(assembly.meshes["Airframe/TailCone"], 2))
+
+
+def rudder_drive(assembly):
+    """Visible lower horn, pin and short cable runs in the installed frame."""
+    fixed = assembly.group("Airframe/TailServices", "cabin_exterior")
+    moving = assembly.group("ControlSurfaces/Rudder", "rudder")
+    pivot = np.asarray(assembly.stage.GetPrimAtPath(
+        "/C172/ControlSurfaces/Rudder").GetAttribute("xformOp:translate").Get())
+    # The returns already in skin_ports give the two exit stations.
+    # Place the sliding shank across the plane of the rudder axis so
+    # the horn can take up the cable through both pedal limits.
+    for side in (-1, 1):
+        out = side*X
+        pin = .066*out-4.746*Y+.220*Z
+        hole = .059*out-4.633*Y+.221*Z
+        start = pin-pivot
+        direction = unit(hole-pin)
+        fixed("DoorSeal", "CableFairlead").revolve(hole, out, [
+            (-.003,.008),(.002,.008),(.003,.0065),(.003,.004),(-.003,.004)],12,True)
+        wire = fixed("OldZinc","CableWire")
+        wire.bar(hole+.016*direction,pin+.034*direction,.00175,8)
+        wire.bar(pin+.041*direction,pin+.029*direction,.0032,10)
+        fixed("DullAlloy","CableSleeve").bar(pin+.032*direction,pin-.025*direction,.0024,10)
+        arm = moving("Forging","RudderHorn")
+        # Fold the two cheeks out of the lower slot around a single fork.
+        for dz in (-.004,.004):
+            stations = [(21,-4833,207,13),(36,-4815,209,15),(64,-4761,219,11),(66,-4741,220,9)]
+            rows = []
+            for x,y,z,w in stations:
+                point = .001*(out*x+Y*y+Z*z)+dz*Z-pivot
+                rows.append([point+.001*(s*w*X+h*Z) for s,h in
+                             ((-.5,-1),(-.5,1),(.5,1),(.5,-1))])
+            arm.loft(rows)
+        moving("DullAlloy","Shank").bar(start-.006*Z,start+.006*Z,.0043,12)
+        moving("OldZinc","ClevisBolts").bar(start+.006*Z,start+.009*Z,.0053,6)

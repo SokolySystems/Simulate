@@ -318,7 +318,9 @@ def factory_rows(assembly):
             run(rows, cone, s, (fs(station), low), (fs(station), high))
     hardware = assembly.group("Airframe/TailServices", "cabin_exterior")
     p, n = cone.seat((fs(117.25), .164), -1)
-    hardware("Brushed", "StaticRim").bar(p-.001*n, p+.001*n, .012, 16)
+    hardware("Brushed", "StaticRim").revolve(p,n,[
+        (-.001,.0118),(.0008,.0118),(.0014,.0109),
+        (.00165,.003),(.0013,.002),(-.001,.002)],24,True)
     hardware("Oxide", "StaticPort").bar(p, p+.0014*n, .002, 12)
 
 
@@ -496,7 +498,9 @@ def survey_horn_seams(assembly, table):
             a, b = [.001 * np.array([float(row[t + i + "_mm"]) for t in "xy"])
                     for i in "12"]
             points = runs.setdefault(row["run"], [])
-            count = max(2, round(np.linalg.norm(b - a) / .010) + 1)
+            # Stay seated across the narrow raised pressings at the port fold.
+            spacing = .00125 if row["run"] == "port fold" else .010
+            count = max(2, round(np.linalg.norm(b - a) / spacing) + 1)
             samples = np.linspace(a, b, count)
             if points:
                 samples = samples[1:]

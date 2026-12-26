@@ -92,7 +92,7 @@ fn pile_plane(uv: vec2<f32>, pixel: f32, pressure: f32) -> vec3<f32> {
     // Only a low meeting of crowns exposes roots. Sub-lock fibres
     // perturb their slope and soften the parting, never stain the tips.
     let near = 1.0 - smoothstep(0.24, 0.92, pixel);
-    let tufts = 1.0 - smoothstep(0.71, 1.95, pixel);
+    let tufts = 1.0 - smoothstep(1.17, 2.68, pixel);
     let fibre = vec2<f32>(value_noise(vec3<f32>(p / vec2<f32>(0.54, 1.21), 4.0)),
                           value_noise(vec3<f32>(p / vec2<f32>(0.92, 0.75), 6.0))) - vec2<f32>(0.5);
     // Follow the splay of the comb, splitting into finer sprays along a
@@ -107,7 +107,7 @@ fn pile_plane(uv: vec2<f32>, pixel: f32, pressure: f32) -> vec3<f32> {
     let fan = vec2<f32>(fork + 0.32 * bend, lip + 0.32 * curl);
     let twist = vec2<f32>(-slope.y, slope.x) * (curl + 0.44 * bend);
     let nap = (0.276 * slope + 0.28 * twist + 0.33 * fan) * tufts + 0.46 * near * fibre;
-    let comb = (1.0 - 0.53 * mat) * nap + vec2<f32>(sweep, roll) * (0.030 + 0.075 * mat);
+    let comb = (1.0 - 0.31 * mat) * nap + vec2<f32>(sweep, roll) * (0.030 + 0.075 * mat);
     return vec3<f32>(comb * inverseSqrt(1.0 + 9.0 * dot(comb, comb)), gap);
 }
 
@@ -117,9 +117,18 @@ fn shearling(finish: Finish, local: vec3<f32>, n: vec3<f32>, footprint: f32) -> 
     let eye = -(draw.enu_from_part * vec4<f32>(local, 1.0)).xyz;
     let range = length(eye);
     let pixel = max(footprint, min(range, 2.0 * footprint));
-    if (pixel >= 3.6) { return finish; }
     var out = finish;
     let mm = local * 1000.0;
+    // The untouched return has a longer, lighter nap. Soil and pressure
+    // are strongest on the inboard skirt, between the two seat pans.
+    let back = smoothstep(-286.0, -181.0, mm.z);
+    let return_nap = back * (1.0 - smoothstep(0.18, 0.62, n.y));
+    let wear = (1.0 - back) * (1.0 - smoothstep(24.0, 155.0, abs(mm.x)));
+    // Compression on the cushion and longer fibres on the return
+    // alter the amount of diffuse light, with one dye throughout.
+    let lay = mix(0.53, 1.0, back) + 1.52 * return_nap;
+    out.albedo *= lay * (1.0 - 0.38 * wear);
+    if (pixel >= 3.6) { return out; }
     let power = n * n * n * n;
     let w = power / (power.x + power.y + power.z);
     let pan = smoothstep(0.3, 0.8, abs(n.z));
@@ -133,10 +142,10 @@ fn shearling(finish: Finish, local: vec3<f32>, n: vec3<f32>, footprint: f32) -> 
     if (w.y > 0.03) { y = w.y * pile_plane(vec2<f32>(mm.x, -mm.z), pixel, pressure); }
     if (w.z > 0.03) { z = w.z * pile_plane(mm.xy, pixel, pressure); }
     let gap = x.z + y.z + z.z;
-    // The same cream wool extends into the gaps. Limit root shading
+    // The same wool extends into the gaps. Limit root shading
     // in diffuse light and filter back to the area mean at distance.
     let resolve = 1.0 - smoothstep(1.37, 3.25, pixel);
-    out.albedo *= mix(1.0, 1.028 * (1.0 - 0.138 * gap), resolve);
+    out.albedo *= mix(1.0, 1.049 * (1.0 - 0.234 * min(gap, 1.0)), resolve);
     out.roughness = mix(finish.roughness, 0.89 + 0.060 * gap, resolve);
     let v = vec3<f32>(y.x + z.x, x.x + z.y, -x.y - y.y);
     // The unsupported apron hangs in longer, less compressed locks.
@@ -144,7 +153,7 @@ fn shearling(finish: Finish, local: vec3<f32>, n: vec3<f32>, footprint: f32) -> 
     // turn away from the beam, while diffuse fill still reaches them.
     let loose = (1.0 - smoothstep(-325.0, -263.0, mm.z)) * (1.0 - pan);
     let down = n.z * n - vec3<f32>(0.0, 0.0, 1.0);
-    let nap = (1.08 + loose * 0.28) * (v - dot(v, n) * n) + (0.14 + 0.16 * gap) * loose * down;
+    let nap = (2.16 + loose * 0.88 + 1.52 * (back - return_nap)) * (v - dot(v, n) * n) + (0.11 + 0.39 * gap) * loose * down;
     let tilt = (draw.enu_from_part * vec4<f32>(nap, 0.0)).xyz;
     // Viewed edge-on, the near tips screen those turning away. Soften
     // the slope before a grazing lock can present a back face to the eye.
@@ -320,6 +329,18 @@ fn relieved(finish: Finish, kind: i32, pitch: f32, local: vec3<f32>, local_norma
     }
     let facing = normalize(local_normal);
     if (kind == RELIEF_TWEED) {
+        // Headcloth has a fine random nap. Stay in part space across the
+        // rolled shoulders. Blend out the two fibre scales separately
+        // before they can alias, without a dominant-axis or yarn switch.
+        if (pitch < 0.0003) {
+            let footprint = sqrt(0.5 * (dot(dx, dx) + dot(dy, dy)));
+            let nap = value_noise(p * 0.29) - 0.5;
+            let lay = value_noise(p * 0.145 + vec3<f32>(5.0)) - 0.5;
+            let fine = 1.0 - smoothstep(0.8, 3.9, footprint);
+            let soft = 1.0 - smoothstep(1.7, 7.0, footprint);
+            out.albedo *= 1.0 + 0.134 * nap * fine + 0.085 * lay * soft;
+            return out;
+        }
         out.albedo *= 1.0 + 0.32 * tweed_fleck(relief_plane(p, facing), pixel);
     }
     if (kind == RELIEF_SHEARLING) {

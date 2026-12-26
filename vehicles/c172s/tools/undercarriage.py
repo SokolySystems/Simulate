@@ -400,6 +400,17 @@ def weathered_main(assembly, side):
                 d = spread*(sign*X - 3.2/7*v)
                 loops.append([q-d, q+d, q+d-.0004*v, q-d-.0004*v][::-sign])
             mud.loft(loops)
+    from skin_wear import sidewall
+    sidewall(wheel, False)
+    # Edge of the swept pad track and the narrow return under the
+    # hose fitting. The disc turns. The crimp stays with the carrier.
+    for radius in (.059, .091):
+        wheel("OxidisedClamp", "RustRidge").revolve(np.zeros(3), axis, [
+            (.095,radius+.0005),(.09563,radius+.0004),
+            (.09563,radius-.00045),(.095,radius-.00065)], 48, True)
+    for y in (.031,.036):
+        fixed("OxidisedClamp", "HoseBand").revolve(.126*axis+y*Y+.030*Z,Y,
+            [(-.001,.0022),(-.001,.0036),(.001,.0036),(.001,.0022)],10,True)
     # Thin circumferential wear step and the contrasting retaining collar.
     wheel("BrakeCasting", "WearBands").revolve(
         np.zeros(3), axis, [(.090, .095), (.090, .0962), (.091, .0962), (.091, .095)], 72, True)

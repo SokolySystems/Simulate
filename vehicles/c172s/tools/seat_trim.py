@@ -3,7 +3,7 @@
 import c172_upholstery as pattern
 import numpy as np
 from cabin_stations import FLOOR_FRAME, FLOOR, survey_y
-from surfaces import X, Y, Z, circle, rounded, smooth_curve, triangles, unit
+from surfaces import CABIN_COLOURS, RELIEF, FINISHES, X, Y, Z, circle, rounded, smooth_curve, triangles, unit
 
 UP = unit(Z - .136 * Y)
 AHEAD = np.cross(UP, X)
@@ -373,14 +373,16 @@ def roll_hem(points, faces, ring, normal, back):
     # Neighbouring tips curl together. The edge is a continuous
     # surface, with neither free wires nor a cord around the pile.
     locks = .58*curl + .42*np.cos(517*arc + np.sin(236*arc))
-    lift = .0035 + .0022*locks if back else .0014 + .0008*locks
+    lift = .0035 + .0022*locks if back else .0020 + .00135*locks
     if not back:
         # The inner edges hang close to the centreline. Compress the
         # free ends here to keep the two aprons separate at the rails.
         free = np.clip((abs(fringe[:, 0]) - .014) / .016, 0., 1.)
         free *= free*(3. - 2.*free)
         lift *= free
-        fall = (.0009 + .00075 * curl) * free
+        # Short loose fibres hang below the bound edge in 0418.
+        tuft = np.maximum(0., curl + rng.uniform(-.42, .42, len(i)))
+        fall = (.0014 + .00105 * curl + .0028 * tuft**2) * free
         fringe -= fall[:, None] * normal
     if back:
         fringe -= np.outer(.0012*locks,normal)
@@ -619,8 +621,8 @@ def restraints(part, side, front, station, offset=0., angle=0., lift=0.):
             (.264 + offset*.95, -.981, .190), (.265 + offset, -.958, .151),
             (.258 + offset, -.928, .094), (.247 + offset, -.916, .036),
             (.235 + offset, -.920, -.030), (.242 + offset, -.893, -.035),
-            (.290 + .68 * offset, -.868, -.098), (.319 + .52 * offset, -.840, -.163),
-            (.338 + .35 * offset, -.883, -.243))])
+            (.290 + .68 * offset, -.858, -.092), (.328 + .52 * offset, -.847, -.163),
+            (.338 + .35 * offset, -.883, -.243))], "RearBelt", X-.38*side*Y)
         # Stitched return above the tongue. Leave the latching slot open.
         trim = part("AnodizedBlack")
         tongue = np.array([side * (.240 + offset), -.889, -.034])
@@ -808,3 +810,21 @@ def seat_pair(assembly, front, pilot_advance=0., passenger_advance=0.,
         # up longitudinal slack sooner than the other guide.
         offset = passenger_advance - pilot_advance - .16*min(0., passenger_advance)
         restraints(part, side, front, y, offset, angle, lift)
+
+
+# Same fibre on the pan, back and turned edges. The shader varies only
+# the scalar reflectance with lay and wear. Neutral references are the
+# jamb and headrest in 0399 and the exposed tracks in 0418 and 0419.
+WOOL = ((.353, .338, .319), 0., .92)
+FINISHES.update({
+    "RearBelt": ((.403, .359, .348), 0., .81),
+    "Sheepskin": WOOL,
+    "SeatPile": WOOL,
+})
+# Separate the rear hides from the forward pearl leather used as a
+# reference in 0400. Preserve the common grain and gloss.
+CABIN_COLOURS.update({
+    ("Leather", "Leather"): (.663, .628, .551),
+    ("Leather", "Headrests"): (.461, .428, .378),
+})
+RELIEF["RearBelt"] = ("webbing", .002)

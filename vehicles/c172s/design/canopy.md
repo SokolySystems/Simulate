@@ -186,12 +186,14 @@ long taper. Interpolate radii along the centreline, including the small
 bow in each stainless COMM shaft. The whip and VOR rod limit is 400 and the tapered
 swoosh limit is 512. The ordinary sheet limit stays at 225.
 
-Under `/C172/Airframe/Doors`, hide `Left` for 0399 and `Oil` for 0460.
+Under `/C172/Airframe/Doors`, open `Left` to the stop for 0399 and hide `Oil` for 0460.
 Set `Left.xformOp:rotateZ` to −0.95° in 0435. The entry pins are at
-X ±582, Y 379 mm. Use negative rotation for port and positive for
+X ±573, Y 396 mm. Use negative rotation for port and positive for
 starboard. Keep the pivot and inverse translations in the layer.
-The exterior was checked in steps out to 60° on each side. The lower
-corner meets the strut beyond this range. The limit is an estimate.
+Use 60° as the model stop for both entry doors. One-degree samples
+first show outer leaf contact with the lift strut at 64° on each side.
+The 4° allowance is a modelling choice. The photographs do not
+establish a measured travel limit.
 In 0467 the new baggage pressing is
 about 3.70° open, estimated from the cut, leaf, rows and glass.
 Retract `Baggage/LatchTongue` by setting its translation in metres to
