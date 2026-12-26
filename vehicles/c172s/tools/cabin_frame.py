@@ -362,6 +362,8 @@ def entry(part, fixings, side, flange):
 def channel(part, side):
     """Aluminium screw strip against the rolled shoulder and the fixed B post."""
     y = np.linspace(-.496,.190,26)
+    if side < 0:
+        y = np.r_[y[:-4], np.linspace(y[-4], .190, 9)]
     x,z = rail(y)
     # The port extrusion has a deeper lower lip by the forward
     # screw (0399/0403). Return to the common land at the joint.
@@ -374,6 +376,12 @@ def channel(part, side):
                 (.012,.008),(.048,.008),(.048,-.010),(-.002,-.010)]:
         # The outer flange stays on the jamb head, the inner on the liner.
         land = np.column_stack((side*(x+a), y, z+b-(drop if b<0 else 0.)-bend*(a<.008)))
+        if side < 0 and a < .008 and b > 0:
+            # Follow the two visible tangents to the port strip. The
+            # top folds under the liner at the screw, then turns into
+            # the crown. Leave the screw land and flange fixed.
+            land[:, 2] += np.interp(y, [-.122,-.031,.025,.056,.080,.100,.112,.126,.147,.170],
+                                   [0.,-.0098,-.0088,-.0064,-.0026,.0018,.0038,.0003,-.0024,-.0045])
         rings.append(to_survey(land) if a == .048 else land)
     section(part("RailPaint","Rail"),np.stack(rings,axis=1))
     # Return over the quarter apron and the joint at the aft end

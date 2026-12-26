@@ -347,6 +347,18 @@ def return_roll(points, faces, ring, centre, inner, front):
         contact = side*row[:, 0] - (.003 if side < 0 else .001)*weight*np.sin(t*np.pi)
         row[:, 0] = side*(.0005 + .001*np.logaddexp(0., (contact-.0005)/.001))
         turn.append(row)
+    # The fabric wraps the outer corner in a continuous arc. Redistribute
+    # the existing courses on both sides of the knee, leaving the centre
+    # split and gathered hem in their measured positions.
+    outer = np.clip((side * start[:, 0] - .293) / .088, 0., 1.) * front**2
+    blend = (outer**2 * (3. - 2.*outer))[:, None]
+    knee = start.copy()
+    upper = knee + .021*Z
+    lower_edge = turn[0].copy()
+    for row, t in zip((start, turn[0], turn[1]), (.18, .52, .95)):
+        rounded_edge = (1-t)**2*upper + 2*t*(1-t)*knee + t**2*lower_edge
+        row += blend * (rounded_edge - row)
+    turn[2] += blend * .25 * (turn[1] - turn[2])
     points[-2:-1] = turn
     del faces[-2:]
     lower = ring - len(ring)
@@ -491,7 +503,7 @@ def headrest(part, back, height, frame=BACK, lift=0.):
         part("Chrome").bar(base, base + (.097 + extension + lift) * up, .006, 10)
         part("Charcoal").bar(base + .030 * up, base + .041 * up, .011, 12)
     head = back + (.5 * height + .063 + extension + lift) * up
-    c, s = circle(28)
+    c, s = circle(40 if front else 28)
     # Squeeze the lower rear quarter against the posts. Small radial gathers
     # die out a few centimetres inboard of the welt.
     flat = np.maximum(s, -.84 + .10 * c)
@@ -506,9 +518,18 @@ def headrest(part, back, height, frame=BACK, lift=0.):
         head += .0026 * np.sign(back[0]) * X + .004 * Y - .009 * Z
         face = (.062 if back[0] < 0 else .068) * c - .006 * s
         flat_back = (-.049 if back[0] < 0 else -.055) + .001 * s
-        section = np.outer(np.maximum(face, flat_back), ahead) + np.outer((.074 if back[0] < 0 else .083) * flat, up)
+        # Blend the two flats with the end arc. The piping and leather
+        # follow the same tangent through both transitions.
+        rear = .004 * np.logaddexp(face/.004, flat_back/.004)
+        sole = .068 * np.logaddexp(s/.068, (-.84 + .10*c)/.068)
+        section = np.outer(rear, ahead) + np.outer((.074 if back[0] < 0 else .083) * sole, up)
     profile = [(.128, .10), (.126, .71), (.124, .89), (.120, .95),
                (.115, .98), (.106, 1.), (.073, 1.035), (.039, 1.046)]
+
+    if front:
+        # Reserve finer sampling for the visible arc. A single flat
+        # end cap and a longer crown course replace two inner hoops.
+        profile = profile[1:-2] + [(.064, 1.038)]
 
     def ring(side, d, scale):
         along = side * d
@@ -533,25 +554,58 @@ def headrest(part, back, height, frame=BACK, lift=0.):
         ring(side, d, scale) for side in (-1, 1) for d, scale in profile[::-side]
     ])
     for side in (-1, 1):
-        part("Piping").sweep(ring(side, .121, .95), .0017, X, 6, closed=True)
+        part("Piping").sweep(ring(side, .121, .95), .0017, X, 5 if front else 6, closed=True)
+
+
+def woven_band(mesh, path, guide, face, offset, width):
+    """Keep both sides of a thin woven band on the same diagonal through a twist."""
+    delta = np.diff(path, axis=0)
+    axis = np.vstack((delta[0], delta[:-1] + delta[1:], delta[-1]))
+    normal = unit(np.cross(axis, guide))
+    across = unit(np.cross(normal, axis))
+    x, y = rounded(width, .0002, 0., 0).T
+    loops = (np.asarray(path)[:, None, :]
+             + (offset + x)[:, None] * across[:, None, :]
+             + (face*.00058 + y)[:, None] * normal[:, None, :])
+    rings = np.arange(4 * len(path)).reshape(-1, 4)
+    following = np.roll(rings, -1, axis=1)
+    quads = np.stack((rings[:-1], following[:-1], following[1:], rings[1:]))
+    # A tube sweep splits the underside in the opposite direction.
+    # Its hidden triangle can stick through a 0.2 mm band at the guide.
+    buried = 2 if face > 0 else 0
+    quads[:, :, buried] = np.roll(quads[:, :, buried], -1, axis=0)
+    mesh.add(loops, triangles(*quads), (np.sign(y)[:, None]*normal[:, None, :]).reshape(-1, 3))
+    mesh.cap(loops[0, ::-1])
+    mesh.cap(loops[-1])
 
 
 def webbing(part, curve, guide, width, finish="Strap", warp=False):
-    """Sweep 1.2 mm webbing. The two lighter woven bands follow its twist."""
-    # Two points on each 0.45 mm quarter turn keep the selvage
-    # closed without an extra longitudinal strip on the chamfer.
+    """Two-faced webbing. The light warp on the front is recessed on the reverse."""
     profile = rounded(width, .0012, .00045, 1)
-    if warp:
-        # Split the broad faces on the warp boundaries. Otherwise the
-        # diagonal of a twisted web cuts through the narrower stripes.
-        loom = np.array([.01125, .00475, -.00475, -.01125])
-        land = np.column_stack((loom, np.full(4, .0006)))
-        profile = np.vstack((profile[:2], land, profile[2:6], -land, profile[6:]))
+    if not warp:
+        part(finish).sweep(curve, 1., guide, section=profile)
+        return
+    # The 45 mm shoulder web has the opposite weave on its two sides.
+    # Place the colour boundaries on the same generators of the twist
+    # as the foundation so the woven bands cannot cut across a fold.
+    loom = (np.array([.01125, .00475, -.00475, -.01125]) if finish == "RearBelt"
+            else np.array([.012, .004, -.004, -.012]))
+    land = np.column_stack((loom, np.full(4, .0006)))
+    profile = np.vstack((profile[:2], land, profile[2:6], -land, profile[6:]))
     part(finish).sweep(curve, 1., guide, section=profile)
-    if warp:
+    if finish == "RearBelt":
         for offset in (-.008, .008):
             stripe = rounded(.007, .00142, .00025, 1) + [offset, 0]
             part("StrapWarp", "StrapWarp/Weave").sweep(curve, 1., guide, section=stripe)
+        return
+    # 0399 shows two light bands. In 0400 the intervening yarns
+    # face the cabin, giving three pale bands with two dark valleys.
+    for face, strips in ((-1., [(-.008,.008), (.008,.008)]),
+                         (1., [(-.017025,.01005), (0.,.008), (.017025,.01005)])):
+        material = "FaceWarp" if face < 0 else "ReverseWarp"
+        accent = part(material, material + "/Weave")
+        for offset, span in strips:
+            woven_band(accent, curve, guide, face, offset, span)
 
 
 def belt(part, path, finish="Strap", guide=X, width=.038):
@@ -592,7 +646,9 @@ def shoulder(part, side, station, guide, latch, offset):
     curve = np.vstack((start+.010*Z, start-.004*Z, span[:-1], contact))
     twist = np.r_[.30, .30, .30, .012, .035, np.linspace(.03, 0., 5), np.linspace(0., .58, len(contact))]
     if side > 0:
-        twist[6:10] = np.linspace(.05, .12, 4)
+        # The exposed span turns its broad face towards the rear
+        # seat (0400), then flattens as it enters the guide.
+        twist[6:10] = [.11, .185, .21, .175]
         twist[10:] = np.linspace(.12, -.24, len(contact))
     else:
         # The lap tongue turns the last few centimetres edge-on.
@@ -884,6 +940,8 @@ def seat_pair(assembly, front, pilot_advance=0., passenger_advance=0.,
 # jamb and headrest in 0399 and the exposed tracks in 0418 and 0419.
 WOOL = ((.353, .338, .319), 0., .92)
 FINISHES.update({
+    "FaceWarp": ((.331, .302, .275), 0., .84),
+    "ReverseWarp": ((.323, .298, .273), 0., .79),
     "RearBelt": ((.682, .638, .591), 0., .65),
     "LapWeb": ((.084, .078, .080), 0., .86),
     "Sheepskin": WOOL,
@@ -895,5 +953,7 @@ CABIN_COLOURS.update({
     ("Leather", "Leather"): (.663, .628, .551),
     ("Leather", "Headrests"): (.461, .428, .378),
 })
+RELIEF["FaceWarp"] = ("webbing", .002)
+RELIEF["ReverseWarp"] = ("webbing", .002)
 RELIEF["RearBelt"] = ("webbing", .002)
 RELIEF["LapWeb"] = ("webbing", .002)
