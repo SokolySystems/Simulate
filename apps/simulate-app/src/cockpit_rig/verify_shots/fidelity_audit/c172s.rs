@@ -384,14 +384,9 @@ fn parked(h: &mut VerifyHarness, dir: &Path) -> Result<(), AppSimError> {
             .engine_status()
             .is_some_and(|engine| !engine.running)
     );
-    assert!(h.flight.display_articulation().propeller_rpm < 1.);
-    assert!(
-        h.flight
-            .display_articulation()
-            .gear_compression_m
-            .into_iter()
-            .all(|m| m > 0.)
-    );
+    let parked = h.flight.display_articulation();
+    assert!(parked.propeller_rpm < 1.);
+    assert!(parked.gear_compression_m.into_iter().all(|m| m > 0.));
     draw(
         h,
         &shot("ramp_gear", [0., 0.16, -0.89], [-0.45, 3.97, -0.08], 29.),

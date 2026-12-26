@@ -33,6 +33,8 @@ const EARTH_M_PER_DEG: f64 = 111_320.0;
 /// What the set makes of its last readings.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub(crate) struct Seen {
+    /// Independent motion, force and air ports observed on this step.
+    pub(crate) standby: Option<sim_avionics_bay::StandbyReadings>,
     pub(crate) heading_deg: f64,
     pub(crate) altitude_m: f64,
     pub(crate) climb_m_s: f64,
@@ -203,6 +205,7 @@ impl TwoAxis {
             }
         }
         Seen {
+            standby: Some(readings.standby),
             heading_deg: nose.y.atan2(nose.x).to_degrees().rem_euclid(360.0),
             altitude_m,
             climb_m_s: -velocity.z,

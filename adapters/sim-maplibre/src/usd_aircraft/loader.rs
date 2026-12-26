@@ -99,6 +99,9 @@ pub(super) fn load_aircraft_with_donor(
             detail: format!("OpenUSD stage '{identifier}' contained zero UsdGeomMesh prims"),
         });
     }
+    if early_panel {
+        cockpit::finish_early_panel(&parts, &mut mounts)?;
+    }
     let atlas = instruments.and_then(|pack| {
         super::dials::attach_pack(&mut parts, pack, plates, Default::default(), &mounts)
     });

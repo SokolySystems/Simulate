@@ -11,6 +11,12 @@ mod tests;
 /// twelve. The sweep is mirrored about the vertical between movements.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Movements {
+    /// Left and right usable fuel in US gallons.
+    pub usable_gal: [Option<f64>; 2],
+    /// Oil temperature in °F.
+    pub oil_temp_f: Option<f64>,
+    /// Oil pressure in psi.
+    pub oil_psi: Option<f64>,
     /// Thermocouple °F.
     pub egt_f: Option<f64>,
     /// Fuel flow in US gallons/hour.
@@ -24,7 +30,7 @@ pub struct Movements {
 }
 
 impl Movements {
-    /// Use the two spare slots 30–31 of this installation, after its twelve
+    /// Use spare slots 29–31 of this installation, after its twelve
     /// shared layout slots. Never bind these channels on other panels.
     pub fn pose(self, needles: &mut InstrumentNeedles) {
         let sweep = |value: Option<f64>, low: f64, high: f64, side: f64| {
@@ -33,6 +39,13 @@ impl Movements {
                 .map_or(126., |x| 121. - 62. * ((x - low) / (high - low)).min(1.));
             (side * deg).to_radians()
         };
+        let [left, right] = self.usable_gal;
+        needles.set(29, 0, sweep(left, 0., 26.5, -1.));
+        needles.set(29, 1, sweep(right, 0., 26.5, 1.));
+        // Cold oil can legitimately be below the first graduation.
+        let at_stop = |x: f64| if x.is_finite() { x.max(0.) } else { x };
+        needles.set(29, 2, sweep(self.oil_temp_f.map(at_stop), 0., 250., -1.));
+        needles.set(29, 3, sweep(self.oil_psi.map(at_stop), 0., 120., 1.));
         // Provisional EGT endpoints, 18 unnumbered divisions, 25 °F each.
         needles.set(30, 0, sweep(self.egt_f, 1200., 1650., -1.));
         needles.set(30, 1, sweep(self.flow_gph, 0., 18., 1.));
