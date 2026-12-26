@@ -433,7 +433,7 @@ def surveyed_laps(assembly, table):
 
 
 def survey_wicks(assembly, table):
-    """Seat each rounded shoe on the finished skin, ahead of a straight rod."""
+    """Seat the shoe on the finished skin and set the slight droop after the ferrule."""
     from surfaces import unit
 
     with table.open() as stream:
@@ -460,8 +460,10 @@ def survey_wicks(assembly, table):
         start = pad + .001*normal
         tip = start + np.array([toe * length / size, -length, dz])
         joint = tip + .013*unit(start-tip)
-        group("Brushed", name).sweep(np.linspace(start, joint, 4),
-                                     [.002, .00145, .0011, .00095], X, 8)
+        shaft = np.linspace(start, joint, 4)
+        shaft[1] += .0035*normal
+        shaft[2] += .002*normal
+        group("HardRubber", name).sweep(shaft, [.002, .00145, .0011, .00095], X, 8)
         group("Chrome", name+"Tip").bar(joint, tip, .001, 8, tip=.0007)
 
 
@@ -471,7 +473,7 @@ def survey_lamp(meshes, table):
         row, = csv.DictReader(stream)
     delta = .001 * np.array([0, float(row["dy_mm"]), float(row["dz_mm"])])
     path = "ControlSurfaces/Rudder/TailLight"
-    for suffix in ("", "Rim", "Seal", "Reflector", "Shroud"):
+    for suffix in ("", "Rim", "Seal", "Reflector", "Shroud", "Boot"):
         part = meshes[path + suffix]
         points = np.vstack(part.points)
         weight = 1

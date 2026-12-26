@@ -555,17 +555,30 @@ def accessories(assembly):
     keel = Cast(lower, 2)
     for s in (-1, 1):
         # Oblique service slot on the belly beside the nose strut.
-        xy = [0.211 * s, 1.238]
-        angle = .52 * s
+        # 0442 at (1140,329). Back-projecting both ends onto the
+        # developed lower sheet puts the slot behind the old station.
+        xy = [.20285 * s, 1.158]
+        angle = 1.188 * s
         a, b = np.cos(angle), np.sin(angle)
-        opening = rounded(.054, .022, .010, 5) @ np.array([[a, -b], [b, a]])
+        opening = rounded(.0505, .01475, .00705, 5) @ np.array([[a, -b], [b, a]])
         rim = np.array([keel.point(xy + q, -1) for q in opening])
-        pierce(lower, xy, [0.038, 0.035], 2, -1, rim)
+        # Clearance for the inclined steering pushrod. Cut both
+        # openings in one chart so their triangulations cannot overlap.
+        rod = rounded(.041, .056, .018, 4) + [.092*s, 1.141]
+        guide = np.array([keel.point(q, -1) for q in rod])
+        pierce(lower, [.15*s, 1.153], [.084, .039], 2, -1, rim, other_holes=[guide])
+        # Preserve the smooth cowl lighting over the new triangulation.
+        lower.normals[-1][:] = [keel.seat(q[:2], -1)[1] for q in lower.points[-1]]
+        boot = guide + .012 * Z - .007 * Y
+        grid(hw("HardRubber"), [guide, boot], True, True)
+        hw("HardRubber").cap(boot[::-1])
+        # Rolled divider visible across the slot, with the inner face in shadow.
+        hw("Heat").bar(rim[3], rim[15], .0014, 8)
         inner = rim + 0.05 * Z
         grid(hw("Heat"), [rim, inner], True, True)
         hw("HardRubber").cap(inner[::-1])
         lip = rim.copy()
-        lip[:, 2] -= 0.0009 + 0.002 * (1.263 - rim[:, 1]) / .050
+        lip[:, 2] -= 0.0009 + 0.002 * (1.183 - rim[:, 1]) / .050
         grid(hw("Enamel"), [rim, lip], False, True)
     spinner = assembly.group("Powerplant/PropellerHub", "propeller_spinner")
     spinner("Heat", "DriveFlange").bar(-0.062 * Y, -0.002 * Y, 0.076, 20)

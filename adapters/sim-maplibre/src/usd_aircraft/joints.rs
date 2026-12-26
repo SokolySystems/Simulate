@@ -118,7 +118,7 @@ pub(super) fn joint_delta_matrix(part: &UsdMeshPart, art: &AirframeArticulation)
                 * DMat4::from_rotation_x(-retract * 1.35)
                 * DMat4::from_rotation_z(-art.nosewheel_steer_rad)
                 * DMat4::from_rotation_x(-spin)
-                * nose_links::delta(&part.prim_path, comp_nose)
+                * nose_links::delta(&part.prim_path, comp_nose, art.nosewheel_steer_rad)
         }
         PartRole::WheelLeft | PartRole::WheelRight | PartRole::BrakeLeft | PartRole::BrakeRight => {
             let (comp, spin) = match part.role {

@@ -77,13 +77,14 @@ def _tailplane(x, y, z, part="tail"):
     """Transfer fixed sheet, elevator and hinge hardware from their common jig."""
     a = abs(x)
     run = y+4.85
-    fixed = part in ("Airframe/Stabilizer", "Airframe/TailServices/StabilizerLap")
+    fixed = part in ("Airframe/Stabilizer", "Airframe/TailServices/StabilizerLap", "Airframe/TailServices/TipSocket")
     if fixed:
         return run-4.762, z+.586
     bearing = part.rsplit("/", 1)[-1] in (
         "Elevator", "Bushing", "Clevis", "TorqueTube", "RootRing", "RootSeat",
         "RootBush", "RootSleeve", "BearingShield", "RootLink", "RootPivot",
-        "RootBolts", "RootLug", "RootCollar", "BrakeSteel", "Brushed", "Fasteners")
+        "RootBolts", "RootLug", "RootCollar", "PocketHanger", "Bond",
+        "SocketHeel", "HeelBolts", "PinEnd", "BrakeSteel", "Brushed", "Fasteners")
     horn = .024*_blend(a,1.32,1.54)*_blend(run,.035,.14)
     aft = _blend(run,-.06,-.235)
     chord = run + horn + (.008+.018*a)*aft
@@ -96,6 +97,11 @@ def _tailplane(x, y, z, part="tail"):
             # The outboard hem in the two aft views continues 5 mm
             # behind the old tapered cut. Keep the hinge recess fixed.
             chord -= .005 * _blend(a, 1.22, 1.60) * _blend(run, -.27, -.34)
+            # The untrimmed port fold in 0449 ends earlier than the
+            # tabbed side. Keep the spar, pressing axes and hinge line.
+            if np.any(x < 0):
+                cut = np.interp(a, [.25, .65, 1., 1.4, 1.73], [.026, .025, .014, .009, .008])
+                chord += (x < 0)*cut*_blend(run, -.20, -.34)
             drop = .017 + .0073*np.clip(-run / (.545-.123*(a-.211)), 0., 1.)
             # Straighten the common trim fold in the installed plane.
             # The jig stations change pitch across the middle bearing.
