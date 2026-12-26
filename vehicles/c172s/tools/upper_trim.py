@@ -34,8 +34,8 @@ def lap_joint(part, datum):
     """Park the buckle and its slide on each end of the same continuous web."""
     arch = bezier([(.164,-.861,-.218),(.148,-.862,-.201),
                    (.084,-.847,-.197),(.006,-.841,-.191)], 11)
-    end = bezier([arch[-1],(-.065,-.843,-.190),(-.164,-.859,-.200),
-                  (-.184,-.865,-.208)], 12)
+    end = bezier([arch[-1],(-.065,-.843,-.190),(-.164,-.852,-.202),
+                  (-.183,-.854,-.212)], 12)
     path = datum + np.vstack((arch, end[1:]))
     part("LapWeb","Webbing").sweep(path, 1., Y, section=rounded(.044,.0012,.00045,2))
     for side, segment in ((1, path), (-1, path[::-1])):

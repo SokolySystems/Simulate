@@ -50,8 +50,8 @@ def cover_edges(side):
         top = bezier([elbow[-1], (465,172,678), (457,207,782), (422,235,805)],9)
     else:
         front = bezier([(534.5,409,308), (496,352,457), (486,322,583), (482,311,653)],21)
-        rear = bezier([(505,302,294), (485,297,453), (478,263,578), (468,252,616)],21)
-        elbow = bezier([rear[-1], (464,236,653), (463,196,657), (469,174,667)],15)
+        rear = bezier([(505,302,294), (485,297,453), (478,260,578), (468,248,616)],21)
+        elbow = bezier([rear[-1], (464,233,651), (463,201,658), (469,174,667)],15)
         top = bezier([elbow[-1], (465,176,698), (457,213,779), (411,225,804)],9)
     cheek = bezier([front[-1], (453,292.6,718.1), (403.7,329.2,805.8),
                     (410,294,814.1)],15)
@@ -386,8 +386,8 @@ def blade(part, acrylic, side, deployed):
     section(part("VisorFelt","VisorPad"),felt)
     if side < 0:
         # Small identification plate on the cabin side of the block.
-        hinge_face = boss-.001*u-.0125*v+.002*w
-        part("Ivory","PivotBadge").box(hinge_face,(.013,.0022,.008),.00025,2,(u,v,w))
+        hinge_face = boss-.001*u-.0125*v+.0005*w
+        part("Ivory","PivotBadge").box(hinge_face,(.012,.0022,.0075),.00025,2,(u,v,w))
         for j in (-1,0,1):
             mark = hinge_face-.00115*v+j*.0015*w
             part("HardRubber","PlateMarks/Weave").bar(mark-.004*u,mark+.003*u,.00022,5)
@@ -440,7 +440,7 @@ FINISHES.update({
     # One neutral smoke filter. The opacity feeds the renderer's pane
     # absorption curve, not a second filter at the exit face.
     "CabinSmoke": ((.050,.045,.043), 0., .55, .824),
-    "HingeResin": ((.049,.046,.044),.14,.34),
+    "HingeResin": ((.057,.054,.053),.15,.31),
     "SatinRail": ((.195,.122,.145),.33,.30),
     "CutAcrylic": ((.037,.043,.044),.05,.20),
     "VisorTab": ((.042,.039,.037),0.,.61),
