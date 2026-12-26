@@ -18,10 +18,18 @@ from skin_rivets import lap
 from surfaces import Mesh, X, Y, Z, rounded
 
 
+def drilling():
+    """Revised positions on the final station drawing. Keep the survey IDs."""
+    with (Path(__file__).resolve().parents[1] / "design/rows5.csv").open() as stream:
+        return {r["id"]: (r["host"], .001*np.array([float(r["y_mm"]),float(r["z_mm"])]),
+                          .001*float(r["radius_mm"])) for r in csv.DictReader(stream)}
+
+
 def survey():
     """Read the fixed sheet locations, preserving feature IDs in fabrication order."""
     with (Path(__file__).resolve().parents[1] / "design/front_features.csv").open() as stream:
         marks = {}
+        seats = drilling()
         for row in csv.DictReader(stream):
             key = row["id"]
             if key in marks or key[0] not in ("P", "S"):
@@ -44,6 +52,8 @@ def survey():
                 # 9 mm land for the dimpled head and the return bend.
                 a,b = np.array(skin_doors.SHUT)[[0,3]]*.001
                 uv[0] = max(uv[0], a[0]+(uv[1]-a[1])*(b[0]-a[0])/(b[1]-a[1])+.009)
+            if key in seats and seats[key][0] == "front":
+                uv = seats[key][1]
             marks[key] = (uv, row["kind"], .001 * float(row["radius_mm"] or 0), xy)
     return marks
 
@@ -145,17 +155,16 @@ def baggage(assembly, wall, frames):
     heads = Fasteners(frames("Rivet", "BaggageHeads"))
     fixed = assembly.group("Airframe/ExteriorHardware", "cabin_exterior")
     marks = {}
-    with (Path(__file__).resolve().parents[1] / "design/baggage_features.csv").open() as stream:
-        for row in csv.DictReader(stream):
-            key = row["id"]
-            uv = .001 * np.array([float(row["y_mm"]), float(row["z_mm"])])
-            if row["host"] == "bag":
-                marks[key] = uv
-            elif key in ("bagBolt", "bagTop"):
-                stud(fixed("Fasteners", "BaggageStuds"), *wall.seat(uv, -1),
-                     .005 if key == 'bagTop' else .004, recessed=True)
-            else:
-                heads.head(*wall.seat(uv, -1), .00255)
+    extra = Fasteners(frames("Rivet","CheekAndQuarter"))
+    for key,(host,uv,radius) in drilling().items():
+        if host == "bag":
+            marks[key] = uv
+        elif key in ("bagBolt", "bagTop"):
+            stud(fixed("Fasteners", "BaggageStuds"), *wall.seat(uv, -1),
+                 .005 if key == 'bagTop' else .004, recessed=True)
+        elif host in ("body","extra"):
+            batch = heads if host == "body" else extra
+            batch.head(*wall.seat(uv, -1), radius)
     luggage_latch(assembly.group(path, "cabin_exterior"), fixed, door, marks)
 
 

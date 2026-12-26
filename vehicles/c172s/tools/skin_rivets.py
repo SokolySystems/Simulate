@@ -93,17 +93,13 @@ def fuselage(assembly):
     keel = Fasteners(part("Rivet", "Belly"))
     seams = assembly.group("Airframe", "cabin_exterior")("Seam", "LapJoints")
     for side in (-1, 1):
-        for x in (0.022, 0.148, 0.417):
-            if side < 0 and x == .417:
-                # Only the portion over the rolled corner needs to wait.
-                for y in np.linspace(-1.79,1.044,76):
-                    if y <= -1.679 or y >= -.620:
-                        if ((x-STRUT_X)/.083)**2+((y-STRUT_Y)/.133)**2 >= 1:
-                            keel.head(*belly.seat((-x,y),-1))
-                continue
-            run(keel, belly, -1, (x * side, -1.79), (x * side, 1.044), 0.038)
+        # The aft runs belong to the formed pan. Keep the forward holes
+        # in the tooling frame so they stay registered with the strut foot.
+        for x, intervals in ((.022,75),(.148,75),(.290,59),(.417,75)):
+            for y in np.linspace(-1.79,1.044,intervals+1):
+                if y >= -.62 and ((x-STRUT_X)/.083)**2+((y-STRUT_Y)/.133)**2 >= 1:
+                    keel.head(*belly.seat((side*x,y),-1))
         lap(seams, belly, -1, (0.014 * side, -1.79), (0.014 * side, 1.044))
-        run(keel, belly, -1, (0.29 * side, -1.79), (0.29 * side, 1.044), 0.048)
 
 
 def hinge_return(group, side):
@@ -259,12 +255,15 @@ def factory_rows(assembly):
     wall = Cast(meshes["Airframe/CabinWhite"])
     belly = Cast(meshes["Airframe/GearStruts"], 2)
     shell = Fasteners(part("Rivet", "Belly"))
-    for y in np.linspace(-1.79,1.044,76):
-        if y <= -1.679 or y >= -.620:
-            continue
-        t = np.clip((y+1.679)/.315,0,1)*np.clip((-.62-y)/.46,0,1)
-        x = -.417+.042*t*t*(3-2*t)
-        shell.head(*belly.seat((x,y),-1))
+    for y in np.linspace(-1.762,-.665,30):
+        outer = np.interp(-y,[.62,.86,1.2,1.67,1.78],[.429,.384,.345,.316,.313])
+        for x in (.0235,.158,outer):
+            for side in (-1,1):
+                shell.head(*belly.seat((side*x,y),-1))
+    for y in np.linspace(-1.763,-.652,24):
+        x = np.interp(-y,[.65,.96,1.45,1.78],[.303,.275,.245,.244])
+        for side in (-1,1):
+            shell.head(*belly.seat((side*x,y),-1))
     cone = Cast(meshes["Airframe/TailCone"])
     fin = Cast(meshes["Airframe/Fin"])
     for s in (-1, 1):
@@ -276,18 +275,14 @@ def factory_rows(assembly):
         run(rows, fin, s, (fs(205.812), .538), (fs(205.812), .805))
         for station in (8.125, 27.03, 44., 56.70, 65.33, 80., 90., 108.):
             y = fs(station)
-            for x in np.arange(.038, .397, .038):
+            for x in np.arange(1,11) * (.035 if station == 108 else .038):
                 rows.head(*belly.seat((s*x, y), -1))
         # Staggered rows below the quarter light. The port upper row
         # continues in the surveyed lintelF picks on the baggage doubler.
         frames = Fasteners(part("Rivet", "Frames"))
-        if s < 0:
-            run(frames,wall,s,(-.604,.226),(-.842,.236),.024)
-        else:
+        if s > 0:
             run(frames,wall,s,(-.604,.226),(-1.202,.253),.029)
-        run(frames,wall,s,(-.618,.202),(-1.177,.232),.031)
-        if s < 0:
-            run(frames,wall,s,(-.604,.181),(-1.179,.208),.027)
+            run(frames,wall,s,(-.618,.202),(-1.177,.232),.031)
         # Both runs stay on the moving doubler below and behind the glass.
         door = "Airframe/Doors/" + ("Left" if s < 0 else "Right")
         leaf = Cast(meshes[door + "/CabinStripe"])

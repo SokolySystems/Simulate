@@ -382,7 +382,10 @@ def gaps(m):
             if row.side != "L":
                 point = map_point("wing", [uv[0]+radius-.001, uv[1], .68])
                 slot(point, -Z, "WingServices/Seam", "HighWingTrim WingServices/Enamel")
-    for y, z in ((-1.6166, -0.24), (-1.2069, -0.10), (-1.211, -0.30), (-1.427, .2775)):
+    import skin_baggage
+    cut, leaf, _ = skin_baggage.jambs(skin_baggage.flank)
+    joint = .5*(cut+leaf)
+    for _, y, z in .5*(joint+np.roll(joint,1,axis=0)):
         slot([-0.3, y, z], -X, "DoorRebates", "CabinWhite CabinStripe")
     # 0459 moved the outer arc. Sample the recessed gap and verify both banks.
     slot([.4022, 1.211, .27], Z, "CowlHardware/DoorSeal", "NoseCowlingWhite Doors/Oil/OilDoor")
