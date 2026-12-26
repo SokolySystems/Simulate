@@ -62,6 +62,30 @@
   "url": "https://ntrs.nasa.gov/citations/19930091714",
   "sha256": "900db3b281f3c4adeaac1377ee4d51e617fb70a7f04915031ea022f15a916f92"
  },
+ "tr-658": {
+  "document": "NACA Report No. 658, Tests of Two Full-Scale Propellers with Different Pitch Distributions at Blade Angles up to 60 degrees, Biermann and Hartman, 1939, Figs 15 and 16; public domain",
+  "tier": "test_report",
+  "url": "https://ntrs.nasa.gov/citations/19930091733",
+  "sha256": "1d8f4cc060e66be75a38f35804f3357f7dbba581645ffe53156d0144b434028b"
+ },
+ "db601a1_chart": {
+  "document": "Daimler-Benz chart 9-601-2213, 12 August 1940, DB 601 A and B: power by altitude and ram pressure, and the power of the exhaust jets at 600 km/h",
+  "tier": "manufacturer_specification",
+  "url": "http://www.kurfurst.org/Engine/DB60x/DB601_datasheets_A1.html",
+  "sha256": "9a91c9364c6a6d6b5b384ad00b4fee0a3c491cfb97bfccd69a529328faf39320"
+ },
+ "db601aa": {
+  "document": "DB 601 Aa data sheet (the earlier engine of the E-3 specification, NOT the engine of W.Nr 4101)",
+  "tier": "manufacturer_specification",
+  "url": "http://www.kurfurst.org/Engine/DB60x/DB601_datasheets_Aa.html",
+  "sha256": "374b987d9b06b7b3810ab4a5f9050b935db383ea1c253edf07a72e75e3ff9f48"
+ },
+ "v15a": {
+  "document": "Messerschmitt A.G., speed measurements of Bf 109 V15a, Augsburg, 27 April 1938 (transcription and scans; NOT an E-4)",
+  "tier": "test_report",
+  "url": "http://www.kurfurst.org/Performance_tests/109E_V15a/Geschw_109V15a.html",
+  "sha256": "c07a58d25abc86411e4ca3f90715ee29aa85f091404a5f8cefb096fa4bb9aa95"
+ },
  "photo_solution": {
   "document": "design/photo_solution.json: joint solve of eleven photographs of W.Nr 4101 (Manston 1940 held back), points and picks in design/photo_landmarks.json",
   "tier": "photograph"

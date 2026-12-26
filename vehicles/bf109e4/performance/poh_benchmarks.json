@@ -1,6 +1,6 @@
 {
   "type_designator": "Bf 109 E-4",
-  "reference_document": "NEIGHBOURING VARIANT: no trial of an E-4 was found. Speeds and climb: Messerschmitt, Baubeschreibung Me 109 mit DB 601 (E-3, 2,540 kg): guaranteed speeds within 5 %, climb times within 8 %. That E-3 has an earlier engine: 1,015 PS at sea level and 1,100 PS at 3,700 m, where the DB 601 A-1 with late supercharger of W.Nr 4101 gives 990 PS and 1,020 PS at 4,500 m. The two climb rows are mean rates over 0 to 3 km (3.0 min) and 3 to 6 km (3.3 min), flown at mid height at the manual's best climbing speed; the specification does not state the climb power, and 1.30 ata at 2,400 rpm is ASSUMED. The climb times are the six printed ones, from sea level and without the take-off, which the specification does not mention. The maker's own curve beside the print is faster low down: about 0.85, 1.7, 2.65, 3.7, 4.9 and 6.25 min (read by eye). Stalls: Morgan and Morris, ARC R&M 2361 (RAE, September 1940), E-3 W.Nr 1304 at 5,580 lb. Power shares are the handbook chart of the DB 601 A-1 (October 1940) against 1,020 PS. Trials of other E-1 and E-3 aircraft give 464 to 498 km/h at sea level and 564 to 572 km/h near 5 km; see design/sources.json.",
+  "reference_document": "NEIGHBOURING VARIANT: no trial of an E-4 was found. Speeds and climb: Messerschmitt, Baubeschreibung Me 109 mit DB 601 (E-3, 2,540 kg): guaranteed speeds within 5 %, climb times within 8 %. That E-3 has an earlier engine: 1,015 PS at sea level and 1,100 PS at 3,700 m, where the DB 601 A-1 with late supercharger of W.Nr 4101 gives 990 PS and 1,020 PS at 4,500 m. The two climb rows are mean rates over 0 to 3 km (3.0 min) and 3 to 6 km (3.3 min), flown at mid height at the manual's best climbing speed. The card compares the rate of energy height, so the printed 3,281 and 2,983 ft/min are raised by the speed gained on the way, V dV/g; the specification does not state the climb power, and 1.30 ata at 2,400 rpm is ASSUMED. The climb times are the six printed ones, from sea level and without the take-off, which the specification does not mention. The maker's own curve beside the print is faster low down: about 0.85, 1.7, 2.65, 3.7, 4.9 and 6.25 min (read by eye). Stalls: Morgan and Morris, ARC R&M 2361 (RAE, September 1940), E-3 W.Nr 1304 at 5,580 lb. Power shares are the handbook chart of the DB 601 A-1 (October 1940) against 1,020 PS. Trials of other E-1 and E-3 aircraft give 464 to 498 km/h at sea level and 564 to 572 km/h near 5 km; see design/sources.json.",
   "rated_bhp": 1006.0,
   "tail_profile": null,
   "tolerances": {
@@ -41,7 +41,7 @@
       "climb_kcas": 134.5,
       "target_kias": 129.6,
       "lean_best_power": false,
-      "target_fpm": 3280.8,
+      "target_fpm": 3329.7,
       "target_map_inhg": 37.65
     },
     {
@@ -50,7 +50,7 @@
       "climb_kcas": 125.0,
       "target_kias": 117.7,
       "lean_best_power": false,
-      "target_fpm": 2982.6,
+      "target_fpm": 3038.8,
       "target_map_inhg": 37.65
     }
   ],

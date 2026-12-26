@@ -77,10 +77,15 @@
   },
   "ram air": {
    "basis": {
-    "fitted": {
-     "to": "the maker's chart states no flying speed; see checks for the resulting full-throttle height in flight"
+    "derived": {
+     "from": [
+      "v15a",
+      "db601a1"
+     ],
+     "method": "share of the dynamic pressure that reaches the supercharger. Bf 109 V15a held full pressure to 4,950 m in fast flight at 572 km/h; its engine does so to 4.0 km at rest"
     }
-   }
+   },
+   "note": "0.77. It was 0.9 without a source. V15a is an earlier aircraft"
   },
   "governor lowest speed 1,400 rpm": {
    "basis": {
@@ -92,9 +97,10 @@
   "zero-lift drag": {
    "basis": {
     "fitted": {
-     "to": "the eight guaranteed speeds of the E-3 specification, one value for all"
+     "to": "the eight guaranteed speeds of the E-3 specification, one value for all, by least squares: 0.0248"
     }
-   }
+   },
+   "note": "fitted again after the propeller map and the ram figure had changed; it was 0.02446. It carries whatever the model leaves out, exhaust thrust among it"
   },
   "Oswald factor 0.80": {
    "basis": {
@@ -103,12 +109,24 @@
     }
    }
   },
+  "propeller thrust and power": {
+   "basis": {
+    "derived": {
+     "from": [
+      "tr-658"
+     ],
+     "method": "measured three-blade propeller 5868-9 on a liquid-cooled nacelle, thrust and power raised by the blade width, 1.214"
+    }
+   },
+   "note": "another blade than the VDM; its section and twist are unknown. See vdm_9_11081e.json and tools/propeller_map.py"
+  },
   "propeller chord, thickness and twist": {
    "basis": {
     "assumed": {
      "reason": "no blade drawing was found; see vdm_9_11081e.json"
     }
-   }
+   },
+   "note": "only the drawn blade and the curves past zero thrust use them"
   },
   "lift peaks 1.37 and 1.90": {
    "basis": {
@@ -170,9 +188,18 @@
   "aileron power and roll damping": {
    "basis": {
     "estimated": {
-     "method": "strip theory for a rigid wing; it rolls too fast at 400 mph, see checks"
+     "method": "strip theory for a rigid wing; a lifting-line sum gives 0.165 and -0.467 against 0.150 and -0.46 here"
     }
-   }
+   },
+   "note": "it rolls too fast above 300 mph, see checks"
+  },
+  "radiator flaps half closed in the climb": {
+   "basis": {
+    "sourced": [
+     "betriebs_ruest"
+    ]
+   },
+   "note": "PDF p. 11: half closed at ordinary temperatures, opened for top speed only as far as the coolant needs. Half open to 146 kt calibrated, above the best climb of 139; that figure and the fade to closed at 200 kt are ESTIMATES"
   },
   "flap, gear and radiator flap drag, their times": {
    "basis": {
@@ -187,7 +214,7 @@
      "tr-639"
     ]
    },
-   "note": "Fig. 58 and the appendix method, tools/tip_loss.py, as in the A6M2. It acts as a force against the thrust. The chart is measured to a tip Mach number of 0.80 to 0.85"
+   "note": "Fig. 58 and the appendix method, tools/propeller_map.py, as in the A6M2. It acts as a force against the thrust. The chart is measured to a tip Mach number of 0.80 to 0.85"
   },
   "propeller wash on the tail, 0.8 of the far wake speed": {
    "basis": {
@@ -225,9 +252,11 @@
  },
  "not_modelled": [
   "Load on the airframe from one slat opening before the other",
-  "The radiator lever and the coolant temperature: the radiator flaps open on the wheels and close in flight",
+  "The radiator lever and the coolant temperature: the radiator flaps follow the speed",
   "The one-minute limit at 1.40 ata and the five-minute limit at 1.30 ata",
-  "Different stalls with power on"
+  "Different stalls with power on",
+  "Twist of the wing under aileron load. No figure from a document was found: forum posts give aileron reversal at 524, 611 and 850 mph. A structural estimate gives 556 to 1,158 mph, and the same estimate puts the Spitfire at 873 to 1,099 mph against the published 580, so it is not good enough to use",
+  "Exhaust thrust. Daimler-Benz chart 9-601-2213 gives about 90 PS at sea level and 122 PS at 4.5 km, at 600 km/h. It was tested and left out, see checks"
  ],
  "conflicts": [
   "No speed or climb trial of an E-4 was found. The card is the E-3 specification with an earlier engine, which has 80 PS more at 3.7 km.",
@@ -304,64 +333,99 @@
    }
   ],
   "take-off to 20 m, flaps 20 degrees, 2,540 kg, 1.40 ata": {
-   "model_m": 457.0,
+   "model_m": 476.4,
    "specified_m": 420,
-   "note": "E-3 specification. The largest swing with a plain autopilot on the rudder was 3.21 degrees"
-  },
-  "45 degrees of bank at 400 mph with a fifth of the aileron": {
-   "model_s": 1.27,
-   "measured_s": "about 4",
-   "source": "rm2361",
-   "note": "FAILS. The model applies the aileron at once; the RAE pilot could not, and the report says its times are of comparative value only. To explain it all, the aileron would have to go on over more than 5 s. Twist of the wing under aileron load is not modelled, because no figure was found, and no factor was fitted to hide it."
+   "note": "E-3 specification. The largest swing with a plain autopilot on the rudder was 3.34 degrees"
   },
   "climb times from sea level, minutes": [
    {
     "to": "1000 m",
-    "model": 0.91,
+    "model": 0.94,
     "printed": 1.0,
     "makers_curve_read_by_eye": 0.85,
-    "difference_pct": -8.8
+    "difference_pct": -6.0
    },
    {
     "to": "2000 m",
-    "model": 1.83,
+    "model": 1.89,
     "printed": 1.9,
     "makers_curve_read_by_eye": 1.7,
-    "difference_pct": -3.5
+    "difference_pct": -0.7
    },
    {
     "to": "3000 m",
-    "model": 2.81,
+    "model": 2.89,
     "printed": 3.0,
     "makers_curve_read_by_eye": 2.65,
-    "difference_pct": -6.3
+    "difference_pct": -3.7
    },
    {
     "to": "4000 m",
-    "model": 3.84,
+    "model": 3.96,
     "printed": 3.8,
     "makers_curve_read_by_eye": 3.7,
-    "difference_pct": 1.1
+    "difference_pct": 4.2
    },
    {
     "to": "5000 m",
-    "model": 4.98,
+    "model": 5.15,
     "printed": 4.9,
     "makers_curve_read_by_eye": 4.9,
-    "difference_pct": 1.5
+    "difference_pct": 5.2
    },
    {
     "to": "6000 m",
-    "model": 6.31,
+    "model": 6.57,
     "printed": 6.3,
     "makers_curve_read_by_eye": 6.25,
-    "difference_pct": 0.1
+    "difference_pct": 4.2
    }
   ],
-  "row that fails, climb time to 1,000 m": "-8.8 % against the maker's own 8 %. The print gives 1.0 min to one decimal; the maker's curve beside it reads about 0.85, and the model lies between the two.",
-  "row that fails, climb at 1,500 m": "+342 ft/min against a tolerance of 262. The climb was not fitted. The specification gives neither the power nor the radiator setting. The model climbs with closed radiator flaps at 1.30 ata; open flaps would slow it. No sourced cause was established, so nothing was changed. The time to 3,000 m, from which this rate was derived, does pass.",
-  "row that fails, level speed at 6 km": "+14.5 kt against a tolerance of 13.5; 7 km reads +12.9 and passes. A likely reason is the engine: the specification belongs to an earlier one that gives its best power at 3.7 km, while the DB 601 A-1 modelled here holds 1.30 ata to 4.5 km, and higher with the ram of level flight. This was not tested with a model of the earlier engine.",
-  "level speed near the limit": "-13.4 kt at sea level, just inside 13.5. One drag figure serves all eight rows, so the model is slow low down and fast high up.",
-  "full throttle rows": "flown at 97 % throttle, because above 98 % the one-minute 1.40 ata opens"
+  "full throttle rows": "flown at 97 % throttle, because above 98 % the one-minute 1.40 ata opens",
+  "engine power after the ram figure went from 0.9 to 0.77": "settled at 130 km/h: 1,058 PS at 2.1 km (chart 1,060; flown at 2.0), 1,042 at 3.0 (1,040), 1,016 at 4.5 (1,020), 835 at 6.0 (about 845). The table above was made with 0.9",
+  "rows near the limit": "climb at 1,500 m +201.1 and at 4,500 m -233.0 ft/min of 262, level speed at sea level -10.8 kt of 13.5. One drag figure serves all eight speeds.",
+  "causes tested one at a time, on the model of pull request 326": {
+   "unit": "residual before and after: kt, ft/min, per cent",
+   "ram 0.77 for 0.9": "6 km +14.5 to +9.9 kt, 7 km +12.9 to +8.1; other rows as before",
+   "the specification's own engine, DB 601 Aa with full pressure at 3.7 km, 1.35 ata": "used only for this comparison. 6 km +14.5 to +4.2 kt, 7 km +12.9 to +2.8: the engine explains most of the old error. Climb at 1,500 m gets worse, +342 to +479 ft/min",
+   "radiator flaps half open in the climb": "climb at 1,500 m +342 to +245 ft/min, 1,000 m -8.8 to -6.0 %, 4,500 m -27 to -112; speeds unchanged",
+   "climb at 1.23 ata and 2,300 rpm, the 30-minute power": "rejected: 1,500 m +16 ft/min, but four of the six climb times then fail, up to +12.4 %, and the French trial of W.Nr 1304 climbed at 1.31 ata",
+   "climb targets as rates of energy height": "the card compares these; +342 to +294 ft/min and -27 to -77",
+   "the calculation of those targets": "energy height is h + V^2/2g, V true from the manual's 250 km/h indicated at sea level falling to 208 at 6 km, corrected by RAE's Fig 8; its rise over 0 to 3 km in 3.0 min is 3,329.7 ft/min against 3,280.8 of height alone, over 3 to 6 km in 3.3 min 3,038.8 against 2,982.6. The times to height need no such change",
+   "measured propeller, TR 658": "climb at 1,500 m +67 ft/min, level speeds up to +3 kt",
+   "factors of TR 639 above 1": "The table of net thrust at equal power reached 1.10, but only up to a power coefficient of 0.12 with the blade on its fine stop, that is at part power and advance ratios of 0.4 to 1.0. At every flown point it is a loss: take-off 0.91 to 0.95, climb 1.00 at sea level, 0.98 at 1.5 km and 0.95 at 4.5 km, level flight 0.98 at 6 km. The table is now kept to 1. No card row changes by 0.1; the take-off goes from 475.0 to 476.4 m",
+   "exhaust thrust": "left out. With the drag as it was: 6 km +32 kt, climb at 1,500 m +637 ft/min, times to 1,000 to 3,000 m -11 to -15 %. None of the drag figures tried, 0.0235 to 0.027, brings the speeds and the climbs back together, and rows that pass would fail. The likely reason is a loss that is missing too, but none was found in a source"
+  },
+  "45 degrees of bank, RAE Fig. 15": {
+   "seconds": {
+    "196 mph": {
+     "model": 1.77,
+     "measured": 1.0,
+     "passed": false
+    },
+    "229 mph": {
+     "model": 1.92,
+     "measured": 1.0,
+     "passed": false
+    },
+    "289 mph": {
+     "model": 1.88,
+     "measured": 1.74,
+     "passed": true
+    },
+    "335 mph": {
+     "model": 2.2,
+     "measured": 3.0,
+     "passed": false
+    },
+    "388 mph": {
+     "model": 2.32,
+     "measured": 4.0,
+     "passed": false
+    }
+   },
+   "source": "rm2361",
+   "note": "FAILS at four of five speeds: too slow at 196 and 229 mph, too fast at 335 and 388. With the aileron there at once the two slow points pass, and the fast ones miss by more. One softer constant cannot serve both ends: more roll power helps the slow points and spoils the fast ones. Wing twist acts most at high speed: by a one-degree-of-freedom sum, reversal at 524 mph would give 3.29 s at 388 mph and at 700 mph 2.63 s, against 4.0 measured, and either makes the slow points worse. So it is a part of the answer at most, and no figure was fitted."
+  }
  }
 }

@@ -5,273 +5,128 @@
   "hub_fraction": 0.18,
   "design_advance_ratio": 1.8,
   "chord_over_diameter": [
-    [
-      0.185,
-      0.0419
-    ],
-    [
-      0.22,
-      0.0516
-    ],
-    [
-      0.28,
-      0.0661
-    ],
-    [
-      0.36,
-      0.0761
-    ],
-    [
-      0.46,
-      0.0823
-    ],
-    [
-      0.56,
-      0.0839
-    ],
-    [
-      0.68,
-      0.0797
-    ],
-    [
-      0.78,
-      0.0716
-    ],
-    [
-      0.87,
-      0.059
-    ],
-    [
-      0.935,
-      0.0442
-    ],
-    [
-      0.975,
-      0.0277
-    ],
-    [
-      0.994,
-      0.0123
-    ],
-    [
-      1.0,
-      0.0026
-    ]
+    [0.185, 0.0419],
+    [0.22, 0.0516],
+    [0.28, 0.0661],
+    [0.36, 0.0761],
+    [0.46, 0.0823],
+    [0.56, 0.0839],
+    [0.68, 0.0797],
+    [0.78, 0.0716],
+    [0.87, 0.059],
+    [0.935, 0.0442],
+    [0.975, 0.0277],
+    [0.994, 0.0123],
+    [1.0, 0.0026]
   ],
   "thickness_over_chord": [
-    [
-      0.185,
-      0.5
-    ],
-    [
-      0.22,
-      0.5
-    ],
-    [
-      0.28,
-      0.33
-    ],
-    [
-      0.36,
-      0.23
-    ],
-    [
-      0.46,
-      0.16
-    ],
-    [
-      0.56,
-      0.125
-    ],
-    [
-      0.68,
-      0.1
-    ],
-    [
-      0.78,
-      0.085
-    ],
-    [
-      0.87,
-      0.075
-    ],
-    [
-      0.935,
-      0.07
-    ],
-    [
-      0.975,
-      0.068
-    ],
-    [
-      0.994,
-      0.066
-    ],
-    [
-      1.0,
-      0.065
-    ]
+    [0.185, 0.5],
+    [0.22, 0.5],
+    [0.28, 0.33],
+    [0.36, 0.23],
+    [0.46, 0.16],
+    [0.56, 0.125],
+    [0.68, 0.1],
+    [0.78, 0.085],
+    [0.87, 0.075],
+    [0.935, 0.07],
+    [0.975, 0.068],
+    [0.994, 0.066],
+    [1.0, 0.065]
   ],
   "elements": 40,
-  "table_betas_deg": [
-    10,
-    15,
-    20,
-    25,
-    30,
-    35,
-    40,
-    45,
-    50,
-    55,
-    60
-  ],
-  "governing_stops_deg": [
-    22.5,
-    60.0
-  ],
-  "governor_cp_columns": [
-    0.0,
-    0.02,
-    0.05,
-    0.08,
-    0.12,
-    0.16,
-    0.2,
-    0.25,
-    0.3,
-    0.4
-  ],
+  "governing_stops_deg": [22.5, 60.0],
+  "governor_cp_columns": [0.0, 0.02, 0.05, 0.08, 0.1, 0.12, 0.14, 0.16, 0.18, 0.2, 0.25, 0.3, 0.4, 0.55],
   "provenance": {
     "diameter_in": "sourced: 3.10 m, manual and flight report W.Nr 1792",
     "blades": "sourced: air intelligence report 102/4 on W.Nr 4101",
     "governing_stops_deg": "fine stop 22.5 deg sourced (RAE R&M 2361, radius not stated, ASSUMED 0.75 R). The coarse end is 90 deg in the same report; 60 deg bounds the governor's table",
     "chord_over_diameter": "fitted: blade outline in two photographs, design/airframe.json",
-    "thickness_over_chord": "assumed",
-    "design_advance_ratio": "assumed: the twist suits 500 to 570 km/h at 2,400 rpm; no blade drawing was found",
+    "thickness_over_chord": "assumed; only the drawn blade and the curves past zero thrust use it",
+    "design_advance_ratio": "assumed: the twist suits 500 to 570 km/h at 2,400 rpm; no blade drawing was found. Only the drawn blade and the curves past zero thrust use it",
     "tip_loss": "sourced: NACA TR 639, a two-blade propeller, 0.061 of the diameter wide at 0.75 R against 0.074 here. The report extrapolates above tip Mach 0.80 to 0.85; this aircraft runs from 0.74 at sea level to 0.81 at 7 km",
-    "thrust_coefficient_at_stall": "derived: 0.1055, the largest thrust coefficient of 5868-9 at 20 and 25 degrees in NACA TR 640, for three blades instead of two (TR 639 appendix) and by blade width 0.074 over 0.061 (TR 640 appendix)"
+    "thrust_coefficient_at_stall": "derived: 0.1055, the largest thrust coefficient of 5868-9 at 20 and 25 degrees in NACA TR 640, for three blades instead of two (TR 639 appendix) and by blade width 0.074 over 0.061 (TR 640 appendix)",
+    "blade_width_ratio": "derived: 0.0740 of the diameter at 0.75 R over 0.061 of propeller 5868-9; thrust and power go with blade width by the appendix of NACA TR 640. 21 % is a long step for that rule",
+    "measured": "sourced: another blade than the VDM, of the same kind: three blades, spinner, liquid-cooled nose. Its pitch is uniform at 15 degrees; the VDM's twist and section are unknown"
   },
   "tip_loss": {
     "source": "NACA TR 639 (Biermann and Hartman, 1938), Fig. 58, propeller 5868-9, Clark Y section; read from the scan to about 0.015",
     "thrust_coefficient_at_stall": 0.192,
-    "tip_mach": [
-      0.5,
-      0.6,
-      0.7,
-      0.8,
-      0.9
-    ],
-    "share_of_stalled_thrust": [
-      0.4,
-      0.5,
-      0.6,
-      0.7,
-      0.8,
-      0.9,
-      1.0
-    ],
+    "tip_mach": [0.5, 0.6, 0.7, 0.8, 0.9],
+    "share_of_stalled_thrust": [0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0],
     "thrust_factor": [
-      [
-        1,
-        1.01,
-        1.045,
-        1.13,
-        1.235
-      ],
-      [
-        1,
-        1.01,
-        1.045,
-        1.13,
-        1.235
-      ],
-      [
-        1,
-        1.015,
-        1.055,
-        1.13,
-        1.21
-      ],
-      [
-        1,
-        1.02,
-        1.06,
-        1.083,
-        1.07
-      ],
-      [
-        1,
-        1.015,
-        1.012,
-        0.995,
-        0.95
-      ],
-      [
-        1,
-        1.005,
-        0.98,
-        0.91,
-        0.825
-      ],
-      [
-        1,
-        0.98,
-        0.925,
-        0.845,
-        0.75
-      ]
+      [1, 1.01, 1.045, 1.13, 1.235],
+      [1, 1.01, 1.045, 1.13, 1.235],
+      [1, 1.015, 1.055, 1.13, 1.21],
+      [1, 1.02, 1.06, 1.083, 1.07],
+      [1, 1.015, 1.012, 0.995, 0.95],
+      [1, 1.005, 0.98, 0.91, 0.825],
+      [1, 0.98, 0.925, 0.845, 0.75]
     ],
     "power_factor": [
-      [
-        1,
-        1.01,
-        1.05,
-        1.14,
-        1.275
-      ],
-      [
-        1,
-        1.01,
-        1.055,
-        1.155,
-        1.31
-      ],
-      [
-        1,
-        1.015,
-        1.07,
-        1.195,
-        1.365
-      ],
-      [
-        1,
-        1.025,
-        1.09,
-        1.215,
-        1.34
-      ],
-      [
-        1,
-        1.02,
-        1.085,
-        1.185,
-        1.305
-      ],
-      [
-        1,
-        1.025,
-        1.095,
-        1.195,
-        1.305
-      ],
-      [
-        1,
-        1.02,
-        1.085,
-        1.19,
-        1.305
-      ]
+      [1, 1.01, 1.05, 1.14, 1.275],
+      [1, 1.01, 1.055, 1.155, 1.31],
+      [1, 1.015, 1.07, 1.195, 1.365],
+      [1, 1.025, 1.09, 1.215, 1.34],
+      [1, 1.02, 1.085, 1.185, 1.305],
+      [1, 1.025, 1.095, 1.195, 1.305],
+      [1, 1.02, 1.085, 1.19, 1.305]
+    ]
+  },
+  "blade_width_ratio": 1.214,
+  "measured": {
+    "source": "NACA TR 658 (Biermann and Hartman, 1939), Figs. 15 and 16: propeller 5868-9, three blades of 10 ft, Clark Y, with spinner, liquid-cooled nacelle, tip speed 525 ft/s and less; read from the scan to about 0.001 in thrust and 0.002 in power. Rows are 0.2 of the advance ratio apart, from 0",
+    "curves": [
+      {
+        "blade_angle_deg": 15,
+        "thrust": [0.141, 0.118, 0.084, 0.046, 0.004],
+        "power": [0.059, 0.057, 0.0505, 0.034, 0.007]
+      },
+      {
+        "blade_angle_deg": 20,
+        "thrust": [0.153, 0.1475, 0.127, 0.094, 0.052, 0.01],
+        "power": [0.0885, 0.088, 0.085, 0.074, 0.048, 0.0145]
+      },
+      {
+        "blade_angle_deg": 25,
+        "thrust": [0.155, 0.1545, 0.152, 0.1355, 0.1015, 0.0605, 0.0195],
+        "power": [0.149, 0.138, 0.128, 0.1185, 0.1005, 0.07, 0.028]
+      },
+      {
+        "blade_angle_deg": 30,
+        "thrust": [0.163, 0.162, 0.1585, 0.154, 0.1435, 0.112, 0.0735, 0.032],
+        "power": [0.21, 0.198, 0.184, 0.1715, 0.159, 0.137, 0.1005, 0.052]
+      },
+      {
+        "blade_angle_deg": 35,
+        "thrust": [0.179, 0.174, 0.1665, 0.16, 0.155, 0.146, 0.12, 0.0835, 0.0465, 0.01],
+        "power": [0.2625, 0.2525, 0.24, 0.223, 0.2105, 0.1995, 0.1755, 0.1365, 0.0885, 0.028]
+      },
+      {
+        "blade_angle_deg": 40,
+        "thrust": [0.1775, 0.1752, 0.172, 0.1665, 0.158, 0.148, 0.1475, 0.132, 0.1, 0.067, 0.034, 0.0015],
+        "power": [0.3085, 0.3045, 0.297, 0.286, 0.269, 0.2515, 0.2465, 0.227, 0.1855, 0.1395, 0.085, 0.0275]
+      },
+      {
+        "blade_angle_deg": 45,
+        "thrust": [0.172, 0.1795, 0.1855, 0.188, 0.179, 0.168, 0.161, 0.16, 0.156, 0.1325, 0.1045, 0.0755, 0.046, 0.0145],
+        "power": [0.39, 0.3905, 0.39, 0.3815, 0.365, 0.3475, 0.332, 0.3265, 0.32, 0.284, 0.24, 0.196, 0.1395, 0.0595]
+      },
+      {
+        "blade_angle_deg": 50,
+        "thrust": [0.17, 0.1735, 0.176, 0.177, 0.1745, 0.1665, 0.16, 0.156, 0.156, 0.1565, 0.1475, 0.131, 0.1065, 0.078, 0.05, 0.0225],
+        "power": [0.4425, 0.441, 0.437, 0.431, 0.421, 0.406, 0.39, 0.3815, 0.386, 0.3845, 0.364, 0.3395, 0.2965, 0.242, 0.1755, 0.106]
+      },
+      {
+        "blade_angle_deg": 55,
+        "thrust": [0.16, 0.163, 0.1665, 0.169, 0.17, 0.167, 0.162, 0.158, 0.1555, 0.157, 0.159, 0.163, 0.159, 0.1425, 0.1215, 0.098, 0.0745, 0.05, 0.026],
+        "power": [0.483, 0.484, 0.488, 0.492, 0.491, 0.485, 0.4755, 0.4615, 0.454, 0.4593, 0.461, 0.4725, 0.47, 0.4425, 0.397, 0.345, 0.289, 0.2285, 0.166]
+      },
+      {
+        "blade_angle_deg": 60,
+        "thrust": [0.1515, 0.1528, 0.1538, 0.1545, 0.1547, 0.1545, 0.1535, 0.1515, 0.15, 0.15, 0.15, 0.154, 0.165, 0.1725, 0.1742, 0.164, 0.148, 0.131, 0.1115],
+        "power": [0.544, 0.547, 0.5475, 0.5465, 0.546, 0.546, 0.5475, 0.551, 0.5385, 0.5365, 0.539, 0.544, 0.574, 0.608, 0.621, 0.602, 0.566, 0.527, 0.487]
+      }
     ]
   }
 }

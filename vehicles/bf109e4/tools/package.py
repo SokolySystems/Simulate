@@ -5,6 +5,7 @@ Run last: it hashes what the other tools wrote.
 """
 import hashlib
 import json
+import math
 import os
 
 import details
@@ -29,6 +30,14 @@ def kcas(kias):
     return kias + (a[1] + (b[1] - a[1]) * (mph - a[0]) / (b[0] - a[0])) * MPH
 
 
+def true_fps(calibrated, metres):
+    """True speed in ft/s for calibrated knots in the standard atmosphere."""
+    ratio = (1 - 2.25577e-5 * metres) ** 5.25588
+    impact = (1 + 0.2 * (calibrated / 661.47) ** 2) ** 3.5 - 1
+    mach = math.sqrt(5 * ((impact / ratio + 1) ** (1 / 3.5) - 1))
+    return mach * 1116.45 * math.sqrt(1 - 2.25577e-5 * metres)
+
+
 def put(path, doc):
     """Writes one document with LF line endings."""
     text = doc if isinstance(doc, str) else json.dumps(doc, indent=2, ensure_ascii=False) + "\n"
@@ -43,9 +52,14 @@ def card():
     stall = lambda label, deg, gear, shown, true: {
         "label": label, "flap_deg": deg, "flap_norm": deg / fm.FLAP_DEG, "bank_deg": 0.0, "gross_mass_kg": round(RAE_KG, 2),
         "target_kias": round(shown * MPH, 1), "target_kcas": round(true * MPH, 1), "gear_down": gear}
+    def energy_rate(low_m, high_m, minutes):
+        """Mean rate of energy height, ft/min, which the card compares for propellers: a climb at the manual's speeds gains speed too."""
+        feet = lambda m: m * fm.FT + true_fps(low + (high - low) * m / 6000, m) ** 2 / (2 * 32.174)
+        return (feet(high_m) - feet(low_m)) / minutes
+
     climb = lambda metres, rate, shown, held: {
         "pressure_alt_ft": round(metres * fm.FT, 1), "gross_mass_kg": SPEC_KG, "climb_kcas": round(kcas(shown * KMH), 1), "target_kias": round(shown * KMH, 1),
-        "lean_best_power": False, "target_fpm": round(rate * fm.FT, 1), "target_map_inhg": held}
+        "lean_best_power": False, "target_fpm": round(rate, 1), "target_map_inhg": held}
     level = lambda metres, kmh, held, horse=None: {
         "pressure_alt_ft": round(metres * fm.FT, 1), "gross_mass_kg": SPEC_KG, "target_rpm": fm.MAX_RPM, "fixed_throttle": None if held else FULL_THROTTLE,
         "target_pct_bhp": round(100 * horse / 1020, 1) if horse else None, "target_ktas": round(kmh * KMH, 1), "target_gph": None, "target_map_inhg": held}
@@ -57,13 +71,13 @@ def card():
     full = round(fm.MAP_RATED, 2)
     return {
         "type_designator": "Bf 109 E-4",
-        "reference_document": f"NEIGHBOURING VARIANT: no trial of an E-4 was found. Speeds and climb: {SPEC}. That E-3 has an earlier engine: 1,015 PS at sea level and 1,100 PS at 3,700 m, where the DB 601 A-1 with late supercharger of W.Nr 4101 gives 990 PS and 1,020 PS at 4,500 m. The two climb rows are mean rates over 0 to 3 km (3.0 min) and 3 to 6 km (3.3 min), flown at mid height at the manual's best climbing speed; the specification does not state the climb power, and 1.30 ata at 2,400 rpm is ASSUMED. The climb times are the six printed ones, from sea level and without the take-off, which the specification does not mention. The maker's own curve beside the print is faster low down: about 0.85, 1.7, 2.65, 3.7, 4.9 and 6.25 min (read by eye). Stalls: {RAE}. Power shares are the handbook chart of the DB 601 A-1 (October 1940) against 1,020 PS. Trials of other E-1 and E-3 aircraft give 464 to 498 km/h at sea level and 564 to 572 km/h near 5 km; see design/sources.json.",
+        "reference_document": f"NEIGHBOURING VARIANT: no trial of an E-4 was found. Speeds and climb: {SPEC}. That E-3 has an earlier engine: 1,015 PS at sea level and 1,100 PS at 3,700 m, where the DB 601 A-1 with late supercharger of W.Nr 4101 gives 990 PS and 1,020 PS at 4,500 m. The two climb rows are mean rates over 0 to 3 km (3.0 min) and 3 to 6 km (3.3 min), flown at mid height at the manual's best climbing speed. The card compares the rate of energy height, so the printed 3,281 and 2,983 ft/min are raised by the speed gained on the way, V dV/g; the specification does not state the climb power, and 1.30 ata at 2,400 rpm is ASSUMED. The climb times are the six printed ones, from sea level and without the take-off, which the specification does not mention. The maker's own curve beside the print is faster low down: about 0.85, 1.7, 2.65, 3.7, 4.9 and 6.25 min (read by eye). Stalls: {RAE}. Power shares are the handbook chart of the DB 601 A-1 (October 1940) against 1,020 PS. Trials of other E-1 and E-3 aircraft give 464 to 498 km/h at sea level and 564 to 572 km/h near 5 km; see design/sources.json.",
         "rated_bhp": round(fm.RATED_HP, 1),
         "tail_profile": None,
         "tolerances": {"stall_kt": 4.0, "climb_fpm": 262.0, "cruise_ktas": 13.5, "cruise_gph": 40.0, "cruise_pct_bhp": 5.0, "climb_time_pct": 8.0},
         "static_runup": None,
         "stalls": [stall("E-3, gear and flaps up, power off", 0.0, False, 75, 95.5), stall("E-3, gear and flaps down, power off", fm.FLAP_DEG, True, 61, 81)],
-        "climb_points": [climb(1500, 1000, 240, full), climb(4500, 3000 / 3.3, 218, full)],
+        "climb_points": [climb(1500, energy_rate(0, 3000, 3.0), 240, full), climb(4500, energy_rate(3000, 6000, 3.3), 218, full)],
         "climb_time_points": [timed(*row) for row in ((1000, 1.0), (2000, 1.9), (3000, 3.0), (4000, 3.8), (5000, 4.9), (6000, 6.3))],
         "cruise_points": [level(0, 500, full, 990), level(1000, 510, full, 1023), level(2000, 530, full, 1057), level(3000, 540, full, 1040), level(4000, 555, full, 1024),
                           level(5000, 570, None), level(6000, 565, None), level(7000, 560, None)],

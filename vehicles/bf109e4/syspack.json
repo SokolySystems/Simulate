@@ -23,8 +23,8 @@
       "size_bytes": 557
     },
     "fdm/bf109e4.xml": {
-      "sha256": "1d0794899d28033c7753488846366b4625b624570edc77a6a6b46d190eb536d7",
-      "size_bytes": 52901
+      "sha256": "735801c9585d1ba57f38ae9756535fab8540e12bd150ea6e79c40da3317088dd",
+      "size_bytes": 58192
     },
     "geometry/landmarks.json": {
       "sha256": "e00ac523779903c818c1e7af39ffb6742ab4aece48eaa1be2b2e94cf8021f55b",
@@ -39,8 +39,8 @@
       "size_bytes": 1862
     },
     "performance/poh_benchmarks.json": {
-      "sha256": "7f0ff57f64e61e2a10db62b4fa6e52360647c73529e97adda0341e07d31f2954",
-      "size_bytes": 6245
+      "sha256": "0af9b885204d157f96e9b7d37e84a8251351aaa8c03f224be2668fd3c1814ce2",
+      "size_bytes": 6379
     },
     "usd/bf109e4_airframe.usda": {
       "sha256": "e27f1d2ad34c0e00164c365f82ce12e8f048bcc4f22c49bd80e48477c1e90025",

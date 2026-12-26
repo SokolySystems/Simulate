@@ -231,44 +231,107 @@ fn bf109e4_takes_off_straight_and_retracts_its_gear() -> TestResult {
         "gear/unit[1]/pos-norm",
         "gear/unit[2]/pos-norm",
         "fcs/flap-pos-deg",
-        "systems/door[2]/pos-norm",
     ] {
         expect(&mut fdm, property, 0.0, 0.01)?;
     }
+    // The manual's climb: radiator flaps half closed.
+    expect(&mut fdm, "systems/door[2]/pos-norm", 0.5, 0.05)?;
     // The tailwheel is fixed, and the simulator draws it only while its leg is down.
     expect(&mut fdm, "gear/unit[0]/pos-norm", 1.0, 1e-6)?;
     Ok(())
 }
 
-/// RAE R and M 2361: at 400 mph the pilot can apply one fifth of the aileron. The
-/// measured 4 seconds to 45 degrees of bank are not met; the record says why, and
-/// the model is held to the time recorded there.
-#[test]
-fn bf109e4_holds_a_fifth_of_the_aileron_at_400_mph() -> TestResult {
+/// One integral or command kept inside `-limit..limit`.
+fn within(value: f64, limit: f64) -> f64 {
+    value.clamp(-limit, limit)
+}
+
+/// The aircraft in balanced flight with level wings at `mph` calibrated, near 10,000 ft.
+/// Returns the model and the share of the aileron that holds the wings level.
+fn balanced(mph: f64) -> TestResult<(Fdm, f64)> {
     let mut fdm = model(&[
         ("ic/h-sl-ft", 10_000.0),
-        ("ic/vc-kts", 400.0 / 1.150_779),
+        ("ic/vc-kts", mph / 1.150_779),
         ("ic/theta-deg", -5.0),
-        ("ic/alpha-deg", -1.5),
+        ("ic/alpha-deg", -1.0),
         ("fcs/throttle-cmd-norm", 0.9),
         ("gear/gear-cmd-norm", 0.0),
         ("gear/gear-pos-norm", 0.0),
     ])?;
-    fdm.set_property("fcs/aileron-cmd-norm", 1.0)?;
-    fdm.run()?;
-    expect(&mut fdm, "fcs/aileron-force-limited", 0.2, 0.02)?;
+    let (mut roll_sum, mut yaw_sum, mut pitch_sum) = (0.0_f64, 0.0_f64, 0.0_f64);
+    for _ in 0..15 * RATE_HZ {
+        let phi = fdm.get_property("attitude/phi-rad")?;
+        let p = fdm.get_property("velocities/p-rad_sec")?;
+        roll_sum = within(roll_sum + phi * 0.005, 1.0);
+        let aileron = within(-phi * 3.0 - p - roll_sum, 1.0);
+        fdm.set_property("fcs/aileron-cmd-norm", aileron)?;
+        let beta = fdm.get_property("aero/beta-rad")?;
+        let r = fdm.get_property("velocities/r-rad_sec")?;
+        yaw_sum = within(yaw_sum - beta * 0.005, 0.5);
+        fdm.set_property("fcs/rudder-cmd-norm", within(yaw_sum - beta + r, 1.0))?;
+        let fast = fdm.get_property("velocities/vc-kts")? * 1.150_779 - mph;
+        pitch_sum = (pitch_sum + fast * 0.002).clamp(-30.0, 10.0);
+        let want = (-5.0 + fast + pitch_sum).clamp(-40.0, 10.0);
+        let error = fdm.get_property("attitude/theta-deg")? - want;
+        let q = fdm.get_property("velocities/q-rad_sec")?;
+        fdm.set_property("fcs/elevator-cmd-norm", within(error * 0.03 + q * 0.5, 1.0))?;
+        fdm.run()?;
+    }
+    expect(&mut fdm, "attitude/phi-deg", 0.0, 0.5)?;
+    expect(&mut fdm, "aero/beta-deg", 0.0, 0.5)?;
+    expect(&mut fdm, "velocities/vc-kts", mph / 1.150_779, 2.0)?;
+    let trim = fdm.get_property("fcs/aileron-force-limited")?;
+    Ok((fdm, trim))
+}
+
+/// Seconds to 45 degrees of bank to one side, `1.0` right or `-1.0` left. The pilot
+/// brings on `share` of the aileron evenly over `applied_s` and holds it.
+fn seconds_to_bank(mph: f64, share: f64, applied_s: f64, side: f64) -> TestResult<f64> {
+    let (mut fdm, trim) = balanced(mph)?;
     let mut seconds = 0.0;
-    while fdm.get_property("attitude/phi-deg")? < 45.0 && seconds < 10.0 {
+    while side * fdm.get_property("attitude/phi-deg")? < 45.0 && seconds < 12.0 {
+        // The model cuts the command to the pilot's strength; ask for the share after that.
+        let command = fdm.get_property("fcs/aileron-cmd-norm")?;
+        let kept = fdm.get_property("fcs/aileron-force-limited")? / command;
+        let want = trim + side * share * f64::min(1.0, seconds / applied_s);
+        let gain = if kept.is_finite() && kept > 0.05 {
+            1.0 / kept
+        } else {
+            1.0
+        };
+        fdm.set_property("fcs/aileron-cmd-norm", within(want * gain, 1.0))?;
         fdm.run()?;
         seconds += 1.0 / f64::from(RATE_HZ);
     }
+    Ok(seconds)
+}
+
+/// RAE R and M 2361, Fig. 15: time to 45 degrees of bank at five speeds. Every row of the
+/// record is flown, the ones that miss the measured time too, and must match what it says.
+#[test]
+fn bf109e4_rolls_as_the_record_says() -> TestResult {
     let record: serde_json::Value = serde_json::from_str(RECORD)?;
-    let recorded = record["check_values"]["45 degrees of bank at 400 mph, s"]
-        .as_f64()
-        .ok_or("no recorded time to bank")?;
-    assert!(
-        (seconds - recorded).abs() <= 0.1,
-        "45 degrees of bank in {seconds:.2} s, recorded {recorded:.2} s"
-    );
+    let rolls = &record["time_to_bank_45_deg"];
+    let tolerance = rolls["tolerance_s"].as_f64().ok_or("no tolerance")?;
+    let rows = rolls["rows"].as_array().ok_or("no roll rows")?;
+    assert_eq!(rows.len(), 5, "Fig. 15 has five points");
+    for row in rows {
+        let read = |key: &str| row[key].as_f64().ok_or_else(|| format!("no {key}"));
+        let (mph, share, applied) = (read("mph")?, read("aileron_share")?, read("applied_s")?);
+        let right = seconds_to_bank(mph, share, applied, 1.0)?;
+        let left = seconds_to_bank(mph, share, applied, -1.0)?;
+        let mean = f64::midpoint(right, left);
+        let recorded = read("model_s")?;
+        assert!(
+            (mean - recorded).abs() <= 0.1,
+            "{mph} mph: {mean:.2} s ({right:.2} right, {left:.2} left), recorded {recorded:.2} s"
+        );
+        let passed = (mean - read("measured_s")?).abs() <= tolerance;
+        assert_eq!(
+            Some(passed),
+            row["passed"].as_bool(),
+            "{mph} mph: {mean:.2} s"
+        );
+    }
     Ok(())
 }

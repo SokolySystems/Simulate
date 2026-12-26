@@ -4,7 +4,9 @@
   "passing": [
     "E-3, gear and flaps up, power off",
     "E-3, gear and flaps down, power off",
+    "climb 4921 ft",
     "climb 14764 ft",
+    "climb time to 1000 m",
     "climb time to 2000 m",
     "climb time to 3000 m",
     "climb time to 4000 m",
@@ -16,45 +18,101 @@
     "cruise 9842 ft 2400 rpm",
     "cruise 13123 ft 2400 rpm",
     "cruise 16404 ft 2400 rpm",
+    "cruise 19685 ft 2400 rpm",
     "cruise 22966 ft 2400 rpm"
   ],
-  "failing": [
-    "climb 4921 ft",
-    "climb time to 1000 m",
-    "cruise 19685 ft 2400 rpm"
-  ],
+  "failing": [],
   "failing_checks": [
-    "45 degrees of bank at 400 mph"
+    "45 degrees of bank at 196 mph",
+    "45 degrees of bank at 229 mph",
+    "45 degrees of bank at 335 mph",
+    "45 degrees of bank at 388 mph"
   ],
-  "check_values": {
-    "45 degrees of bank at 400 mph, s": 1.27
+  "time_to_bank_45_deg": {
+    "source": "RAE, ARC R and M 2361, Fig. 15, five points read from the scan",
+    "tolerance_s": 0.5,
+    "rows": [
+      {
+        "mph": 196.0,
+        "aileron_share": 0.3333,
+        "stick_force_lb": 8.8,
+        "applied_s": 1.0,
+        "measured_s": 1.0,
+        "model_s": 1.77,
+        "model_at_once_s": 1.3,
+        "passed": false
+      },
+      {
+        "mph": 229.0,
+        "aileron_share": 0.25,
+        "stick_force_lb": 12.8,
+        "applied_s": 1.0,
+        "measured_s": 1.0,
+        "model_s": 1.92,
+        "model_at_once_s": 1.44,
+        "passed": false
+      },
+      {
+        "mph": 289.0,
+        "aileron_share": 0.25,
+        "stick_force_lb": 20,
+        "applied_s": 1.54,
+        "measured_s": 1.74,
+        "model_s": 1.88,
+        "model_at_once_s": 1.13,
+        "passed": true
+      },
+      {
+        "mph": 335.0,
+        "aileron_share": 0.2,
+        "stick_force_lb": 26.5,
+        "applied_s": 2.04,
+        "measured_s": 3.0,
+        "model_s": 2.2,
+        "model_at_once_s": 1.21,
+        "passed": false
+      },
+      {
+        "mph": 388.0,
+        "aileron_share": 0.2,
+        "stick_force_lb": 34.4,
+        "applied_s": 2.65,
+        "measured_s": 4.0,
+        "model_s": 2.32,
+        "model_at_once_s": 1.09,
+        "passed": false
+      }
+    ],
+    "method": "From balanced level-wing flight near 10,000 ft the stick goes over evenly in applied_s and stays; model_s is the mean of right and left. model_at_once_s is the same with the aileron there in 0.05 s.",
+    "note": "The report says that the pilot tried to apply the aileron in about 1 s at every speed and was slower at high speed, and that its times are of comparative value only. It gives no start of the clock, altitude, power or accuracy. ESTIMATED: the pilot adds 13 lb of stick force a second, which is the 12.8 lb in about 1 s of the point at 229 mph, so the high speeds take longer. ASSUMED before the first run: the tolerance of 0.5 s. No constant of the model was fitted to these rows."
   },
   "known_table_steps": [],
   "residuals": {
     "stall_kcas_rmse_kt": 0.01,
-    "climb_rmse_fpm": 242.7,
-    "cruise_rmse_ktas": 8.98,
-    "climb_time_rmse_pct": 4.7
+    "climb_rmse_fpm": 217.6,
+    "cruise_rmse_ktas": 6.55,
+    "climb_time_rmse_pct": 4.3,
+    "time_to_bank_rmse_s": 0.99
   },
-  "note": "The stalls and the speeds are not independent evidence: the lift peaks and one drag figure were fitted to them. The climbs were not fitted. Row residuals are model less specification, in knots, ft/min for climb rates and per cent for climb times; tolerances are 13.5 kt, 262 ft/min and the maker's own 8 %. The two climb rates are means derived from the same printed times and stay beside them. crates/sim-pack/tests/bf109e4_flight_test.rs compares every row with this record. See design/flight_model.json. The failing check compares 1.27 s in the model, with the aileron applied at once, with about 4 s measured by the RAE (R and M 2361, Fig. 15), where the pilot applied it slowly; the report calls its times comparative only. Twist of the wing under aileron load is not modelled, because no figure was found.",
+  "note": "The stalls and the eight speeds are not independent evidence: the lift peaks and one drag figure were fitted to them, the drag by least squares over all eight. The climbs and the bank times were not fitted. Row residuals are model less specification, in knots, ft/min for climb rates and per cent for climb times; tolerances are 13.5 kt, 262 ft/min and the maker's own 8 %. The climb rates are rates of energy height, derived from the same printed times, and stay beside them. crates/sim-pack/tests/bf109e4_flight_test.rs compares every row with this record. See design/flight_model.json.",
   "row_residuals": {
     "E-3, gear and flaps up, power off": 0.0,
     "E-3, gear and flaps down, power off": 0.0,
-    "climb 4921 ft": 342.2,
-    "climb 14764 ft": -27.0,
-    "climb time to 1000 m": -8.8,
-    "climb time to 2000 m": -3.5,
-    "climb time to 3000 m": -6.3,
-    "climb time to 4000 m": 1.1,
-    "climb time to 5000 m": 1.5,
-    "climb time to 6000 m": 0.1,
-    "cruise 0 ft 2400 rpm": -13.4,
-    "cruise 3281 ft 2400 rpm": -7.2,
-    "cruise 6562 ft 2400 rpm": -5.6,
-    "cruise 9842 ft 2400 rpm": -1.4,
-    "cruise 13123 ft 2400 rpm": -1.3,
-    "cruise 16404 ft 2400 rpm": 1.5,
-    "cruise 19685 ft 2400 rpm": 14.5,
-    "cruise 22966 ft 2400 rpm": 12.9
+    "climb 4921 ft": 201.1,
+    "climb 14764 ft": -233.0,
+    "climb time to 1000 m": -6.0,
+    "climb time to 2000 m": -0.7,
+    "climb time to 3000 m": -3.7,
+    "climb time to 4000 m": 4.2,
+    "climb time to 5000 m": 5.2,
+    "climb time to 6000 m": 4.2,
+    "cruise 0 ft 2400 rpm": -10.8,
+    "cruise 3281 ft 2400 rpm": -6.1,
+    "cruise 6562 ft 2400 rpm": -4.2,
+    "cruise 9842 ft 2400 rpm": -1.6,
+    "cruise 13123 ft 2400 rpm": -1.5,
+    "cruise 16404 ft 2400 rpm": 1.6,
+    "cruise 19685 ft 2400 rpm": 9.7,
+    "cruise 22966 ft 2400 rpm": 8.4
   }
 }
