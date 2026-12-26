@@ -1,4 +1,4 @@
-//! C-ABI entry points for [`flightdeck_map::flight_plan`] (state machine, leg metrics,
+//! C-ABI entry points for [`flightdeck_map::flight_plan`] (state machine,
 //! great-circle sampling, altitude constraints, and RFC 7946 route/corridor GeoJSON).
 
 use core::ffi::c_char;
@@ -10,21 +10,11 @@ use flightdeck_map::flight_plan::{
     build_flight_plan_geojson, build_vertical_profile_snapshot, divide_leg, format_icao_route,
     normalized_state, parse_altitude_constraint, parse_altitude_constraint_feet, reduce,
 };
-use great_circle::{LatLon, METRES_PER_NM, Sphere};
+use great_circle::{LatLon, Sphere};
 use serde::{Deserialize, Serialize};
 
 use super::FlightDeckByteBuffer;
 use super::fpl::{json_err, json_ok, read_str};
-
-/// Zero-allocation C-ABI spherical leg metrics returned by [`flightdeck_route_leg_metrics`].
-#[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct FlightDeckRouteLegMetrics {
-    /// Great-circle surface distance in metres.
-    pub distance_meters: f64,
-    /// Initial true course in `[0, 360)` degrees.
-    pub initial_bearing_true_deg: f64,
-}
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -37,45 +27,6 @@ struct ParsedConstraintEnvelope {
 struct ParsedFeetRangeEnvelope {
     min_ft: Option<f64>,
     max_ft: Option<f64>,
-}
-
-/// Computes spherical haversine distance and true initial bearing between two surface points.
-// SAFETY: Pure value function with no pointers.
-#[unsafe(no_mangle)]
-pub extern "C" fn flightdeck_route_leg_metrics(
-    lat1_deg: f64,
-    lon1_deg: f64,
-    lat2_deg: f64,
-    lon2_deg: f64,
-    radius_meters: f64,
-) -> FlightDeckRouteLegMetrics {
-    let leg = Sphere::new(radius_meters).leg(
-        LatLon::new(lat1_deg, lon1_deg),
-        LatLon::new(lat2_deg, lon2_deg),
-    );
-    FlightDeckRouteLegMetrics {
-        distance_meters: leg.distance_m,
-        initial_bearing_true_deg: leg.initial_bearing_deg,
-    }
-}
-
-/// Computes signed spherical cross-track error in NM (positive = right, negative = left).
-// SAFETY: Pure value function with no pointers.
-#[unsafe(no_mangle)]
-pub extern "C" fn flightdeck_compute_cross_track_nm(
-    from_lat_deg: f64,
-    from_lon_deg: f64,
-    to_lat_deg: f64,
-    to_lon_deg: f64,
-    own_lat_deg: f64,
-    own_lon_deg: f64,
-    radius_meters: f64,
-) -> f64 {
-    Sphere::new(radius_meters).cross_track_m(
-        LatLon::new(from_lat_deg, from_lon_deg),
-        LatLon::new(to_lat_deg, to_lon_deg),
-        LatLon::new(own_lat_deg, own_lon_deg),
-    ) / METRES_PER_NM
 }
 
 /// Returns WMM2025 magnetic declination in degrees (East positive, so `mag = true - variation`).

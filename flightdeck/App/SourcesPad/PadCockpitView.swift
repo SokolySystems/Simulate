@@ -1955,12 +1955,12 @@ struct PadCockpitView: View {
     private func turnSvsView(toward item: BriefingAttentionItem) {
         guard let vp = controller.svsViewpoint,
               let lat = item.latitudeDeg, let lon = item.longitudeDeg else { return }
-        let p1 = vp.latitudeDeg * .pi / 180, p2 = lat * .pi / 180
-        let dl = (lon - vp.longitudeDeg) * .pi / 180
-        let bearing = atan2(sin(dl) * cos(p2), cos(p1) * sin(p2) - sin(p1) * cos(p2) * cos(dl)) * 180 / .pi
-        var yaw = bearing - vp.headingDeg
+        let leg = RouteLegMetrics.between(
+            lat1Deg: vp.latitudeDeg, lon1Deg: vp.longitudeDeg, lat2Deg: lat, lon2Deg: lon
+        )
+        var yaw = leg.initialBearingTrueDeg - vp.headingDeg
         yaw = (yaw + 540).truncatingRemainder(dividingBy: 360) - 180
-        let distM = max(hypot((lat - vp.latitudeDeg) * 111_320, (lon - vp.longitudeDeg) * 111_320 * cos(p1)), 50)
+        let distM = max(leg.distanceMeters, 50)
         // Look down toward the item from a few hundred metres up; never more than 30° down.
         let pitch = -min(atan2(300, distM) * 180 / .pi, 30)
         svsLookOffset.look(yawDeg: yaw, pitchDeg: pitch)

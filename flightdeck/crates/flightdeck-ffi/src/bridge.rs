@@ -9,7 +9,7 @@ pub mod cifp;
 pub mod cockpit_feed;
 /// E2EE multi-device `doc-sync` (`DocSyncPlanner` + `XChaCha20-Poly1305` + Loro) C-ABI entry points.
 pub mod doc_sync;
-/// Flight-plan reducer, spherical leg metrics, constraint parsing, and GeoJSON C-ABI entry points.
+/// Flight-plan reducer, constraint parsing, and GeoJSON C-ABI entry points.
 pub mod flight_plan;
 /// ICAO flight plan filing, user-bound pilot/vehicle store, ViewModels, `.fpl`/`.gpx` exchange, and Connext FPN.
 pub mod fpl;
@@ -17,6 +17,8 @@ pub mod fpl;
 pub mod georef;
 /// Canonical layer config, Airmass weather, FlightStore, and map viewport C-ABI entry points.
 pub mod layers_airmass;
+/// Leg lengths and courses, destinations, and crossing courses on a sphere C-ABI entry points.
+pub mod great_circle;
 /// Coordinate formats, bearing references, crossing a point on a bearing, time on target, and leg sequencing.
 pub mod nav_tools;
 /// Cycle-gated aeronautical navdata, picking, search, and vector sprite C-ABI entry points.
@@ -66,6 +68,7 @@ pub use doc_sync::*;
 pub use flight_plan::*;
 pub use fpl::*;
 pub use georef::*;
+pub use great_circle::*;
 pub use layers_airmass::{
     flightdeck_aero_symbol_layers_for_preset_json, flightdeck_airmass_advisories_geojson,
     flightdeck_airmass_geojson, flightdeck_airmass_ingest_awc_json,

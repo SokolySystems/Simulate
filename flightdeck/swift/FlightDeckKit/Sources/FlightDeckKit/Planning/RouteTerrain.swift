@@ -19,7 +19,6 @@ struct RouteTerrain: Sendable {
     static let pathHalfWidthNm = 1.0
     private static let maxTiles = 48
     private static let metresToFeet = 3.280_84
-    private static let earthRadiusM = 6_371_008.8
 
     /// Terrarium tile bytes, from a pack or the network.
     let tileData: @Sendable (Tile) async -> Data?
@@ -58,7 +57,7 @@ struct RouteTerrain: Sendable {
         let legs = zip(fixes, fixes.dropFirst()).map { from, to in
             (from: from, to: to, lengthNm: RouteLegMetrics.between(
                 lat1Deg: from.latitudeDeg, lon1Deg: from.longitudeDeg,
-                lat2Deg: to.latitudeDeg, lon2Deg: to.longitudeDeg, radiusMeters: earthRadiusM
+                lat2Deg: to.latitudeDeg, lon2Deg: to.longitudeDeg
             ).distanceNauticalMiles)
         }.filter { $0.lengthNm > 0 }
         let total = legs.map(\.lengthNm).reduce(0, +)
@@ -71,7 +70,7 @@ struct RouteTerrain: Sendable {
             let places = RouteLegMetrics.greatCircleSamples(
                 fromLatDeg: leg.from.latitudeDeg, fromLonDeg: leg.from.longitudeDeg,
                 toLatDeg: leg.to.latitudeDeg, toLonDeg: leg.to.longitudeDeg,
-                radiusMeters: earthRadiusM, stepNauticalMiles: spacing, minSteps: steps, maxSteps: steps
+                radiusMeters: RouteLegMetrics.earthRadiusMeters, stepNauticalMiles: spacing, minSteps: steps, maxSteps: steps
             )
             let lastPlace = Double(max(places.count - 1, 1))
             for (index, place) in places.enumerated().dropFirst(points.isEmpty ? 0 : 1) {
@@ -123,9 +122,10 @@ private struct Place {
     }
 
     func distanceNm(to other: Place) -> Double {
-        let north = other.latitudeDeg - latitudeDeg
-        let east = (other.longitudeDeg - longitudeDeg) * cos(latitudeDeg * .pi / 180)
-        return (north * north + east * east).squareRoot() * 60
+        RouteLegMetrics.between(
+            lat1Deg: latitudeDeg, lon1Deg: longitudeDeg,
+            lat2Deg: other.latitudeDeg, lon2Deg: other.longitudeDeg
+        ).distanceNauticalMiles
     }
 }
 
@@ -142,15 +142,16 @@ private struct Rung {
             let here = points[index]
             let next = points[min(index + 1, points.count - 1)]
             let previous = points[max(index - 1, 0)]
-            let cosLat = max(cos(here.latitudeDeg * .pi / 180), 0.05)
-            let north = next.latitudeDeg - previous.latitudeDeg
-            let east = (next.longitudeDeg - previous.longitudeDeg) * cosLat
-            let length = max((north * north + east * east).squareRoot(), 1e-9)
+            let course = RouteLegMetrics.between(
+                lat1Deg: previous.latitudeDeg, lon1Deg: previous.longitudeDeg,
+                lat2Deg: next.latitudeDeg, lon2Deg: next.longitudeDeg
+            ).initialBearingTrueDeg
             func place(_ rightNm: Double) -> Place {
-                Place(
-                    latitudeDeg: here.latitudeDeg - east / length * rightNm / 60,
-                    longitudeDeg: here.longitudeDeg + north / length * rightNm / 60 / cosLat
+                let place = FlightPlanRustBridge.destination(
+                    fromLatDeg: here.latitudeDeg, fromLonDeg: here.longitudeDeg, bearingTrueDeg: course + 90,
+                    distanceMeters: rightNm * 1_852, radiusMeters: RouteLegMetrics.earthRadiusMeters
                 )
+                return Place(latitudeDeg: place.latDeg, longitudeDeg: place.lonDeg)
             }
             return Rung(left: place(-halfWidthNm), right: place(halfWidthNm), halfWidthNm: halfWidthNm)
         }

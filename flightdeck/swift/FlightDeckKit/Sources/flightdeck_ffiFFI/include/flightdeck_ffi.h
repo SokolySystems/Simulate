@@ -755,6 +755,27 @@ FlightDeckRouteLegMetrics flightdeck_route_leg_metrics(
     double lon2_deg,
     double radius_meters
 );
+typedef struct FlightDeckLatLon {
+    double latitude_deg;
+    double longitude_deg;
+} FlightDeckLatLon;
+
+FlightDeckLatLon flightdeck_great_circle_destination(
+    double from_lat_deg,
+    double from_lon_deg,
+    double initial_bearing_true_deg,
+    double distance_meters,
+    double radius_meters
+);
+FlightDeckLatLon flightdeck_courses_meet(
+    double lat1_deg,
+    double lon1_deg,
+    double bearing1_true_deg,
+    double lat2_deg,
+    double lon2_deg,
+    double bearing2_true_deg,
+    double within_deg
+);
 double flightdeck_compute_cross_track_nm(
     double from_lat_deg,
     double from_lon_deg,

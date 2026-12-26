@@ -23,9 +23,9 @@ is_allowed() {
         # Curvature of the ray or of the grid is part of the model of these.
         crates/sim-radar/src/tail/wind.rs | crates/sim-transponder/src/radar.rs) ;;
         crates/sim-atmosphere/src/regional.rs | crates/sim-weather/src/thermals.rs) ;;
-        # Constants of a body, and its size in the shader.
+        # Constants of a body, and the radius that Swift gives to the functions in Rust.
         crates/sim-bodies/src/descriptor.rs) ;;
-        flightdeck/swift/FlightDeckKit/Sources/FlightDeckKit/XrSpatialControls.swift) ;;
+        flightdeck/swift/FlightDeckKit/Sources/FlightDeckKit/FlightPlanModels.swift) ;;
         # Tests that stand on the globe of the shaders.
         adapters/sim-maplibre/src/atmosphere/field/probe.rs) ;;
         adapters/sim-maplibre/src/atmosphere/field/probe/*) ;;
@@ -33,6 +33,7 @@ is_allowed() {
         flightdeck/crates/flightdeck-map/src/georef/apd_graticule.rs) ;;
         flightdeck/crates/flightdeck-map/src/georef/apd_thresholds.rs) ;;
         flightdeck/crates/flightdeck-notam/src/textgeo/corridor.rs) ;;
+        flightdeck/swift/FlightDeckKit/Sources/FlightDeckKit/FlightDeckController+ProceduresAndSummary.swift) ;;
         # Copies that still have to go. Do not add to these.
         adapters/sim-link-host/src/chain.rs | adapters/sim-link-host/src/flyable.rs) ;;
         adapters/sim-link-host/src/flyable/cifp.rs | crates/sim-scenery/src/ad_hoc.rs) ;;
@@ -45,9 +46,6 @@ is_allowed() {
         crates/sim-radar/examples/hurricane_scope.rs) ;;
         crates/sim-weather/src/dead_reckoning.rs | crates/sim-weather/src/storms/eval.rs) ;;
         crates/sim-weather/src/ingest/nexrad.rs | crates/sim-weather/src/ingest/notam.rs) ;;
-        flightdeck/App/SourcesPad/MaplibreMetalView.swift) ;;
-        flightdeck/App/SourcesPad/PadCockpitView.swift) ;;
-        flightdeck/swift/FlightDeckKit/Sources/FlightDeckKit/*) ;;
         *) return 1 ;;
     esac
 }

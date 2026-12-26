@@ -96,7 +96,7 @@ public struct FlightPlanState: Equatable, Sendable {
         parallelOffsetNm: Double = 0.0,
         unread: UnreadRouteText = UnreadRouteText(),
         routeRevision: UInt64 = 1,
-        bodyRadiusMeters: Double = 6_371_008.8
+        bodyRadiusMeters: Double = RouteLegMetrics.earthRadiusMeters
     ) {
         self.waypoints = waypoints
         self.activeWaypointIndex = activeWaypointIndex

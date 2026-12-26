@@ -394,14 +394,15 @@ extension FlightDeckController {
 
         let stepFeed: @MainActor (Double, UInt64) -> Void = { [weak self] elapsedSec, tsMs in
             guard let self else { return }
-            let hdgRad = headingDeg * (.pi / 180.0)
             let vMps = 128.0 * (1_852.0 / 3_600.0)
             // Positioned ~4.2 NM NE of KEWR RWY 22 threshold so RWY 22 + 3° glideslope gates & Class B rims appear dead ahead!
-            let baseLat = 40.7420 + (vMps * cos(hdgRad) * elapsedSec) / 6_371_000.0 * (180.0 / .pi)
-            let baseLon = -74.1180 + (vMps * sin(hdgRad) * elapsedSec) / (6_371_000.0 * cos(40.7420 * .pi / 180.0)) * (180.0 / .pi)
+            let base = FlightPlanRustBridge.destination(
+                fromLatDeg: 40.7420, fromLonDeg: -74.1180, bearingTrueDeg: headingDeg,
+                distanceMeters: vMps * elapsedSec, radiusMeters: RouteLegMetrics.earthRadiusMeters
+            )
             let gnssOnlyConnext = Self.buildGnssOnlyGarmin175Record(
-                latDeg: baseLat,
-                lonDeg: baseLon,
+                latDeg: base.latDeg,
+                lonDeg: base.lonDeg,
                 altM: 640.0 + elapsedSec * 2.5,
                 gsKt: 128.0,
                 trackDeg: headingDeg,

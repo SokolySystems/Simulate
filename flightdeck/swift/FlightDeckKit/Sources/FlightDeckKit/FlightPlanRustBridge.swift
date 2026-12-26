@@ -30,6 +30,37 @@ public enum FlightPlanRustBridge {
         )
     }
 
+    /// The point reached from a place along a great circle.
+    public static func destination(
+        fromLatDeg: Double,
+        fromLonDeg: Double,
+        bearingTrueDeg: Double,
+        distanceMeters: Double,
+        radiusMeters: Double
+    ) -> (latDeg: Double, lonDeg: Double) {
+        let raw = flightdeck_great_circle_destination(
+            fromLatDeg, fromLonDeg, bearingTrueDeg, distanceMeters, radiusMeters
+        )
+        return (raw.latitude_deg, raw.longitude_deg)
+    }
+
+    /// Where the true courses flown from two places meet ahead of both, no further than
+    /// `withinDeg` of arc from either.
+    public static func coursesMeet(
+        lat1Deg: Double,
+        lon1Deg: Double,
+        bearing1TrueDeg: Double,
+        lat2Deg: Double,
+        lon2Deg: Double,
+        bearing2TrueDeg: Double,
+        withinDeg: Double
+    ) -> (latDeg: Double, lonDeg: Double)? {
+        let raw = flightdeck_courses_meet(
+            lat1Deg, lon1Deg, bearing1TrueDeg, lat2Deg, lon2Deg, bearing2TrueDeg, withinDeg
+        )
+        return raw.latitude_deg.isFinite ? (raw.latitude_deg, raw.longitude_deg) : nil
+    }
+
     /// Computes signed spherical cross-track error in NM (positive = right of course, negative = left).
     public static func computeCrossTrackNm(
         fromLatDeg: Double,
