@@ -242,8 +242,8 @@ def header(part, rims):
         (lip-.001*Y+.001*Z, edge, edge-.003*Y, lip-.004*Y+.001*Z), axis=1))
     section(part("GlazingRubber", "HeaderFelt"), np.stack(
         (edge-.004*Z, edge+.002*Y-.003*Z, edge+.002*Y, edge-.003*Y), axis=1))
-    profile = HEADER[1:] + np.array([(-35,8), (-30,2), (-29,.5), (-22,-1),
-                                    (3,-1.8), (6.5,-.8), (6.5,7), (-4,10), (-32,10)])*.001
+    profile = HEADER[1:] + np.array([(-24,8), (-21,2), (-20,.5), (-17,-1),
+                                    (3,-1.8), (6.5,-.8), (6.5,7), (-4,10), (-22,10)])*.001
     for a,b in ((-.432,-.2673), (-.2669,.2669), (.2673,.432)):
         # Turn the ends down into the post instead of leaving a
         # square shoulder behind the dark track.
@@ -251,10 +251,14 @@ def header(part, rims):
         run = []
         for x in (a, a+end, b-end, b):
             tuck = .0024 if abs(x) > .431 else 0.
-            run.append(np.column_stack((np.full(len(profile), x), profile+[tuck,tuck])))
+            # The flange widens into the screw lands at the ends.
+            flange = profile.copy()
+            if abs(x) > .4:
+                flange[[0,1,2,3,8],0] -= [.011,.009,.009,.005,.010]
+            run.append(np.column_stack((np.full(len(profile), x), flange+[tuck,tuck])))
         section(part("PaintedIvory", "HeaderStrip"), run)
     for side in (-1,1):
-        part("WindowTaupe", "StripJoint").box((side*.2671,HEADER[1]-.020,HEADER[2]+.003),(.0005,.027,.007))
+        part("WindowTaupe", "StripJoint").box((side*.2671,HEADER[1]-.014,HEADER[2]+.003),(.0005,.018,.007))
         screw(part, np.array([side*.415, HEADER[1]-.020, HEADER[2]-.001]), -Z, .0023)
 
 

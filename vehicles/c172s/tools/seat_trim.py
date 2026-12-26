@@ -34,7 +34,8 @@ def leather(u, v, across, half, base):
     gather = np.sin(365*(x-.31*v)) * np.exp(-(seam/.021)**2 - ((v-across)/.036)**2)
     # Fold the hides into the joint. The narrow throat opens into a
     # compressed shoulder with no raised cord along either tangent.
-    depth = .0027*np.exp(-(seam/.0042)**2) + .0061*np.exp(-(seam/.018)**1.45)
+    depth = .0039*np.exp(-(seam/.0037)**2) + .0086*np.exp(-(seam/.021)**1.55)
+    contact = seam <= .0017
     if base:
         pad = .006 + .052*crown + .022*ends + .030*broad + .062*v - .11*across
         pad -= .012*np.exp(-((v+.055)/.095)**2)
@@ -129,6 +130,9 @@ def leather(u, v, across, half, base):
         near = .5 + .5*np.tanh(u/.036)
         arc += near*(.003*np.exp(-((v-.110)/.022)**2) - .004*np.exp(-((v-.158)/.023)**2)
                      + .018*np.exp(-((v-.210)/.021)**2))
+        # The inside edge draws in at the shoulder, running nearly
+        # straight past the bulge before it meets the headrest.
+        arc -= near*(.0022 + .0046*np.exp(-((v-.176)/.035)**2))*np.exp(-((v-.161)/.085)**4)
         u += centre*arc
         # A gathered flank turns into the throat on the high side
         # of each bolster. Avoid a highlight on the bottom of the fold.
@@ -145,7 +149,7 @@ def leather(u, v, across, half, base):
     gather *= 1.-np.exp(-(seam/.009)**2)
     gather += .76*np.sin(148*v+37*u+1.7*np.sin(73*u))*np.exp(-((seam-.019)/.017)**2)
     pad += .006*np.exp(-((x-outer-.045)/.069)**2) * (1-broad)
-    return u, v, pad + .00125*gather - depth
+    return u, v, pad + .00125*gather - depth, contact
 
 
 def wool_course(half, radius):
@@ -202,10 +206,10 @@ def raise_pile(points, faces, centre, back):
         lift *= .84 - .61*np.maximum(0., -normal[:, 2])
         lift *= np.clip((abs(points[:, 0])-.004)/.013, 0., 1.)
     raised = points + normal*lift[:, None]
-    return raised, unit(normal + 2.*weighted_normals(raised, faces))
+    return raised, unit(normal + .37*weighted_normals(raised, faces))
 
 
-def cushion(mesh, centre, width, length, depth, back=False, fleece=False, frame=BACK):
+def cushion(mesh, centre, width, length, depth, back=False, fleece=False, frame=BACK, crease=None):
     """Closed cushion with a rolled edge. The covering follows the crown into each fold."""
     a, b, n = frame if back else (X, Y, Z)
     half = np.array([width, length]) * .5
@@ -221,9 +225,11 @@ def cushion(mesh, centre, width, length, depth, back=False, fleece=False, frame=
         # between them. Do not carry redundant courses around the back.
         for i, (h, lines) in enumerate(zip(half, marks)):
             weld = np.abs(grid[i][:,None]-lines).min(axis=1)
-            keep = (weld < .0013) | (abs(weld-.0055) < .0001) | (weld > .009)
+            # The two lips bound a flat 2.2 mm floor in the fold.
+            keep = ((weld > .0001) & (weld < .0013)) | (abs(weld-.0055) < .0001) | (weld > .009)
             keep &= ~np.isclose(h-abs(grid[i]), .010)
             keep &= ~np.isclose(h-abs(grid[i]), .019)
+            keep &= ~np.isclose(h-abs(grid[i]), .034)
             grid[i] = grid[i][keep]
         if back:
             # The return would span two long chords at the shoulder.
@@ -255,7 +261,7 @@ def cushion(mesh, centre, width, length, depth, back=False, fleece=False, frame=
             u -= .092 * shoulder * inner
             v -= (.032 + .059*inner**2) * shoulder
     else:
-        u, v, pad = leather(u, v.copy(), across, half, not back)
+        u, v, pad, contact = leather(u, v.copy(), across, half, not back)
     edge = np.clip(1 - rim / .054, 0, 1)
     height = depth / 2 - .051 * (1 - np.sqrt(1 - edge**2))
     height += np.minimum(1, rim / .031) * pad
@@ -365,6 +371,21 @@ def cushion(mesh, centre, width, length, depth, back=False, fleece=False, frame=
     if fleece:
         vertices, normals = raise_pile(vertices, indices, centre, back)
         underside = vertices[ring]
+    elif crease is not None:
+        # Binding pressed into the floor of the joint. Both skins
+        # stay closed. Run the tape through the T without an overlap.
+        dark = np.zeros(len(vertices), dtype=bool)
+        dark[:u.size] = (contact & (rim > .011)).ravel()
+        mask = dark[indices].all(axis=1)
+        used, remap = np.unique(indices[mask].ravel(), return_inverse=True)
+        top = remap.reshape(-1, 3)
+        edges = np.stack((top, np.roll(top, -1, axis=1)), axis=-1).reshape(-1, 2)
+        _, count = np.unique(np.sort(edges, axis=1), axis=0, return_inverse=True)
+        l, r = edges[np.bincount(count)[count] == 1].T
+        size = len(used)
+        outline = triangles(r, l, l+size, r+size)
+        tape = np.vstack([vertices[used]+d*n for d in (.0006, -.0004)])
+        crease.add(tape, np.vstack((top, top[:, ::-1]+size, outline)))
     mesh.add(vertices, indices, normals)
     if not (fleece and back):
         mesh.cap(underside[::-1])
@@ -437,7 +458,11 @@ def return_roll(points, faces, ring, centre, inner, front, crown_ring):
     for row, amount in ((turn[1], .38), (turn[2], .84), (lip, 1.)):
         x = row[:, 0]
         take_up = .0036*np.exp(-((x+.182)/.048)**2) - .0027*np.exp(-((x+.287)/.052)**2)
-        take_up += .0037*np.exp(-((x+.026)/.012)**2) + .0019*np.exp(-((x-.037)/.015)**2)
+        take_up += .0046*np.exp(-((x+.026)/.009)**2) + .0019*np.exp(-((x-.037)/.015)**2)
+        # Ease the elastic over the split and release it again at
+        # the roll, so the selvage does not pull into a straight chord.
+        take_up += .0031*np.exp(-((x+.006)/.006)**2) - .0021*np.exp(-((x+.020)/.007)**2)
+        take_up -= .0019*np.exp(-((x+.035)/.006)**2)
         row[:, 2] += amount*front**2*take_up
     middle = .5*(points[0][crown_ring] + start) + .0018*weight*Y
     points[-3:-1] = [middle, start, *turn]
@@ -489,8 +514,8 @@ def round_apron(layer, centre):
     if centre[0] < 0:
         gather = .0028 + .012*np.exp(-((x+.163)/.040)**2) + .010*np.exp(-((x+.263)/.054)**2)
         z += front*gather*np.clip((-x-.033)/.105,0.,1.)
-        z -= .004*front*np.exp(-((x+.021)/.011)**2)
-        z += .006*front*np.exp(-((x+.006)/.010)**2)
+        z -= .0047*front*np.exp(-((x+.018)/.010)**2)
+        z += .0076*front*np.exp(-((x+.006)/.010)**2)
         z -= .0025*front*np.exp(-((x+.045)/.017)**2)
     else:
         z += front*(.005*np.exp(-((x-.045)/.019)**2) - .0059*np.exp(-((x-.018)/.014)**2))
@@ -1087,8 +1112,9 @@ def seat_pair(assembly, front, pilot_advance=0., passenger_advance=0.,
     y = -.787
     height = .555 if front else .505
     if not front:
-        cushion(part("Leather"), np.array([0, y, -.324]), .830, .374, .141)
-        cushion(part("Leather"), np.array([0, -1.054, -.020]), .825, height, .139, back=True)
+        crease = part("SeatFold")
+        cushion(part("Leather"), np.array([0, y, -.324]), .830, .374, .141, crease=crease)
+        cushion(part("Leather"), np.array([0, -1.054, -.020]), .825, height, .139, back=True, crease=crease)
         # Soft rear apron visible between the two split pads.
         part("Leather").box((0, -.992, -.311), (.800, .148, .102), .032, 4, bevel=.014)
         bench_frame(part)
@@ -1124,12 +1150,14 @@ def seat_pair(assembly, front, pilot_advance=0., passenger_advance=0.,
 
 
 # Same fibre on the pan, back and turned edges. The shader varies only
-# the scalar reflectance with lay and wear. Neutral references are the
+# the light return with lay and compression. Neutral references are the
 # jamb and headrest in 0399 and the exposed tracks in 0418 and 0419.
-HIDE = (.461, .442, .412)
+HIDE = (.352, .339, .321)
 WARP = ((.438, .407, .387), 0., .66)
-WOOL = ((.382, .365, .342), 0., .92)
+WOOL = ((.334, .323, .301), 0., .92)
 FINISHES.update({
+    # Light returning from between two facing hides including the first bounce.
+    "SeatFold": (tuple(c*(.37+.63*c) for c in HIDE), 0., .65),
     "PearlHide": (HIDE, 0., .44),
     "Strap": ((.332, .302, .282), 0., .76),
     "FaceWarp": WARP,

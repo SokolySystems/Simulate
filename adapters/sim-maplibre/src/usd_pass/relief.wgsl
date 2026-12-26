@@ -66,8 +66,15 @@ fn pile_locks(p: vec3<f32>) -> vec3<f32> {
     }
     // Feather the crowns and scale the slope by the derivative of
     // the same soft limit. This keeps the low gaps rounded too.
-    let soft = inverseSqrt(1.0 + 4.0 * locks.w * locks.w);
+    let soft = inverseSqrt(1.0 + 2.2 * locks.w * locks.w);
     return locks.xyz * (soft * soft * soft);
+}
+
+// Cosine lobe broadened by scatter between neighbouring fibres.
+// Its integral over the sphere stays pi, including the backlit tail.
+fn pile_cosine(mu: f32) -> f32 {
+    let width = 0.36;
+    return max(0.0, mu + width) / ((1.0 + width) * (1.0 + width));
 }
 
 // The upholstery keeps one dye as the pile turns under the hem.
@@ -76,16 +83,13 @@ fn shearling(finish: Finish, local: vec3<f32>, n: vec3<f32>, pixel: f32) -> Fini
     let range = length(eye);
     var out = finish;
     let mm = local * 1000.0;
-    // Compression changes the projected coverage of the pile over
-    // the seat as a whole. Individual locks all have the same dye.
-    let pressure = 1.0 - smoothstep(-286.0, -181.0, mm.z);
-    let contact = 1.0 - smoothstep(24.0, 155.0, abs(mm.x));
-    out.albedo *= 0.92 - pressure * (0.16 + 0.051 * contact);
-    // At the rolled edge, the near sides of the fibres still face the
-    // viewer even when the footprint is too large to resolve a lock.
+    // Reserve part of the diffuse return for grazing tips. Even the
+    // brightest rim reflects less than the incident light.
     let view = eye / max(range, 0.0001);
-    let wrap = max(0.0, 0.43 - dot(out.normal, view));
-    out.normal = normalize(out.normal + wrap * smoothstep(0.0, 0.36, wrap) * view);
+    let rim = 1.0 - smoothstep(0.03, 0.55, dot(finish.normal, view));
+    let near = 1.0 - smoothstep(0.43, 0.71, range);
+    out.albedo *= (1.04 + 0.84 * rim) * (0.94 + 0.06 * near);
+    out.roughness = mix(0.99, 0.92, near);
     if (pixel >= 2.8) { return out; }
     // Offset and rotate the smaller locks relative to the larger ones.
     // This orthogonal map preserves lengths. Transform the slope back
@@ -104,22 +108,52 @@ fn shearling(finish: Finish, local: vec3<f32>, n: vec3<f32>, pixel: f32) -> Fini
     // around the crown in the tangent plane even on the vertical apron.
     let a = pile_locks(grain * pile / 10.9 + vec3<f32>(9.7, 6.8, 4.7));
     let crown = transpose(grain) * a.xyz;
-    let curl = pile + 0.69 * cross(n, crown);
-    let b = pile_locks(spin * curl / 2.32);
-    let c = pile_locks(transpose(grain) * curl / 1.17 + vec3<f32>(11.3, 2.4, 13.1));
-    // Curl the short tips on the same tangent plane. Keep both
-    // scales in the normal so broad illumination fills the valleys.
-    let slope = 0.66 * broad * crown + 0.55 * mid * (transpose(spin) * b.xyz)
-        + 0.38 * fine * (grain * c.xyz);
+    let curl = pile + 0.28 * cross(n, crown);
+    let b = pile_locks(spin * curl / 2.08);
+    let c = pile_locks(transpose(grain) * curl / 1.03 + vec3<f32>(11.3, 2.4, 13.1));
+    let lock = transpose(spin) * b;
+    var slope = 0.25 * broad * crown + 0.32 * mid * lock + 0.34 * fine * (grain * c);
+    // The lock diverts the ends of the nap. Slice at 0.24 and
+    // 0.55 mm pitches and filter each independently before minification.
+    let tips = near * (1.0 - smoothstep(0.17, 0.46, pixel));
+    if (tips > 0.0) {
+        let ends = curl + 0.08 * cross(n, lock);
+        let fibres = transpose(grain) * pile_locks(grain * ends / 0.55);
+        let wisps = spin * pile_locks(transpose(spin) * ends / 0.24);
+        slope += tips * (0.43 * fibres + 0.37 * (1.0 - smoothstep(0.07, 0.21, pixel)) * wisps);
+    }
+    // A ray through the curls can escape at a tip or scatter again
+    // in the mat below. Use short, overlapping extinction lengths
+    // independent of the displaced locks. Filter toward the bulk
+    // return as the footprint covers many strands.
+    let ends = curl + 0.22 * cross(n, lock);
+    let mat = (value_noise(ends / 3.65) + value_noise(spin * ends / 2.1) - 1.0) * mid;
+    let lint = (value_noise(grain * ends / 0.96) - 0.5) * fine;
+    let lint_tip = (value_noise(spin * ends / 0.36) - 0.5) * tips;
+    // Compression closes the largest holes first. The fine ends
+    // still scatter light where the cover folds under the roll.
+    let rolled = 1.0 - smoothstep(-379.0, -340.0, mm.z);
+    let close = rolled * (1.0 - smoothstep(50.0, 130.0, abs(mm.x)));
+    let depth = mix(mat + 0.78 * lint + 0.6 * lint_tip,
+                    0.19 * mat + 0.89 * lint + 1.42 * lint_tip, close);
+    let escape = smoothstep(-0.78, 0.78, depth * (1.0 - 0.33 * close - 0.22 * rim));
+    // Diffuse skylight enters from all azimuths. A single beam
+    // leaves the interstices in much deeper shadow. Redistribute
+    // toward exposed tips without adding light to shaded surfaces.
+    // Under the thigh roll, the turned nap and the opposite
+    // apron obstruct the path through the pile. The inner selvage
+    // is pressed flat. Open tips still see the full hemisphere.
+    let skirt = 1.0 - smoothstep(-329.0, -235.0, mm.z);
+    let packed = (0.14 * skirt + 0.49 * close) * (1.0 - rim * 0.78);
+    out.beam_access = (1.0 - packed) * mix(0.42, 1.54, escape);
+    out.albedo *= 1.0 - 0.19 * packed;
+    out.albedo *= mix(0.925, 1.035, escape);
+    out.roughness -= 0.12 * escape * near;
     let tangent = slope - dot(slope, n) * n;
-    let nap = tangent * inverseSqrt(1.0 + 0.74 * dot(tangent, tangent));
+    let nap = tangent * inverseSqrt(1.0 + 1.25 * dot(tangent, tangent));
     let tilt = (draw.enu_from_part * vec4<f32>(nap, 0.0)).xyz;
-    // Viewed edge-on, the near tips screen those turning away. Soften
-    // the slope before a grazing lock can present a back face to the eye.
-    let facing = max(0.0001, dot(out.normal, eye));
-    let away = max(0.0, -dot(tilt, eye));
-    let visible = facing * inverseSqrt(facing * facing + 1.18 * away * away + 0.024 * range * range);
-    out.normal = normalize(out.normal + (1.0 - smoothstep(1.1, 2.6, pixel)) * visible * tilt);
+    // Edge-on only the upper portion of each tuft is visible.
+    out.normal = normalize(finish.normal + (1.0 - 0.75 * rim) * tilt);
     return out;
 }
 
@@ -321,6 +355,13 @@ fn relieved(finish: Finish, kind: i32, pitch: f32, local: vec3<f32>, local_norma
         let pores = (value_noise(p / PORE_SHARE) - 0.5) * (1.0 - smoothstep(0.35, 1.2, pixel / PORE_SHARE));
         out.roughness = clamp(out.roughness - 0.22 * worn + 0.12 * pores, 0.08, 1.0);
         out.albedo *= 1.0 + 0.05 * worn + 0.10 * pores;
+        // Rear seat hide. In the deep channel below the lap belt,
+        // the two cushions screen one another from diffuse light.
+        if (pitch > 0.0037 && pitch < 0.0039) {
+            let tuck = 1.0 - smoothstep(-0.964, -0.888, local.y);
+            let foot = 1.0 - smoothstep(-0.262, -0.191, local.z);
+            out.albedo *= 1.0 - 0.57 * tuck * foot;
+        }
     }
     let facing = normalize(local_normal);
     if (kind == RELIEF_TWEED) {
@@ -350,7 +391,8 @@ fn relieved(finish: Finish, kind: i32, pitch: f32, local: vec3<f32>, local_norma
         return out;
     }
     if (kind == RELIEF_SHEARLING) {
-        return shearling(finish, local, facing, pixel * pitch * 1000.0);
+        let area = length(cross(dx, dy));
+        return shearling(finish, local, facing, max(0.35 * pixel, sqrt(area)) * pitch * 1000.0);
     }
     let near = 1.0 - smoothstep(0.22, 0.75, pixel);
     if (near <= 0.0) {

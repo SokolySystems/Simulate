@@ -57,7 +57,10 @@ def field(x, y):
     # The 0403 ramp turns around the port corner without a bead
     # between the two tangencies. The two radii also appear in 0404.
     pan = rectangle(a-.2713, y+.16695, .2834, .6161, .0695)
-    step = rectangle(a-.272, y+.216, .214, .447, .046)
+    # The port forward tangent is slightly aft of the opposite one.
+    # Preserve both side walls and the broad radius around the front.
+    pull = .0105*inside(x,.04)*inside(-y-.072,.03)
+    step = rectangle(a-.272, y+.216+pull, .214, .447, .046)
     # Retain the wider aft channel. Let both transverse runs use
     # the full radius until they turn aft alongside the console.
     forward = inside(-y-.079,.053)
