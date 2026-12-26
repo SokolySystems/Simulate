@@ -1,7 +1,7 @@
 use super::*;
-use crate::flight_plan::compute_leg_metrics;
+use great_circle::EARTH_MEAN_RADIUS_M;
 
-const EARTH_M: f64 = 6_371_008.8;
+const EARTH_M: f64 = EARTH_MEAN_RADIUS_M;
 
 fn request(
     bearing_deg: f64,
@@ -22,16 +22,13 @@ fn request(
 
 /// Course on which the leg arrives over the crossed point, and the length of the leg.
 fn arrival(request: &CrossBearingRequest, leg: &CrossBearingLeg) -> (f64, f64) {
-    let back = compute_leg_metrics(
-        request.latitude_deg,
-        request.longitude_deg,
-        leg.latitude_deg,
-        leg.longitude_deg,
-        request.body_radius_meters,
+    let back = Sphere::new(request.body_radius_meters).leg(
+        LatLon::new(request.latitude_deg, request.longitude_deg),
+        LatLon::new(leg.latitude_deg, leg.longitude_deg),
     );
     (
-        (back.initial_bearing_true_deg + 180.0).rem_euclid(360.0),
-        back.distance_nautical_miles(),
+        (back.initial_bearing_deg + 180.0).rem_euclid(360.0),
+        back.distance_nm(),
     )
 }
 

@@ -2,6 +2,7 @@
 
 use flightdeck_ownship::planet::PlanetaryReference;
 use flightdeck_ownship::telemetry::{FPM_TO_MPS, KNOTS_TO_MPS, OwnshipState, TelemetryGroup};
+use great_circle::LatLon;
 
 const ATT_TAU_S: f64 = 0.025;
 const POS_TAU_S: f64 = 0.040;
@@ -199,10 +200,9 @@ impl LiveKinematicSmoother {
                 let pred_lon = pred.1 + self.pos_residual.1 * decay;
                 let dlat = pred_lat - lat;
                 let dlon = shortest_deg_delta(pred_lon, lon);
-                let r_m = planet.render_radius_m.max(1_000.0);
-                let cos_lat = lat.to_radians().cos().abs().max(0.05);
-                let jump_m =
-                    ((dlat.to_radians() * r_m).hypot(dlon.to_radians() * r_m * cos_lat)).abs();
+                let jump_m = planet
+                    .sphere()
+                    .distance_m(LatLon::new(pred_lat, pred_lon), LatLon::new(lat, lon));
                 let d_gnss = match (pred.2, own.gnss_altitude_m) {
                     (Some(p), Some(n)) => p + self.pos_residual.2 * decay - n,
                     _ => 0.0,
@@ -400,20 +400,15 @@ fn extrapolate_position(
     if prev.gs_kt < 2.0 {
         return (prev.lat_deg, prev.lon_deg, prev.gnss_alt_m, prev.pa_ft);
     }
-    let r_m = planet.render_radius_m.max(1_000.0);
-    let spd_mps = prev.gs_kt * KNOTS_TO_MPS;
-    let trk_rad = prev.trk_deg.to_radians();
-    let d_north_m = spd_mps * trk_rad.cos() * dt_s;
-    let d_east_m = spd_mps * trk_rad.sin() * dt_s;
-    let cos_lat = prev.lat_deg.to_radians().cos().abs().max(0.05);
-    let lat = (prev.lat_deg + (d_north_m / r_m).to_degrees()).clamp(-89.999, 89.999);
-    let lon = ((prev.lon_deg + (d_east_m / (r_m * cos_lat)).to_degrees()) + 180.0)
-        .rem_euclid(360.0)
-        - 180.0;
+    let ahead = planet.sphere().destination(
+        LatLon::new(prev.lat_deg, prev.lon_deg),
+        prev.trk_deg,
+        prev.gs_kt * KNOTS_TO_MPS * dt_s,
+    );
     let vz_mps = prev.vsi_fpm * FPM_TO_MPS;
     let gnss_alt = prev.gnss_alt_m.map(|a| a + vz_mps * dt_s);
     let pa = prev.pa_ft.map(|ft| ft + prev.vsi_fpm * (dt_s / 60.0));
-    (lat, lon, gnss_alt, pa)
+    (ahead.lat_deg, ahead.lon_deg, gnss_alt, pa)
 }
 
 fn shortest_deg_delta(target_deg: f64, prev_deg: f64) -> f64 {

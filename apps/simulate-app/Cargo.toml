@@ -27,6 +27,7 @@ aviate-hal-io = { workspace = true }
 flightbag = { workspace = true }
 gilrs = { workspace = true }
 glam = { workspace = true }
+great-circle = { workspace = true }
 indicate-instrument-glyphs = { workspace = true }
 indicate-instrument-scene = { workspace = true }
 mbd-airdata = { workspace = true }

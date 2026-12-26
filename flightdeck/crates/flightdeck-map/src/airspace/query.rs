@@ -19,14 +19,15 @@ use std::path::{Path, PathBuf};
 use flightbag_core::AltitudeDatum;
 use flightbag_core::{AirspacePolygon, CommIndex, VerticalLimit};
 use flightdeck_ownship::error::FlightDeckError;
+use great_circle::{LatLon, Sphere};
 
 pub use along::{
     AirspaceCrossing, RouteAirspaceReader, RouteSample, is_restriction, trace_crossings,
 };
 pub use bounds::GeoBounds;
 use geom::{
-    DirEntry, METRES_PER_NM, OutlineGeoJsonProps, binary_search_dir, great_circle_m, maybe_gunzip,
-    parse_directory, polygons_centroid, polygons_to_outline_geojson, read_slice_at, zxy_to_tile_id,
+    DirEntry, OutlineGeoJsonProps, binary_search_dir, maybe_gunzip, parse_directory,
+    polygons_centroid, polygons_to_outline_geojson, read_slice_at, zxy_to_tile_id,
 };
 use limit_words::charted_limits_in_words;
 pub use limit_words::limits_in_words;
@@ -434,7 +435,8 @@ fn rank_catalog_matches(
             continue;
         };
         let dist_nm = near.map_or(0.0, |(la, lo)| {
-            great_circle_m(la, lo, entry.center_lat, entry.center_lon) / METRES_PER_NM
+            let centre = LatLon::new(entry.center_lat, entry.center_lon);
+            Sphere::EARTH.distance_nm(LatLon::new(la, lo), centre)
         });
         ranked.push((tier, dist_nm, entry.clone()));
     }

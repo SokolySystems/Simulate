@@ -2,19 +2,9 @@
 //! (`simulate-app`, `FlightDeckFFI` / iPadOS / visionOS) and `wasm32` hosts so all
 //! clients compute identical insertion order, coordinate labels, and detour geometry.
 
-/// WGS-84 mean spherical Earth radius in metres.
-pub const EARTH_MEAN_RADIUS_M: f64 = 6_371_008.8;
+use great_circle::{LatLon, Sphere};
 
 const AIRPORT_TAIL_DETOUR_RATIO: f64 = 0.72;
-
-/// Geodetic coordinate pair of an existing route point (`degrees`).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct RoutePointCoord {
-    /// Geodetic latitude in degrees.
-    pub lat_deg: f64,
-    /// Geodetic east-positive longitude in degrees.
-    pub lon_deg: f64,
-}
 
 /// Classification returned alongside the resolved route insertion index.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,37 +18,6 @@ pub enum OptimalInsertDisposition {
     },
     /// Destination airport candidate lies well past the final waypoint; append at tail.
     AppendAirportAfterTail,
-}
-
-/// Computes spherical great-circle distance in metres on a body of radius `radius_m`.
-///
-/// Returns `0.0` when any coordinate or `radius_m` is non-finite or non-positive.
-#[must_use]
-pub fn great_circle_distance_m(
-    lat1_deg: f64,
-    lon1_deg: f64,
-    lat2_deg: f64,
-    lon2_deg: f64,
-    radius_m: f64,
-) -> f64 {
-    if !lat1_deg.is_finite()
-        || !lon1_deg.is_finite()
-        || !lat2_deg.is_finite()
-        || !lon2_deg.is_finite()
-        || !radius_m.is_finite()
-        || radius_m <= 0.0
-    {
-        return 0.0;
-    }
-    let lat1 = lat1_deg.to_radians();
-    let lat2 = lat2_deg.to_radians();
-    let dlat = lat2 - lat1;
-    let dlon = (lon2_deg - lon1_deg).to_radians();
-    let half_dlat = (dlat * 0.5).sin();
-    let half_dlon = (dlon * 0.5).sin();
-    let a = (half_dlat * half_dlat) + lat1.cos() * lat2.cos() * (half_dlon * half_dlon);
-    let c = 2.0 * a.clamp(0.0, 1.0).sqrt().atan2((1.0 - a).max(0.0).sqrt());
-    radius_m * c
 }
 
 /// Formats decimal degrees as a compact EFB coordinate identifier (e.g. `"40.64N/74.45W"`).
@@ -93,7 +52,7 @@ pub fn sanitize_route_ident(raw: &str, fallback: &str) -> String {
     }
 }
 
-/// Computes the ForeFlight / EFB minimal-detour insertion index for `(new_lat_deg, new_lon_deg)`.
+/// Computes the ForeFlight / EFB minimal-detour insertion index for `new`.
 ///
 /// - When `coords.len() < 2`, appends at `coords.len()`.
 /// - Otherwise evaluates unsequenced legs from `active_waypoint_index.saturating_sub(1)` onward,
@@ -102,21 +61,15 @@ pub fn sanitize_route_ident(raw: &str, fallback: &str) -> String {
 ///   at the tail (`coords.len()`) so destination aerodromes extend past the current terminus.
 #[must_use]
 pub fn optimal_insertion_index(
-    coords: &[RoutePointCoord],
+    coords: &[LatLon],
     active_waypoint_index: usize,
-    new_lat_deg: f64,
-    new_lon_deg: f64,
+    new: LatLon,
     is_airport: bool,
-    planet_radius_m: f64,
+    sphere: Sphere,
 ) -> (usize, OptimalInsertDisposition) {
-    if coords.len() < 2 || !new_lat_deg.is_finite() || !new_lon_deg.is_finite() {
+    if coords.len() < 2 || !new.lat_deg.is_finite() || !new.lon_deg.is_finite() {
         return (coords.len(), OptimalInsertDisposition::Append);
     }
-    let radius = if planet_radius_m.is_finite() && planet_radius_m > 0.0 {
-        planet_radius_m
-    } else {
-        EARTH_MEAN_RADIUS_M
-    };
     let start_leg = active_waypoint_index
         .saturating_sub(1)
         .min(coords.len().saturating_sub(2));
@@ -128,19 +81,15 @@ pub fn optimal_insertion_index(
         .enumerate()
         .skip(start_leg)
     {
-        let ab = great_circle_distance_m(a.lat_deg, a.lon_deg, b.lat_deg, b.lon_deg, radius);
-        let ap = great_circle_distance_m(a.lat_deg, a.lon_deg, new_lat_deg, new_lon_deg, radius);
-        let pb = great_circle_distance_m(new_lat_deg, new_lon_deg, b.lat_deg, b.lon_deg, radius);
-        let detour = (ap + pb) - ab;
+        let detour =
+            sphere.distance_m(*a, new) + sphere.distance_m(new, *b) - sphere.distance_m(*a, *b);
         if detour < best_detour {
             best_detour = detour;
             best_idx = leg_idx.wrapping_add(1);
         }
     }
     if is_airport && let Some(tail) = coords.last() {
-        let tail_dist =
-            great_circle_distance_m(tail.lat_deg, tail.lon_deg, new_lat_deg, new_lon_deg, radius);
-        if tail_dist < best_detour * AIRPORT_TAIL_DETOUR_RATIO {
+        if sphere.distance_m(*tail, new) < best_detour * AIRPORT_TAIL_DETOUR_RATIO {
             return (
                 coords.len(),
                 OptimalInsertDisposition::AppendAirportAfterTail,

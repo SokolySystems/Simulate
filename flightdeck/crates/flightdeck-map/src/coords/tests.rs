@@ -1,4 +1,5 @@
 use super::*;
+use great_circle::{LatLon, Sphere};
 
 fn values(lat: f64, lon: f64) -> Vec<String> {
     format_coordinate_options(lat, lon, true)
@@ -250,7 +251,7 @@ fn every_position_on_the_earth_has_a_well_formed_grid_reference() {
 
 /// Metres between two positions, over a sphere, which is close enough at the size of a square.
 fn metres(a: (f64, f64), b: (f64, f64)) -> f64 {
-    crate::flight_plan::compute_leg_metrics(a.0, a.1, b.0, b.1, 6_371_000.0).distance_meters
+    Sphere::EARTH.distance_m(LatLon::new(a.0, a.1), LatLon::new(b.0, b.1))
 }
 
 #[test]

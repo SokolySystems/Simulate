@@ -5,15 +5,11 @@
 #[cfg(test)]
 mod tests;
 
-use glam::DVec3;
+use great_circle::{Arc, LatLon, Sphere};
 use world_core::GeodeticPosition;
 
 use super::fir_adiz::frz_polygons;
-use super::query::geom::{METRES_PER_NM, point_in_polygons};
-use crate::route_editor::EARTH_MEAN_RADIUS_M;
-
-/// A position in degrees, latitude first.
-pub type LatLon = (f64, f64);
+use super::query::geom::point_in_polygons;
 
 /// What a route has to do with the zone.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -29,8 +25,8 @@ pub struct FrzContact {
 
 /// Whether the zone contains `point`.
 #[must_use]
-pub fn frz_contains((lat, lon): LatLon) -> bool {
-    point_in_polygons(frz_polygons(), lat, lon)
+pub fn frz_contains(point: LatLon) -> bool {
+    point_in_polygons(frz_polygons(), point.lat_deg, point.lon_deg)
 }
 
 /// Follows `route` from point to point and finds the parts inside the zone.
@@ -52,10 +48,10 @@ pub fn frz_contact(route: &[LatLon]) -> FrzContact {
         inside_at.extend(
             edges
                 .iter()
-                .filter_map(|edge| leg.crossing(edge))
+                .filter_map(|edge| leg.crossing_rad(edge))
                 .map(|at| flown + at),
         );
-        flown += leg.length();
+        flown += leg.length_rad();
     }
     FrzContact {
         starts_inside: route.first().is_some_and(|point| frz_contains(*point)),
@@ -64,7 +60,7 @@ pub fn frz_contact(route: &[LatLon]) -> FrzContact {
             .into_iter()
             .map(|at| at.min(flown - at).max(0.0))
             .reduce(f64::min)
-            .map(nautical_miles),
+            .map(|angle_rad| Sphere::EARTH.nautical_miles(angle_rad)),
     }
 }
 
@@ -75,7 +71,10 @@ pub fn nm_to_frz(route: &[LatLon]) -> Option<f64> {
     if frz_contact(route).nm_from_end.is_some() {
         return Some(0.0);
     }
-    let corners: Vec<DVec3> = zone_edges().map(|edge| edge.from).collect();
+    let corners: Vec<LatLon> = frz_polygons()
+        .iter()
+        .flat_map(|polygon| polygon.exterior.iter().map(position))
+        .collect();
     let legs = route
         .iter()
         .zip(route.iter().skip(1).chain(route.last()))
@@ -83,15 +82,11 @@ pub fn nm_to_frz(route: &[LatLon]) -> Option<f64> {
     legs.flat_map(|leg| {
         corners
             .iter()
-            .map(move |corner| leg.angle_to(*corner))
+            .map(move |corner| leg.nearest(*corner).away_rad)
             .collect::<Vec<_>>()
     })
     .reduce(f64::min)
-    .map(nautical_miles)
-}
-
-fn nautical_miles(angle_rad: f64) -> f64 {
-    angle_rad * EARTH_MEAN_RADIUS_M / METRES_PER_NM
+    .map(|angle_rad| Sphere::EARTH.nautical_miles(angle_rad))
 }
 
 fn zone_edges() -> impl Iterator<Item = Arc> {
@@ -104,67 +99,5 @@ fn zone_edges() -> impl Iterator<Item = Arc> {
 }
 
 fn position(point: &GeodeticPosition) -> LatLon {
-    (point.latitude_deg, point.longitude_deg)
-}
-
-fn unit_vector((lat, lon): LatLon) -> DVec3 {
-    let (sin_lat, cos_lat) = lat.to_radians().sin_cos();
-    let (sin_lon, cos_lon) = lon.to_radians().sin_cos();
-    DVec3::new(cos_lat * cos_lon, cos_lat * sin_lon, sin_lat)
-}
-
-/// The shorter great circle between two points, as unit vectors from the centre of the Earth.
-#[derive(Clone, Copy)]
-struct Arc {
-    from: DVec3,
-    to: DVec3,
-    /// Normal of the plane of the circle, not normalized. Zero for an arc without length.
-    normal: DVec3,
-}
-
-impl Arc {
-    fn between(from: LatLon, to: LatLon) -> Self {
-        let (from, to) = (unit_vector(from), unit_vector(to));
-        Self {
-            from,
-            to,
-            normal: from.cross(to),
-        }
-    }
-
-    fn length(&self) -> f64 {
-        angle(self.from, self.to)
-    }
-
-    /// Whether `point`, which lies on the circle, is between the ends.
-    fn spans(&self, point: DVec3) -> bool {
-        self.normal.dot(self.from.cross(point)) >= 0.0
-            && self.normal.dot(point.cross(self.to)) >= 0.0
-    }
-
-    /// Angle from the start of this arc to the place where it crosses `other`.
-    fn crossing(&self, other: &Self) -> Option<f64> {
-        let line = self.normal.cross(other.normal).try_normalize()?;
-        [line, -line]
-            .into_iter()
-            .find(|point| self.spans(*point) && other.spans(*point))
-            .map(|point| angle(self.from, point))
-    }
-
-    /// Angle between `point` and the nearest part of the arc.
-    fn angle_to(&self, point: DVec3) -> f64 {
-        let nearest_on_circle = self.normal.try_normalize().and_then(|normal| {
-            (point - normal * point.dot(normal))
-                .try_normalize()
-                .filter(|foot| self.spans(*foot))
-        });
-        nearest_on_circle.map_or_else(
-            || angle(point, self.from).min(angle(point, self.to)),
-            |foot| angle(point, foot),
-        )
-    }
-}
-
-fn angle(a: DVec3, b: DVec3) -> f64 {
-    a.cross(b).length().atan2(a.dot(b))
+    LatLon::new(point.latitude_deg, point.longitude_deg)
 }

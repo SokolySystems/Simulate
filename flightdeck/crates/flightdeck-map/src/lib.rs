@@ -42,8 +42,8 @@ pub use navdata::{
 };
 pub use pack_edition::{InstalledPack, ListedPack, PackChoice, choose_pack};
 pub use route_editor::{
-    OptimalInsertDisposition, RouteLegHit, RoutePointCoord, format_coordinate_ident,
-    great_circle_distance_m, nearest_route_leg_hit, optimal_insertion_index, sanitize_route_ident,
+    OptimalInsertDisposition, RouteLegHit, format_coordinate_ident, nearest_route_leg_hit,
+    optimal_insertion_index, sanitize_route_ident,
 };
 pub use style::{
     AirspaceLayersConfig, StyleSourceSpec, XrEarthStyleConfig, build_airspace_layers,

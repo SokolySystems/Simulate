@@ -1,5 +1,6 @@
 //! Canonical flight-plan domain models shared across `FlightDeckKit`, FFI, and Web EFB.
 
+use great_circle::LatLon;
 use serde::{Deserialize, Serialize};
 
 pub use super::airway_leg::AirwayLeg;
@@ -278,6 +279,12 @@ pub struct FlightPlanWaypoint {
 }
 
 impl FlightPlanWaypoint {
+    /// Where the point is.
+    #[must_use]
+    pub const fn position(&self) -> LatLon {
+        LatLon::new(self.latitude_deg, self.longitude_deg)
+    }
+
     /// Effective altitude/role display tag (`@2000' · FAF`, tag fallback, or role tag).
     #[must_use]
     pub fn effective_altitude_display_tag(&self) -> String {

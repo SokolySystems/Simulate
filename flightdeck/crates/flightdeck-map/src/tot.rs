@@ -6,9 +6,8 @@
 mod clock;
 mod wording;
 
+use great_circle::{LatLon, Sphere};
 use serde::{Deserialize, Serialize};
-
-use crate::flight_plan::compute_leg_metrics;
 
 pub use clock::{TotEntryError, format_clock, parse_tot_entry};
 pub use wording::TotWords;
@@ -340,7 +339,7 @@ fn predicted_error_s(input: &TotInput, idx: usize, tot_utc_s: i64) -> Option<f64
 /// position it starts where the active leg does. A direct leg needs no special case, because the
 /// first part is the straight line to the active point.
 fn remaining_distance_nm(input: &TotInput, idx: usize) -> Option<f64> {
-    let own = valid_ownship(input).map(|own| (own.latitude_deg, own.longitude_deg));
+    let own = valid_ownship(input).map(|own| LatLon::new(own.latitude_deg, own.longitude_deg));
     let start_idx = match own {
         Some(_) => input.active_index,
         None => input.active_index.saturating_sub(1),
@@ -351,16 +350,15 @@ fn remaining_distance_nm(input: &TotInput, idx: usize) -> Option<f64> {
         .iter()
         .skip(start_idx)
         .take(legs)
-        .map(|point| (point.latitude_deg, point.longitude_deg));
-    let path: Vec<(f64, f64)> = own.into_iter().chain(on_route).collect();
-    let meters: f64 = path
+        .map(|point| LatLon::new(point.latitude_deg, point.longitude_deg));
+    let path: Vec<LatLon> = own.into_iter().chain(on_route).collect();
+    let sphere = Sphere::new(input.body_radius_meters);
+    let length_nm: f64 = path
         .iter()
         .zip(path.iter().skip(1))
-        .map(|(a, b)| {
-            compute_leg_metrics(a.0, a.1, b.0, b.1, input.body_radius_meters).distance_meters
-        })
+        .map(|(a, b)| sphere.distance_nm(*a, *b))
         .sum();
-    meters.is_finite().then_some(meters / 1_852.0)
+    length_nm.is_finite().then_some(length_nm)
 }
 
 #[cfg(test)]

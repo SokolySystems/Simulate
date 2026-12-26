@@ -1,9 +1,10 @@
 //! Fuel required by the flight and by the reserve rules of 14 CFR 91.151 and 91.167.
 
+use great_circle::Sphere;
 use serde::{Deserialize, Serialize};
 
 use super::flight::Flight;
-use super::{NavLogInput, RouteFix, distance_and_course, solve_wind_triangle};
+use super::{NavLogInput, RouteFix, solve_wind_triangle};
 use crate::aloft::{AloftSeries, SampleAltitude};
 
 /// Legal minimum reserve for the flight.
@@ -105,7 +106,7 @@ pub(super) fn alternate_fuel_gal(
     let Some(destination) = input.fixes.last() else {
         return 0.0;
     };
-    let (distance_nm, course) = distance_and_course(destination, alternate);
+    let leg = Sphere::EARTH.leg(destination.position(), alternate.position());
     let tas = input.performance.cruise_tas_kt;
     let arrival = input
         .departure_unix
@@ -117,7 +118,9 @@ pub(super) fn alternate_fuel_gal(
             SampleAltitude::as_flown(flight.top_altitude_ft()),
             arrival,
         )
-        .and_then(|air| solve_wind_triangle(course, tas, air.east_kt, air.north_kt))
+        .and_then(|air| {
+            solve_wind_triangle(leg.initial_bearing_deg, tas, air.east_kt, air.north_kt)
+        })
         .map_or(tas, |triangle| triangle.groundspeed_kt);
-    distance_nm / groundspeed * input.performance.cruise_burn_gph
+    leg.distance_nm() / groundspeed * input.performance.cruise_burn_gph
 }

@@ -1,6 +1,7 @@
 //! Detection of synthetic Q-line bounding circles and non-active TFR Q-codes.
 
 use super::coords::parse_position;
+use great_circle::{LatLon, Sphere};
 
 /// Parses the center `(lat, lon)` and radius in NM from an ICAO NOTAM `Q)` line.
 ///
@@ -62,12 +63,12 @@ pub(crate) fn is_synthetic_q_circle(
     let Some([cx, cy]) = ring_centroid_lon_lat(ring) else {
         return false;
     };
-    let cos_lat = cy.to_radians().cos().abs().max(0.01);
+    let centre = LatLon::new(cy, cx);
     let mut r_min = f64::INFINITY;
     let mut r_max = 0.0_f64;
     let mut r_sum = 0.0_f64;
-    for &[lon, lat] in pts {
-        let r = ((lon - cx) * 60.0 * cos_lat).hypot((lat - cy) * 60.0);
+    for corner in pts {
+        let r = Sphere::EARTH.distance_nm(centre, LatLon::from_lon_lat(*corner));
         r_min = r_min.min(r);
         r_max = r_max.max(r);
         r_sum += r;

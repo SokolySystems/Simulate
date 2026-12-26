@@ -2,6 +2,7 @@
 
 use flightbag_core::airport::AerodromeTier;
 use flightdeck_ownship::planet::PlanetaryReference;
+use great_circle::{LatLon, METRES_PER_NM};
 
 use super::NavdataStore;
 use super::builtin_airports::PickedAirport;
@@ -9,9 +10,7 @@ use super::simwpt::{CATEGORY_BIT_AIRPORTS, NavPointKind, SimWptIndex};
 use super::symbology::{AeroChartStyle, classify_record};
 
 /// An airport farther away than this, 35 NM, says nothing about where the aircraft is.
-const MAX_DISTANCE_M: f64 = 35.0 * 1_852.0;
-/// One degree of latitude is at least this long.
-const MIN_METRES_PER_DEGREE: f64 = 110_540.0;
+const MAX_DISTANCE_M: f64 = 35.0 * METRES_PER_NM;
 
 impl NavdataStore {
     /// The airport nearest `point`, a latitude and longitude in degrees, and at most 35 NM away.
@@ -47,29 +46,24 @@ fn nearest_in_pack(
     planet: &PlanetaryReference,
     (lat_deg, lon_deg): (f64, f64),
 ) -> Option<PickedAirport> {
-    let reach_deg = MAX_DISTANCE_M / MIN_METRES_PER_DEGREE;
-    let widest_lat_deg = (lat_deg.abs() + reach_deg).min(90.0);
-    let lon_reach_deg = reach_deg / widest_lat_deg.to_radians().cos().max(1e-6);
-    let (west_deg, east_deg) = if lon_reach_deg >= 180.0 {
-        (-180.0, 180.0)
-    } else {
-        (
-            wrapped_lon_deg(lon_deg - lon_reach_deg),
-            wrapped_lon_deg(lon_deg + lon_reach_deg),
-        )
-    };
+    let here = LatLon::new(lat_deg, lon_deg);
+    let around = planet.sphere().bounds(here, MAX_DISTANCE_M);
+    let (west_deg, east_deg) = around.wrapped_sides_deg();
     let airports = flightbag_airports::builtin();
     index
         .query_bbox(
-            lat_deg - reach_deg,
+            around.south_deg,
             west_deg,
-            lat_deg + reach_deg,
+            around.north_deg,
             east_deg,
             CATEGORY_BIT_AIRPORTS,
         )
         .into_iter()
         .filter(|record| record.kind == NavPointKind::Airport)
-        .map(|record| (distance_m(planet, (lat_deg, lon_deg), record), record))
+        .map(|record| {
+            let place = LatLon::new(record.lat_deg, record.lon_deg);
+            (planet.sphere().distance_m(here, place), record)
+        })
         .filter(|(distance_m, _)| *distance_m <= MAX_DISTANCE_M)
         .min_by(|(a, _), (b, _)| a.total_cmp(b))
         .map(|(distance_m, record)| {
@@ -82,20 +76,6 @@ fn nearest_in_pack(
                 distance_m,
             }
         })
-}
-
-fn distance_m(
-    planet: &PlanetaryReference,
-    (lat_deg, lon_deg): (f64, f64),
-    record: &super::simwpt::NavPointRecord,
-) -> f64 {
-    super::great_circle_distance_m(
-        planet.render_radius_m,
-        lat_deg,
-        lon_deg,
-        record.lat_deg,
-        record.lon_deg,
-    )
 }
 
 fn nearest_builtin(
@@ -115,18 +95,11 @@ fn nearest_builtin(
         name: airport.name.to_string(),
         lat_deg: airport.lat_deg,
         lon_deg: airport.lon_deg,
-        distance_m: super::great_circle_distance_m(
-            planet.render_radius_m,
-            lat_deg,
-            lon_deg,
-            airport.lat_deg,
-            airport.lon_deg,
+        distance_m: planet.sphere().distance_m(
+            LatLon::new(lat_deg, lon_deg),
+            LatLon::new(airport.lat_deg, airport.lon_deg),
         ),
     })
-}
-
-fn wrapped_lon_deg(lon_deg: f64) -> f64 {
-    (lon_deg + 180.0).rem_euclid(360.0) - 180.0
 }
 
 #[cfg(test)]

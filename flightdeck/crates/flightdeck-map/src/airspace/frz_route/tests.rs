@@ -1,15 +1,15 @@
 use super::{LatLon, frz_contact, frz_contains, nm_to_frz};
 
-const DCA: LatLon = (38.852, -77.038);
-const CGS: LatLon = (38.981, -76.922);
-const VKX: LatLon = (38.748, -76.957);
-const IAD: LatLon = (38.944, -77.456);
-const BWI: LatLon = (39.175, -76.668);
-const RIC: LatLon = (37.505, -77.320);
-const BOS: LatLon = (42.363, -71.006);
-const ATL: LatLon = (33.637, -84.428);
-const SFO: LatLon = (37.619, -122.375);
-const LAX: LatLon = (33.943, -118.408);
+const DCA: LatLon = LatLon::new(38.852, -77.038);
+const CGS: LatLon = LatLon::new(38.981, -76.922);
+const VKX: LatLon = LatLon::new(38.748, -76.957);
+const IAD: LatLon = LatLon::new(38.944, -77.456);
+const BWI: LatLon = LatLon::new(39.175, -76.668);
+const RIC: LatLon = LatLon::new(37.505, -77.320);
+const BOS: LatLon = LatLon::new(42.363, -71.006);
+const ATL: LatLon = LatLon::new(33.637, -84.428);
+const SFO: LatLon = LatLon::new(37.619, -122.375);
+const LAX: LatLon = LatLon::new(33.943, -118.408);
 
 #[test]
 fn the_zone_holds_the_airports_that_the_notice_names() {
@@ -29,7 +29,7 @@ fn a_leg_across_the_zone_is_found_without_a_point_inside() {
     assert!((3.0..20.0).contains(&from_end), "{from_end}");
 
     // The same leg cut into pieces crosses at the same place.
-    let halfway = (39.0614, -77.0627);
+    let halfway = LatLon::new(39.0614, -77.0627);
     let cut = frz_contact(&[IAD, halfway, BWI]).nm_from_end.unwrap();
     assert!((cut - from_end).abs() < 0.2, "{cut} against {from_end}");
 }
@@ -54,7 +54,7 @@ fn ends_inside_are_told_apart() {
 
 #[test]
 fn a_route_around_the_zone_does_not_meet_it() {
-    let west_about = [RIC, (38.6, -78.0), (39.4, -77.6), BWI];
+    let west_about = [RIC, LatLon::new(38.6, -78.0), LatLon::new(39.4, -77.6), BWI];
     assert_eq!(frz_contact(&west_about).nm_from_end, None);
     let distance = nm_to_frz(&west_about).unwrap();
     assert!((1.0..60.0).contains(&distance), "{distance}");
@@ -69,7 +69,7 @@ fn the_other_coast_is_far_away() {
 #[test]
 fn the_opposite_side_of_the_earth_is_not_the_zone() {
     // The planes of these circles cut each other twice, and one place is the antipode of the zone.
-    let antipode = [(-38.9, 102.0), (-38.8, 104.0)];
+    let antipode = [LatLon::new(-38.9, 102.0), LatLon::new(-38.8, 104.0)];
     assert_eq!(frz_contact(&antipode).nm_from_end, None);
 }
 
@@ -81,5 +81,8 @@ fn short_and_strange_routes_are_answered() {
     assert!(parked.starts_inside && parked.ends_inside);
     assert_eq!(nm_to_frz(&[DCA]), Some(0.0));
     assert!(nm_to_frz(&[RIC, RIC]).unwrap() > 50.0);
-    assert_eq!(frz_contact(&[(f64::NAN, 0.0), RIC]).nm_from_end, None);
+    assert_eq!(
+        frz_contact(&[LatLon::new(f64::NAN, 0.0), RIC]).nm_from_end,
+        None
+    );
 }

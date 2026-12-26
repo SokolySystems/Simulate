@@ -5,10 +5,11 @@ use flightdeck_map::flight_plan::{
     CrossPointEdit, FlightPlanAction, FlightPlanGeoJsonInput, FlightPlanReduceResult,
     FlightPlanState, FlightPlanUndoSnapshot, FlightPlanWaypoint, UnreadRouteText,
     WaypointAltitudeConstraint, WaypointKind, WaypointTurnDirection, WaypointTurnType,
-    build_flight_plan_geojson, compute_leg_metrics, format_icao_route, reduce,
+    build_flight_plan_geojson, format_icao_route, reduce,
 };
+use great_circle::Sphere;
 
-const EARTH_M: f64 = 6_371_000.0;
+const EARTH_M: f64 = great_circle::EARTH_MEAN_RADIUS_M;
 
 fn waypoint(ident: &str, lat: f64, lon: f64, kind: WaypointKind) -> FlightPlanWaypoint {
     FlightPlanWaypoint {
@@ -121,15 +122,9 @@ fn a_point_on_the_route_gets_its_inbound_point_directly_before_it() {
     let (inbound, target) = (&result.state.waypoints[1], &result.state.waypoints[2]);
     assert_eq!(inbound.kind, WaypointKind::Coordinate);
     assert_eq!(inbound.name, "5 NM inbound leg to cross SBJ on 270°T");
-    let back = compute_leg_metrics(
-        target.latitude_deg,
-        target.longitude_deg,
-        inbound.latitude_deg,
-        inbound.longitude_deg,
-        EARTH_M,
-    );
-    assert!((back.initial_bearing_true_deg - 90.0).abs() < 1e-6);
-    assert!((back.distance_nautical_miles() - 5.0).abs() < 1e-6);
+    let back = Sphere::EARTH.leg(target.position(), inbound.position());
+    assert!((back.initial_bearing_deg - 90.0).abs() < 1e-6);
+    assert!((back.distance_nm() - 5.0).abs() < 1e-6);
 }
 
 #[test]

@@ -4,9 +4,8 @@ use crate::models::{
     BriefingAltitudeDatum, BriefingAltitudeRange, BriefingAltitudeReference as Reference,
     BriefingEffectiveTime, BriefingGeometry, BriefingPassing,
 };
+use great_circle::{LatLon, METRES_PER_NM, Sphere};
 use serde_json::Value;
-
-const EARTH_RADIUS_NM: f64 = 3440.065;
 
 /// Parses a `GeodeticGeometryWS` JSON object into a `BriefingGeometry`.
 #[must_use]
@@ -138,18 +137,9 @@ pub fn closed_polygon_ring_lon_lat(
             center_longitude_deg,
             radius_nm,
         } => {
-            let segments = circle_segments.max(8);
-            let lat_rad = center_latitude_deg.to_radians();
-            let dlat_deg = radius_nm / 60.0;
-            let dlon_deg = (radius_nm / 60.0) / lat_rad.cos().abs().max(0.15);
-            let mut ring = Vec::with_capacity(segments.wrapping_add(1));
-            for step in 0..=segments {
-                let theta = (step as f64 / segments as f64) * 2.0 * std::f64::consts::PI;
-                let lon = center_longitude_deg + dlon_deg * theta.cos();
-                let lat = center_latitude_deg + dlat_deg * theta.sin();
-                ring.push([lon, lat]);
-            }
-            Some(ring)
+            let centre = LatLon::new(*center_latitude_deg, *center_longitude_deg);
+            let radius_m = radius_nm * METRES_PER_NM;
+            Some(Sphere::EARTH.circle(centre, radius_m, circle_segments.max(8)))
         }
     }
 }
@@ -379,30 +369,4 @@ pub fn truncated(raw: &str, max_chars: usize) -> String {
     let mut out: String = raw.chars().take(take).collect();
     out.push('…');
     out
-}
-
-/// Great-circle distance in NM and initial true bearing `[0, 360)` from `(lat1, lon1)` to `(lat2, lon2)`.
-#[must_use]
-pub fn great_circle_nm_and_bearing(
-    lat1_deg: f64,
-    lon1_deg: f64,
-    lat2_deg: f64,
-    lon2_deg: f64,
-) -> (f64, f64) {
-    let lat1 = lat1_deg.to_radians();
-    let lon1 = lon1_deg.to_radians();
-    let lat2 = lat2_deg.to_radians();
-    let lon2 = lon2_deg.to_radians();
-    let dlat = lat2 - lat1;
-    let dlon = lon2 - lon1;
-    let sin_dlat = (dlat * 0.5).sin();
-    let sin_dlon = (dlon * 0.5).sin();
-    let a = sin_dlat * sin_dlat + lat1.cos() * lat2.cos() * sin_dlon * sin_dlon;
-    let c = 2.0 * a.clamp(0.0, 1.0).sqrt().atan2((1.0 - a).max(0.0).sqrt());
-    let dist_nm = EARTH_RADIUS_NM * c;
-
-    let y = dlon.sin() * lat2.cos();
-    let x = lat1.cos() * lat2.sin() - lat1.sin() * lat2.cos() * dlon.cos();
-    let brg = (y.atan2(x).to_degrees() + 360.0) % 360.0;
-    (dist_nm, brg)
 }

@@ -1,19 +1,19 @@
 //! The route as short great-circle steps.
 
-use flightdeck_map::flight_plan::great_circle_samples;
+use flightdeck_map::flight_plan::{LegDivision, divide_leg};
+use great_circle::{Arc, LatLon, Sphere};
 
-use super::{
-    EARTH_RADIUS_M, FlightPhase, NavLogInput, RouteFix, TrackPoint, distance_and_course,
-    solve_wind_triangle,
-};
+use super::{FlightPhase, NavLogInput, RouteFix, TrackPoint, solve_wind_triangle};
 use crate::aloft::{AloftPoint, AloftSeries, SampleAltitude};
 use crate::error::NavLogError;
 
-/// Longest step in nautical miles. Climb and descent of a light aircraft change altitude by a few
-/// hundred feet over it, well inside the spacing of the forecast levels.
-const STEP_NM: f64 = 1.0;
-/// Steps per leg, which caps the work on ocean-length legs.
-const MAX_STEPS_PER_LEG: usize = 512;
+/// Climb and descent of a light aircraft change altitude by a few hundred feet over a step, well
+/// inside the spacing of the forecast levels. The most steps cap the work on ocean-length legs.
+const STEPS: LegDivision = LegDivision {
+    longest_nm: 1.0,
+    min_parts: 1,
+    max_parts: 512,
+};
 
 /// One step before the wind is known.
 #[derive(Clone, Copy)]
@@ -88,34 +88,24 @@ pub(super) fn route_steps(fixes: &[RouteFix]) -> Vec<Step> {
     let mut start_nm = 0.0;
     for (leg, pair) in fixes.windows(2).enumerate() {
         let [from, to] = pair else { continue };
-        let points = great_circle_samples(
-            from.latitude_deg,
-            from.longitude_deg,
-            to.latitude_deg,
-            to.longitude_deg,
-            EARTH_RADIUS_M,
-            STEP_NM,
-            1,
-            MAX_STEPS_PER_LEG,
-        );
+        let points = divide_leg(Sphere::EARTH, from.position(), to.position(), STEPS);
         for ends in points.windows(2) {
-            let [[lat0, lon0], [lat1, lon1]] = ends else {
+            let [start, end] = *ends else {
                 continue;
             };
-            let a = coordinate(*lat0, *lon0);
-            let b = coordinate(*lat1, *lon1);
-            let (length_nm, course_true_deg) = distance_and_course(&a, &b);
+            let step = Sphere::EARTH.leg(start, end);
+            let length_nm = step.distance_nm();
             if length_nm <= 0.0 {
                 continue;
             }
-            let mid = midpoint(&a, &b);
+            let mid = midpoint(start, end);
             steps.push(Step {
                 leg,
                 start_nm,
                 length_nm,
-                lat_deg: mid.latitude_deg,
-                lon_deg: mid.longitude_deg,
-                course_true_deg,
+                lat_deg: mid.lat_deg,
+                lon_deg: mid.lon_deg,
+                course_true_deg: step.initial_bearing_deg,
             });
             start_nm += length_nm;
         }
@@ -129,26 +119,7 @@ pub(super) fn steps_end_leg(steps: &[Step], step: &Step) -> Option<f64> {
     (last.start_nm == step.start_nm).then_some(step.start_nm + step.length_nm)
 }
 
-const fn coordinate(latitude_deg: f64, longitude_deg: f64) -> RouteFix {
-    RouteFix {
-        ident: String::new(),
-        latitude_deg,
-        longitude_deg,
-    }
-}
-
-pub(super) fn midpoint(from: &RouteFix, to: &RouteFix) -> RouteFix {
-    let points = great_circle_samples(
-        from.latitude_deg,
-        from.longitude_deg,
-        to.latitude_deg,
-        to.longitude_deg,
-        EARTH_RADIUS_M,
-        f64::MAX,
-        2,
-        2,
-    );
-    points
-        .get(1)
-        .map_or_else(|| from.clone(), |[lat, lon]| coordinate(*lat, *lon))
+pub(super) fn midpoint(from: LatLon, to: LatLon) -> LatLon {
+    let way = Arc::between(from, to);
+    way.at(way.length_rad() / 2.0)
 }

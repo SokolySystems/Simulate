@@ -16,6 +16,7 @@ airmass-geojson = { workspace = true }
 chacha20poly1305 = { workspace = true }
 flightdeck-ownship = { workspace = true }
 glam = { workspace = true }
+great-circle = { workspace = true }
 indicate-instrument-hud = { workspace = true }
 indicate-instrument-state = { workspace = true }
 libm = { workspace = true }

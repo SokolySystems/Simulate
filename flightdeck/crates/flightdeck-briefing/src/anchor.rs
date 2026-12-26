@@ -6,8 +6,8 @@ use crate::models::{
     BriefingGeometry, BriefingHazardCategory, BriefingProjectedItem, BriefingRouteWaypoint,
     BriefingRunwaySegment, BriefingStopAnchor,
 };
-use crate::ngb::geometry::great_circle_nm_and_bearing;
 use crate::ngb::notam::same_airport;
+use great_circle::{Arc, LatLon, METRES_PER_NM, Sphere};
 
 /// Extracts a normalized runway designator token (e.g. `"11/29"`, `"04R"`, `"22L"`) from NOTAM text.
 #[must_use]
@@ -116,8 +116,9 @@ fn try_anchor_on_runway(
     let seg = find_matching_runway(&rwy_tok, &airport.runway_segments)?;
     let mid_lat = 0.5 * (seg.lat_a + seg.lat_b);
     let mid_lon = 0.5 * (seg.lon_a + seg.lon_b);
-    let (_, bearing) = great_circle_nm_and_bearing(seg.lat_a, seg.lon_a, seg.lat_b, seg.lon_b);
-    let radius_nm = (seg.length_m / 1852.0).max(0.6) * 0.75;
+    let bearing =
+        LatLon::new(seg.lat_a, seg.lon_a).initial_bearing_deg(LatLon::new(seg.lat_b, seg.lon_b));
+    let radius_nm = (seg.length_m / METRES_PER_NM).max(0.6) * 0.75;
     Some(BriefingStopAnchor {
         latitude_deg: mid_lat,
         longitude_deg: mid_lon,
@@ -149,8 +150,9 @@ fn find_matching_runway<'a>(
 
 fn polygon_radius_nm(center_lat: f64, center_lon: f64, ring: &[[f64; 2]]) -> f64 {
     let mut max_nm = 2.0_f64;
-    for &[lon, lat] in ring {
-        let (d, _) = great_circle_nm_and_bearing(center_lat, center_lon, lat, lon);
+    let centre = LatLon::new(center_lat, center_lon);
+    for corner in ring {
+        let d = Sphere::EARTH.distance_nm(centre, LatLon::from_lon_lat(*corner));
         if d > max_nm {
             max_nm = d;
         }
@@ -194,7 +196,10 @@ pub fn project_items(
             if let Some(anch) = &anchor
                 && route.len() >= 2
             {
-                let proj = project_point_onto_route(anch.latitude_deg, anch.longitude_deg, route);
+                let proj = project_point_onto_route(
+                    LatLon::new(anch.latitude_deg, anch.longitude_deg),
+                    route,
+                );
                 best_along = Some(proj.0);
                 best_cross = Some(proj.1);
                 best_brg = Some(proj.2);
@@ -243,65 +248,36 @@ fn total_route_length_nm(route: &[BriefingRouteWaypoint]) -> f64 {
     let mut sum = 0.0_f64;
     for pair in route.windows(2) {
         if let (Some(a), Some(b)) = (pair.first(), pair.get(1)) {
-            sum += great_circle_nm_and_bearing(
-                a.latitude_deg,
-                a.longitude_deg,
-                b.latitude_deg,
-                b.longitude_deg,
-            )
-            .0;
+            sum += Sphere::EARTH.distance_nm(a.position(), b.position());
         }
     }
     sum
 }
 
-fn project_point_onto_route(
-    lat: f64,
-    lon: f64,
-    route: &[BriefingRouteWaypoint],
-) -> (f64, f64, f64) {
-    let mut cum_nm = 0.0_f64;
-    let mut best_abs_cross = f64::MAX;
-    let mut best_along = 0.0_f64;
-    let mut best_brg = 0.0_f64;
-
-    let cos_ref = lat.to_radians().cos().abs().max(0.2);
+/// Miles flown from the start to the place of the route nearest `place`, how far off the route
+/// that is, and the course of the leg there.
+fn project_point_onto_route(place: LatLon, route: &[BriefingRouteWaypoint]) -> (f64, f64, f64) {
+    let mut flown_nm = 0.0_f64;
+    let mut best = (0.0, f64::MAX, 0.0);
     for pair in route.windows(2) {
-        let (Some(a), Some(b)) = (pair.first(), pair.get(1)) else {
-            continue;
-        };
-        let (seg_len, seg_brg) = great_circle_nm_and_bearing(
-            a.latitude_deg,
-            a.longitude_deg,
-            b.latitude_deg,
-            b.longitude_deg,
-        );
-        if seg_len < 1e-4 {
+        let [from, to] = pair else { continue };
+        let leg = Arc::between(from.position(), to.position());
+        let length_nm = Sphere::EARTH.nautical_miles(leg.length_rad());
+        if length_nm < 1e-4 {
             continue;
         }
-        let ax = (a.longitude_deg - lon) * 60.0 * cos_ref;
-        let ay = (a.latitude_deg - lat) * 60.0;
-        let bx = (b.longitude_deg - lon) * 60.0 * cos_ref;
-        let by = (b.latitude_deg - lat) * 60.0;
-        let vx = bx - ax;
-        let vy = by - ay;
-        let denom = vx * vx + vy * vy;
-        let t = if denom > 1e-8 {
-            (-(ax * vx + ay * vy) / denom).clamp(0.0, 1.0)
-        } else {
-            0.0
-        };
-        let px = ax + t * vx;
-        let py = ay + t * vy;
-        let cross_nm = (px * px + py * py).sqrt();
-        if cross_nm < best_abs_cross {
-            best_abs_cross = cross_nm;
-            best_along = cum_nm + t * seg_len;
-            best_brg = seg_brg;
+        let nearest = leg.nearest(place);
+        let away_nm = Sphere::EARTH.nautical_miles(nearest.away_rad);
+        if away_nm < best.1 {
+            best = (
+                flown_nm + Sphere::EARTH.nautical_miles(nearest.along_rad),
+                away_nm,
+                from.position().initial_bearing_deg(to.position()),
+            );
         }
-        cum_nm += seg_len;
+        flown_nm += length_nm;
     }
-    (best_along, best_abs_cross, best_brg)
+    best
 }
 
 fn classify_phase(
@@ -402,3 +378,6 @@ pub fn extract_factual_badges(
     }
     badges
 }
+
+#[cfg(test)]
+mod tests;

@@ -8,9 +8,9 @@ mod wire;
 #[cfg(test)]
 mod tests;
 
+use great_circle::{LatLon, Sphere};
 use std::collections::BTreeMap;
 
-use flightdeck_map::flight_plan::compute_leg_metrics;
 use serde::{Deserialize, Serialize};
 
 pub use hazards::{HazardSpan, hazards_along};
@@ -19,7 +19,7 @@ pub(crate) use schedule::SNAPSHOT_HALF_S;
 pub use schedule::{AdvisoryCoverage, snapshot_hours};
 
 use crate::error::TerminalError;
-use crate::navlog::{EARTH_RADIUS_M, TrackPoint};
+use crate::navlog::TrackPoint;
 
 /// Distance from the path within which a pilot report is offered.
 const PIREP_RANGE_NM: f64 = 50.0;
@@ -172,14 +172,9 @@ pub fn reports_near(track: &[TrackPoint], reports: &[PilotReport]) -> Vec<Nearby
             let (offset_nm, along_nm) = track
                 .iter()
                 .map(|point| {
-                    let metrics = compute_leg_metrics(
-                        report.latitude_deg,
-                        report.longitude_deg,
-                        point.latitude_deg,
-                        point.longitude_deg,
-                        EARTH_RADIUS_M,
-                    );
-                    (metrics.distance_nautical_miles(), point.distance_nm)
+                    let place = LatLon::new(report.latitude_deg, report.longitude_deg);
+                    let offset_nm = Sphere::EARTH.distance_nm(place, point.position());
+                    (offset_nm, point.distance_nm)
                 })
                 .min_by(|a, b| a.0.total_cmp(&b.0))?;
             (offset_nm <= PIREP_RANGE_NM).then(|| NearbyPilotReport {

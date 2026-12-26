@@ -8,6 +8,7 @@ mod route_point;
 
 use flightbag::{AirportDatabase, AirportRecord};
 use flightdeck_ownship::planet::PlanetaryReference;
+use great_circle::{LatLon, Sphere};
 
 use super::simwpt::{NavPointKind, SimWptIndex};
 use super::symbology::{
@@ -18,8 +19,6 @@ pub use coords::{
     TypedCoordinate, describe_missing_station, parse_coordinate_or_pbd, parse_typed_coordinate,
 };
 pub use route_point::{RoutePointSearch, UserPoint};
-
-const METRES_PER_NM: f64 = 1_852.0;
 
 #[derive(Clone, Copy)]
 struct RankKey {
@@ -58,13 +57,7 @@ pub fn search_nav_candidates(
         collect_name_candidates(index, db, &query, &mut results, &mut is_name_match);
     }
 
-    rank_candidates(
-        &mut results,
-        &query,
-        planet.render_radius_m,
-        near,
-        viewport_bbox,
-    );
+    rank_candidates(&mut results, &query, planet.sphere(), near, viewport_bbox);
     results.truncate(limit);
     results
 }
@@ -76,7 +69,7 @@ pub fn sort_search_results(
     planet: &PlanetaryReference,
     near: Option<(f64, f64)>,
 ) {
-    rank_candidates(results, query, planet.render_radius_m, near, None);
+    rank_candidates(results, query, planet.sphere(), near, None);
 }
 
 /// Sorts candidates with an explicit viewport bounding box `(min_lat, min_lon, max_lat, max_lon)`.
@@ -88,7 +81,7 @@ pub(crate) fn sort_search_results_with_viewport(
     near: Option<(f64, f64)>,
     viewport_bbox: Option<(f64, f64, f64, f64)>,
 ) {
-    rank_candidates(results, query, planet.render_radius_m, near, viewport_bbox);
+    rank_candidates(results, query, planet.sphere(), near, viewport_bbox);
 }
 
 fn collect_prefix_candidates(
@@ -190,7 +183,7 @@ fn push_unique(
 fn rank_candidates(
     results: &mut [ClassifiedNavFeature],
     query: &str,
-    radius_m: f64,
+    sphere: Sphere,
     near: Option<(f64, f64)>,
     viewport_bbox: Option<(f64, f64, f64, f64)>,
 ) {
@@ -201,22 +194,8 @@ fn rank_candidates(
     let k_query = (q_clean.len() == 3).then(|| format!("K{q_clean}"));
 
     results.sort_by(|a, b| {
-        let ka = rank_key(
-            a,
-            &q_clean,
-            k_query.as_deref(),
-            radius_m,
-            near,
-            viewport_bbox,
-        );
-        let kb = rank_key(
-            b,
-            &q_clean,
-            k_query.as_deref(),
-            radius_m,
-            near,
-            viewport_bbox,
-        );
+        let ka = rank_key(a, &q_clean, k_query.as_deref(), sphere, near, viewport_bbox);
+        let kb = rank_key(b, &q_clean, k_query.as_deref(), sphere, near, viewport_bbox);
         ka.tier
             .cmp(&kb.tier)
             .then_with(|| ka.effective_nm.total_cmp(&kb.effective_nm))
@@ -229,7 +208,7 @@ fn rank_key(
     feat: &ClassifiedNavFeature,
     query: &str,
     k_query: Option<&str>,
-    radius_m: f64,
+    sphere: Sphere,
     near: Option<(f64, f64)>,
     viewport_bbox: Option<(f64, f64, f64, f64)>,
 ) -> RankKey {
@@ -250,8 +229,7 @@ fn rank_key(
 
     let prominence = feat.kind.prominence_rank();
     let effective_nm = if let Some((ref_lat, ref_lon)) = near {
-        let dist_nm =
-            great_circle_m(radius_m, ref_lat, ref_lon, feat.lat_deg, feat.lon_deg) / METRES_PER_NM;
+        let dist_nm = sphere.distance_nm(LatLon::new(ref_lat, ref_lon), feat.position());
         if tier <= 2 {
             // Exact ident matches break ties strictly by distance (+ tiny airport preference within 1 NM).
             dist_nm + f64::from(prominence) * 0.05
@@ -343,21 +321,4 @@ fn airport_record_feature(apt: &AirportRecord) -> ClassifiedNavFeature {
         detail_symbol_id: None,
         colocated_vor: false,
     }
-}
-
-fn great_circle_m(
-    radius_m: f64,
-    lat1_deg: f64,
-    lon1_deg: f64,
-    lat2_deg: f64,
-    lon2_deg: f64,
-) -> f64 {
-    let lat1 = lat1_deg.to_radians();
-    let lat2 = lat2_deg.to_radians();
-    let dlat = lat2 - lat1;
-    let dlon = (lon2_deg - lon1_deg).to_radians();
-    let sin_dlat = (dlat * 0.5).sin();
-    let sin_dlon = (dlon * 0.5).sin();
-    let h = sin_dlat * sin_dlat + lat1.cos() * lat2.cos() * sin_dlon * sin_dlon;
-    2.0 * radius_m.max(1_000.0) * h.clamp(0.0, 1.0).sqrt().asin()
 }

@@ -5,12 +5,12 @@ use core::ffi::c_char;
 
 use flightdeck_map::flight_plan::{
     AlongTrackSamplesInput, FlightPlanAction, FlightPlanGeoJsonInput, FlightPlanState,
-    FlightPlanWaypoint, LoadedProcedureSelection, UnreadRouteText, VerticalProfileInput,
-    along_track_sample_coordinates, approx_magnetic_variation_deg, build_flight_plan_geojson,
-    build_vertical_profile_snapshot, compute_cross_track_nm, compute_leg_metrics,
-    format_icao_route, great_circle_samples, normalized_state, parse_altitude_constraint,
-    parse_altitude_constraint_feet, reduce,
+    FlightPlanWaypoint, LegDivision, LoadedProcedureSelection, UnreadRouteText,
+    VerticalProfileInput, along_track_sample_coordinates, approx_magnetic_variation_deg,
+    build_flight_plan_geojson, build_vertical_profile_snapshot, divide_leg, format_icao_route,
+    normalized_state, parse_altitude_constraint, parse_altitude_constraint_feet, reduce,
 };
+use great_circle::{LatLon, METRES_PER_NM, Sphere};
 use serde::{Deserialize, Serialize};
 
 use super::FlightDeckByteBuffer;
@@ -49,10 +49,13 @@ pub extern "C" fn flightdeck_route_leg_metrics(
     lon2_deg: f64,
     radius_meters: f64,
 ) -> FlightDeckRouteLegMetrics {
-    let m = compute_leg_metrics(lat1_deg, lon1_deg, lat2_deg, lon2_deg, radius_meters);
+    let leg = Sphere::new(radius_meters).leg(
+        LatLon::new(lat1_deg, lon1_deg),
+        LatLon::new(lat2_deg, lon2_deg),
+    );
     FlightDeckRouteLegMetrics {
-        distance_meters: m.distance_meters,
-        initial_bearing_true_deg: m.initial_bearing_true_deg,
+        distance_meters: leg.distance_m,
+        initial_bearing_true_deg: leg.initial_bearing_deg,
     }
 }
 
@@ -68,15 +71,11 @@ pub extern "C" fn flightdeck_compute_cross_track_nm(
     own_lon_deg: f64,
     radius_meters: f64,
 ) -> f64 {
-    compute_cross_track_nm(
-        from_lat_deg,
-        from_lon_deg,
-        to_lat_deg,
-        to_lon_deg,
-        own_lat_deg,
-        own_lon_deg,
-        radius_meters,
-    )
+    Sphere::new(radius_meters).cross_track_m(
+        LatLon::new(from_lat_deg, from_lon_deg),
+        LatLon::new(to_lat_deg, to_lon_deg),
+        LatLon::new(own_lat_deg, own_lon_deg),
+    ) / METRES_PER_NM
 }
 
 /// Returns WMM2025 magnetic declination in degrees (East positive, so `mag = true - variation`).
@@ -100,17 +99,20 @@ pub extern "C" fn flightdeck_route_gc_samples_json(
     min_steps: usize,
     max_steps: usize,
 ) -> FlightDeckByteBuffer {
-    let pts = great_circle_samples(
-        from_lat_deg,
-        from_lon_deg,
-        to_lat_deg,
-        to_lon_deg,
-        radius_meters,
-        step_nm,
-        min_steps,
-        max_steps,
-    );
-    json_ok(&pts)
+    let ends: Vec<[f64; 2]> = divide_leg(
+        Sphere::new(radius_meters),
+        LatLon::new(from_lat_deg, from_lon_deg),
+        LatLon::new(to_lat_deg, to_lon_deg),
+        LegDivision {
+            longest_nm: step_nm,
+            min_parts: min_steps,
+            max_parts: max_steps,
+        },
+    )
+    .into_iter()
+    .map(|place| [place.lat_deg, place.lon_deg])
+    .collect();
+    json_ok(&ends)
 }
 
 /// Parses a pilot-entered or wire altitude constraint string (`>=2000`, `3000..5000`, `FL180+`).

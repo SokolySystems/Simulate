@@ -1,5 +1,6 @@
 //! Zoom-banded viewport admission, Mercator screen-cell decluttering, and planetary sites.
 
+use great_circle::{LatLon, Sphere};
 use std::collections::HashSet;
 use std::f64::consts::PI;
 
@@ -160,7 +161,7 @@ fn mark_colocated_vors(airports: &[ClassifiedNavFeature], others: &mut [Classifi
     if paved_centers.is_empty() {
         return;
     }
-    const COLOCATED_RADIUS_SQ_M: f64 = 1_600.0 * 1_600.0;
+    const COLOCATED_RADIUS_M: f64 = 1_600.0;
     for feat in others.iter_mut() {
         if !matches!(
             feat.kind,
@@ -172,11 +173,9 @@ fn mark_colocated_vors(airports: &[ClassifiedNavFeature], others: &mut [Classifi
         ) {
             continue;
         }
-        let cos_lat = feat.lat_deg.to_radians().cos().abs().max(0.1);
+        let here = feat.position();
         feat.colocated_vor = paved_centers.iter().any(|&(alat, alon)| {
-            let dy_m = (feat.lat_deg - alat) * 111_132.0;
-            let dx_m = (feat.lon_deg - alon) * 111_320.0 * cos_lat;
-            dx_m * dx_m + dy_m * dy_m <= COLOCATED_RADIUS_SQ_M
+            Sphere::EARTH.distance_m(here, LatLon::new(alat, alon)) <= COLOCATED_RADIUS_M
         });
     }
 }

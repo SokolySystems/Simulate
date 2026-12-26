@@ -5,6 +5,7 @@ use super::{AttitudeFusionMode, GRAVITY_MPS2, OwnshipSensorFusion};
 use crate::session::TelemetrySourceMode;
 use flightdeck_ownship::planet::PlanetaryReference;
 use flightdeck_ownship::telemetry::{FPM_TO_MPS, KNOTS_TO_MPS, OwnshipState, TelemetryGroup};
+use great_circle::LatLon;
 use world_core::DecimalYear;
 
 const EXTERNAL_FIX_FRESH_MS: f64 = 5_000.0;
@@ -301,16 +302,13 @@ impl OwnshipSensorFusion {
         if gs_kt < 2.0 {
             return;
         }
-        let r_m = planet.render_radius_m.max(1_000.0);
-        let spd_mps = gs_kt * KNOTS_TO_MPS;
-        let trk_rad = trk_deg.to_radians();
-        let d_north_m = spd_mps * trk_rad.cos() * dt_s;
-        let d_east_m = spd_mps * trk_rad.sin() * dt_s;
-        let cos_lat = lat.to_radians().cos().abs().max(0.05);
-
-        own.latitude_deg = Some((lat + (d_north_m / r_m).to_degrees()).clamp(-89.999, 89.999));
-        let raw_lon = lon + (d_east_m / (r_m * cos_lat)).to_degrees();
-        own.longitude_deg = Some((raw_lon + 180.0).rem_euclid(360.0) - 180.0);
+        let ahead = planet.sphere().destination(
+            LatLon::new(lat, lon),
+            trk_deg,
+            gs_kt * KNOTS_TO_MPS * dt_s,
+        );
+        own.latitude_deg = Some(ahead.lat_deg);
+        own.longitude_deg = Some(ahead.lon_deg);
 
         let vsi_fpm = own
             .vertical_speed_fpm

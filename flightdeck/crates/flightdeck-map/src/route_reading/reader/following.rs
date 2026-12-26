@@ -2,7 +2,6 @@
 
 use crate::cifp::RouteProcedureRequest;
 use crate::flight_plan::FlightPlanWaypoint;
-use crate::great_circle_distance_m;
 use crate::navdata::search::RoutePointSearch;
 
 use super::{Reader, Vectors, WordParts};
@@ -140,13 +139,7 @@ impl Reader<'_> {
             .navdata
             .route_point(planet, &fix.ident, Some(near), &search)
             .filter(|found| {
-                great_circle_distance_m(
-                    near.0,
-                    near.1,
-                    found.latitude_deg,
-                    found.longitude_deg,
-                    planet.render_radius_m,
-                ) <= SAME_FIX_M
+                planet.sphere().distance_m(fix.position(), found.position()) <= SAME_FIX_M
             });
         if let Some(published) = published {
             fix.kind = published.kind;

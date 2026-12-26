@@ -11,9 +11,6 @@ use world_core::GeodeticPosition;
 use super::super::pmtiles::{CeilingSource, TerrainLimits};
 use super::super::pmtiles_wire::{pm_err, read_varint};
 
-pub(in crate::airspace) const METRES_PER_NM: f64 = 1_852.0;
-const EARTH_RADIUS_M: f64 = 6_371_000.0;
-
 #[derive(Clone, Copy, Debug)]
 pub(super) struct DirEntry {
     pub(super) tile_id: u64,
@@ -310,19 +307,4 @@ pub(super) fn format_commas(n: i32) -> String {
     } else {
         format!("{n}")
     }
-}
-
-pub(in crate::airspace) fn great_circle_m(
-    lat1_deg: f64,
-    lon1_deg: f64,
-    lat2_deg: f64,
-    lon2_deg: f64,
-) -> f64 {
-    let (lat1, lat2) = (lat1_deg.to_radians(), lat2_deg.to_radians());
-    let dlat = lat2 - lat1;
-    let dlon = (lon2_deg - lon1_deg).to_radians();
-    let s1 = (dlat * 0.5).sin();
-    let s2 = (dlon * 0.5).sin();
-    let h = s1 * s1 + lat1.cos() * lat2.cos() * s2 * s2;
-    2.0 * EARTH_RADIUS_M * h.clamp(0.0, 1.0).sqrt().asin()
 }

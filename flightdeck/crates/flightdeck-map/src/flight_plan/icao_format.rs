@@ -6,6 +6,7 @@
 
 mod writer;
 
+use great_circle::LatLon;
 use serde::{Deserialize, Serialize};
 
 use crate::coords::normalize_longitude_deg;
@@ -92,13 +93,13 @@ pub(super) fn distinct_icao_coordinate(
     neighbours: &[&FlightPlanWaypoint],
 ) -> String {
     let taken: Vec<String> = neighbours.iter().map(|w| icao_point_text(w)).collect();
-    let cos_lat = lat_deg.to_radians().cos();
+    let exact = LatLon::new(lat_deg, lon_deg);
     let mut cells: Vec<(f64, String)> = Vec::new();
     for lat_step in [0.0, -1.0, 1.0] {
         for lon_step in [0.0, -1.0, 1.0] {
             let lat = (((lat_deg * 60.0).round() + lat_step) / 60.0).clamp(-90.0, 90.0);
             let lon = ((lon_deg * 60.0).round() + lon_step) / 60.0;
-            let miss = (lat - lat_deg).hypot((lon - lon_deg) * cos_lat);
+            let miss = exact.central_angle_rad(LatLon::new(lat, lon));
             cells.push((
                 miss,
                 format_icao_coordinate(lat, normalize_longitude_deg(lon)),

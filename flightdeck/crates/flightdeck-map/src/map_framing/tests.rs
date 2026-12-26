@@ -1,7 +1,7 @@
 use super::*;
-use crate::flight_plan::{compute_leg_metrics, destination_point_deg};
+use great_circle::{EARTH_MEAN_RADIUS_M, LatLon, Sphere};
 
-const EARTH_M: f64 = 6_371_008.8;
+const EARTH_M: f64 = EARTH_MEAN_RADIUS_M;
 
 fn morristown(right_points: f64, down_points: f64, map_bearing_deg: f64) -> LegFraming {
     LegFraming {
@@ -18,16 +18,11 @@ fn morristown(right_points: f64, down_points: f64, map_bearing_deg: f64) -> LegF
 
 /// Where a map drawn like the view shows a place, right of and below its middle in points.
 fn on_screen(view: &MapView, map_bearing_deg: f64, lat_deg: f64, lon_deg: f64) -> (f64, f64) {
-    let leg = compute_leg_metrics(
-        view.latitude_deg,
-        view.longitude_deg,
-        lat_deg,
-        lon_deg,
-        EARTH_M,
-    );
+    let middle = LatLon::new(view.latitude_deg, view.longitude_deg);
+    let leg = Sphere::EARTH.leg(middle, LatLon::new(lat_deg, lon_deg));
     let parallel_m = TAU * EARTH_M * lat_deg.to_radians().cos();
-    let points = leg.distance_meters / (parallel_m / (TILE_POINTS * view.zoom.exp2()));
-    let (sin, cos) = (leg.initial_bearing_true_deg - map_bearing_deg)
+    let points = leg.distance_m / (parallel_m / (TILE_POINTS * view.zoom.exp2()));
+    let (sin, cos) = (leg.initial_bearing_deg - map_bearing_deg)
         .to_radians()
         .sin_cos();
     (points * sin, -points * cos)
@@ -51,8 +46,8 @@ fn the_point_lands_where_asked_whichever_way_the_map_is_turned() {
 #[test]
 fn the_leg_gets_its_length_on_the_screen() {
     let view = frame_leg(&morristown(0.0, 0.0, 0.0)).unwrap();
-    let [lat, lon] = destination_point_deg(40.799, -74.415, 270.0, 5.0, EARTH_M);
-    let (x, y) = on_screen(&view, 0.0, lat, lon);
+    let start = Sphere::EARTH.destination(LatLon::new(40.799, -74.415), 270.0, 5.0 * METRES_PER_NM);
+    let (x, y) = on_screen(&view, 0.0, start.lat_deg, start.lon_deg);
     assert!((x.hypot(y) - 100.0).abs() < 0.5, "{}", x.hypot(y));
 }
 

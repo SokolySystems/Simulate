@@ -9,7 +9,8 @@ mod performance;
 mod tests;
 mod wind_triangle;
 
-use flightdeck_map::flight_plan::{approx_magnetic_variation_deg, compute_leg_metrics};
+use flightdeck_map::flight_plan::approx_magnetic_variation_deg;
+use great_circle::LatLon;
 use serde::{Deserialize, Serialize};
 
 use crate::aloft::{AloftProvenance, AloftSeries};
@@ -21,8 +22,6 @@ pub use fuel::{FuelPlan, ReserveRule};
 pub use performance::PlanningPerformance;
 pub use wind_triangle::{WindTriangle, solve_wind_triangle};
 
-pub(crate) const EARTH_RADIUS_M: f64 = 6_371_000.0;
-
 /// One point of the planned route.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -33,6 +32,14 @@ pub struct RouteFix {
     pub latitude_deg: f64,
     /// Longitude in degrees.
     pub longitude_deg: f64,
+}
+
+impl RouteFix {
+    /// Where the fix is.
+    #[must_use]
+    pub const fn position(&self) -> LatLon {
+        LatLon::new(self.latitude_deg, self.longitude_deg)
+    }
 }
 
 /// Everything a nav log depends on besides the wind.
@@ -316,18 +323,4 @@ fn leg_row(
         fuel_gal: flown.fuel_gal,
         fuel_remaining_gal,
     }
-}
-
-pub(crate) fn distance_and_course(from: &RouteFix, to: &RouteFix) -> (f64, f64) {
-    let metrics = compute_leg_metrics(
-        from.latitude_deg,
-        from.longitude_deg,
-        to.latitude_deg,
-        to.longitude_deg,
-        EARTH_RADIUS_M,
-    );
-    (
-        metrics.distance_nautical_miles(),
-        metrics.initial_bearing_true_deg,
-    )
 }

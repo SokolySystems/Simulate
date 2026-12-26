@@ -1,18 +1,15 @@
 use super::*;
 
-const EARTH_M: f64 = 6_371_008.8;
+const EARTH_M: f64 = great_circle::EARTH_MEAN_RADIUS_M;
 const NM_DEG: f64 = 1_852.0 / EARTH_M * 180.0 / core::f64::consts::PI;
 
 /// A point `north_nm`, `east_nm` from the active point, which is on the equator.
-fn offset(north_nm: f64, east_nm: f64) -> SequencingPoint {
-    SequencingPoint {
-        latitude_deg: north_nm * NM_DEG,
-        longitude_deg: east_nm * NM_DEG,
-    }
+fn offset(north_nm: f64, east_nm: f64) -> LatLon {
+    LatLon::new(north_nm * NM_DEG, east_nm * NM_DEG)
 }
 
 /// Northbound over the active point with a right turn to the east after it.
-fn input(ownship: SequencingPoint, ground_speed_kt: f64) -> SequencingInput<'static> {
+fn input(ownship: LatLon, ground_speed_kt: f64) -> SequencingInput<'static> {
     SequencingInput {
         ownship,
         ground_speed_kt,

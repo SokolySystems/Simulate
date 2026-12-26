@@ -18,6 +18,7 @@ flightbag-core = { workspace = true }
 flightdeck-briefing = { workspace = true }
 flightdeck-map = { workspace = true }
 flightdeck-store = { workspace = true }
+great-circle = { workspace = true }
 i_overlay = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

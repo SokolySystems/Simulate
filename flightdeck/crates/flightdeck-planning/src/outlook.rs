@@ -1,10 +1,10 @@
 //! Conditions at one airport, from the station that best speaks for it.
 
 use airmass_core::FlightCategory;
-use flightdeck_map::flight_plan::compute_leg_metrics;
+use great_circle::{LatLon, Sphere};
 use serde::{Deserialize, Serialize};
 
-use crate::navlog::{EARTH_RADIUS_M, RouteFix};
+use crate::navlog::RouteFix;
 use crate::terminal::{Conditions, ExpectedConditions, StationForecast, StationObservation};
 
 /// Farthest station whose observation is offered for an airport without its own.
@@ -157,14 +157,7 @@ pub fn density_altitude_ft(elevation_ft: f64, altimeter_in_hg: f64, temperature_
 }
 
 fn distance_nm(from: &RouteFix, latitude_deg: f64, longitude_deg: f64) -> f64 {
-    compute_leg_metrics(
-        from.latitude_deg,
-        from.longitude_deg,
-        latitude_deg,
-        longitude_deg,
-        EARTH_RADIUS_M,
-    )
-    .distance_nautical_miles()
+    Sphere::EARTH.distance_nm(from.position(), LatLon::new(latitude_deg, longitude_deg))
 }
 
 #[cfg(test)]

@@ -2,9 +2,10 @@
 //! procedure previews, and 3D approach corridors.
 
 use super::corridor::append_corridor_features;
-use super::metrics::{compute_leg_metrics, destination_point_deg, great_circle_samples};
+use super::metrics::{LegDivision, divide_leg};
 use super::models::{ActiveHoldPattern, FlightPlanWaypoint, WaypointTurnType};
 use crate::cross_bearing::CrossBearingLeg;
+use great_circle::{LatLon, METRES_PER_NM, Sphere};
 use preview::{append_crossing_preview, append_preview_features};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -195,51 +196,41 @@ fn append_route_legs(features: &mut Vec<Value>, input: &FlightPlanGeoJsonInput) 
 }
 
 fn leg_coords(a: &FlightPlanWaypoint, b: &FlightPlanWaypoint, radius_m: f64) -> Vec<[f64; 2]> {
-    great_circle_samples(
-        a.latitude_deg,
-        a.longitude_deg,
-        b.latitude_deg,
-        b.longitude_deg,
-        radius_m,
-        15.0,
-        1,
-        128,
-    )
-    .into_iter()
-    .map(|[lat, lon]| [lon, lat])
-    .collect()
+    let division = LegDivision {
+        longest_nm: 15.0,
+        min_parts: 1,
+        max_parts: 128,
+    };
+    divide_leg(Sphere::new(radius_m), a.position(), b.position(), division)
+        .into_iter()
+        .map(LatLon::lon_lat)
+        .collect()
 }
 
 fn append_tactical_features(features: &mut Vec<Value>, input: &FlightPlanGeoJsonInput) {
-    let r = input.body_radius_meters;
+    let sphere = Sphere::new(input.body_radius_meters);
     if let (Some(course), Some(target)) = (
         input.direct_to_intercept_deg.filter(|c| c.is_finite()),
         input.waypoints.get(input.active_waypoint_index),
     ) {
         let norm_c = course.rem_euclid(360.0);
-        let start = destination_point_deg(
-            target.latitude_deg,
-            target.longitude_deg,
-            (norm_c + 180.0).rem_euclid(360.0),
-            25.0,
-            r,
-        );
+        let start = sphere.destination(target.position(), norm_c + 180.0, 25.0 * METRES_PER_NM);
         features.push(json!({
             "type": "Feature",
             "id": stable_feature_id(&format!("dto_intercept:{}", target.ident)),
             "properties": { "kind": "direct_to_intercept", "course_true_deg": norm_c },
-            "geometry": { "type": "LineString", "coordinates": [[start[1], start[0]], [target.longitude_deg, target.latitude_deg]] },
+            "geometry": { "type": "LineString", "coordinates": [start.lon_lat(), target.position().lon_lat()] },
         }));
     }
     if let Some(hold) = &input.active_hold {
-        append_hold_pattern(features, hold, r);
+        append_hold_pattern(features, hold, sphere);
     }
     if input.parallel_offset_nm.is_finite() && input.parallel_offset_nm.abs() >= 0.05 {
         append_parallel_offset(features, input);
     }
 }
 
-fn append_hold_pattern(features: &mut Vec<Value>, hold: &ActiveHoldPattern, r: f64) {
+fn append_hold_pattern(features: &mut Vec<Value>, hold: &ActiveHoldPattern, sphere: Sphere) {
     if !(hold.latitude_deg.is_finite()
         && hold.longitude_deg.is_finite()
         && hold.inbound_course_true_deg.is_finite()
@@ -251,24 +242,18 @@ fn append_hold_pattern(features: &mut Vec<Value>, hold: &ActiveHoldPattern, r: f
     let outb = (inb + 180.0).rem_euclid(360.0);
     let sign = if hold.right_turns { 1.0 } else { -1.0 };
     let leg_nm = hold.leg_length_nm.clamp(1.0, 20.0);
-    let r_nm = (leg_nm * 0.28).clamp(0.6, 2.5);
-    let c1 = destination_point_deg(
-        hold.latitude_deg,
-        hold.longitude_deg,
-        inb + sign * 90.0,
-        r_nm,
-        r,
-    );
-    let c2 = destination_point_deg(c1[0], c1[1], outb, leg_nm, r);
+    let turn_m = (leg_nm * 0.28).clamp(0.6, 2.5) * METRES_PER_NM;
+    let fix = LatLon::new(hold.latitude_deg, hold.longitude_deg);
+    let c1 = sphere.destination(fix, inb + sign * 90.0, turn_m);
+    let c2 = sphere.destination(c1, outb, leg_nm * METRES_PER_NM);
     let mut coords: Vec<[f64; 2]> = Vec::with_capacity(23);
     for (center, start_brg) in [(c1, inb - sign * 90.0), (c2, inb + sign * 90.0)] {
         for step in 0..=10 {
-            let brg = (start_brg + sign * (step as f64) * 18.0).rem_euclid(360.0);
-            let pt = destination_point_deg(center[0], center[1], brg, r_nm, r);
-            coords.push([pt[1], pt[0]]);
+            let brg = start_brg + sign * (step as f64) * 18.0;
+            coords.push(sphere.destination(center, brg, turn_m).lon_lat());
         }
     }
-    coords.push([hold.longitude_deg, hold.latitude_deg]);
+    coords.push(fix.lon_lat());
     features.push(json!({
         "type": "Feature",
         "id": stable_feature_id(&format!("hold:{}", hold.fix_ident)),
@@ -280,7 +265,8 @@ fn append_hold_pattern(features: &mut Vec<Value>, hold: &ActiveHoldPattern, r: f
 fn append_parallel_offset(features: &mut Vec<Value>, input: &FlightPlanGeoJsonInput) {
     let offset_nm = input.parallel_offset_nm.clamp(-20.0, 20.0);
     let side = if offset_nm >= 0.0 { 90.0 } else { -90.0 };
-    let (dist, r) = (offset_nm.abs(), input.body_radius_meters);
+    let aside_m = offset_nm.abs() * METRES_PER_NM;
+    let sphere = Sphere::new(input.body_radius_meters);
     let primary = input
         .waypoints
         .iter()
@@ -290,22 +276,14 @@ fn append_parallel_offset(features: &mut Vec<Value>, input: &FlightPlanGeoJsonIn
         let (Some(a), Some(b)) = (input.waypoints.get(idx - 1), input.waypoints.get(idx)) else {
             continue;
         };
-        let brg = compute_leg_metrics(
-            a.latitude_deg,
-            a.longitude_deg,
-            b.latitude_deg,
-            b.longitude_deg,
-            r,
-        )
-        .initial_bearing_true_deg;
-        let perp = (brg + side).rem_euclid(360.0);
-        let p1 = destination_point_deg(a.latitude_deg, a.longitude_deg, perp, dist, r);
-        let p2 = destination_point_deg(b.latitude_deg, b.longitude_deg, perp, dist, r);
+        let abeam = a.position().initial_bearing_deg(b.position()) + side;
+        let p1 = sphere.destination(a.position(), abeam, aside_m);
+        let p2 = sphere.destination(b.position(), abeam, aside_m);
         features.push(json!({
             "type": "Feature",
             "id": stable_feature_id(&format!("offset:{idx}:{}:{}", a.ident, b.ident)),
             "properties": { "kind": "parallel_offset", "offset_nm": offset_nm },
-            "geometry": { "type": "LineString", "coordinates": [[p1[1], p1[0]], [p2[1], p2[0]]] },
+            "geometry": { "type": "LineString", "coordinates": [p1.lon_lat(), p2.lon_lat()] },
         }));
     }
 }

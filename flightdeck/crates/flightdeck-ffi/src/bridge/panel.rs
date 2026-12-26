@@ -4,6 +4,7 @@
 use super::{FlightDeckByteBuffer, encode_write_batch};
 use core::slice;
 use flightdeck_core::FlightDeckSession;
+use great_circle::{LatLon, Sphere};
 
 /// Resets per-connection Garmin Connext framing, handshake phase, and cached panel route state
 /// while preserving configured authorization credentials.
@@ -283,23 +284,17 @@ pub unsafe extern "C" fn flightdeck_route_optimal_insertion_index(
     let lats = unsafe { slice::from_raw_parts(lats_ptr, count) };
     // SAFETY: Caller guarantees both coordinate arrays hold `count` valid `f64` entries.
     let lons = unsafe { slice::from_raw_parts(lons_ptr, count) };
-    let coords: Vec<flightdeck_core::route_editor::RoutePointCoord> = lats
+    let coords: Vec<LatLon> = lats
         .iter()
         .zip(lons.iter())
-        .map(
-            |(&lat_deg, &lon_deg)| flightdeck_core::route_editor::RoutePointCoord {
-                lat_deg,
-                lon_deg,
-            },
-        )
+        .map(|(&lat_deg, &lon_deg)| LatLon::new(lat_deg, lon_deg))
         .collect();
     flightdeck_core::route_editor::optimal_insertion_index(
         &coords,
         active_index,
-        new_lat_deg,
-        new_lon_deg,
+        LatLon::new(new_lat_deg, new_lon_deg),
         is_airport,
-        planet_radius_m,
+        Sphere::new(planet_radius_m),
     )
     .0
 }

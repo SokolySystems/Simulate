@@ -5,6 +5,7 @@
 use std::collections::HashSet;
 
 use flightbag::{AirportDatabase, AirportRecord};
+use great_circle::{LatLon, Sphere};
 
 use super::geojson::build_aero_points_geojson;
 use super::simwpt::{
@@ -14,8 +15,6 @@ use super::simwpt::{
 use super::symbology::{
     AeroChartStyle, ClassifiedNavFeature, classify_record, select_viewport_features,
 };
-
-const EARTH_RADIUS_M: f64 = 6_371_008.8;
 
 /// Nearest airport returned by screen/geodetic EFB picking.
 #[derive(Clone, Debug, PartialEq)]
@@ -121,15 +120,10 @@ pub fn pick_nearest_builtin_airport(
     {
         return None;
     }
-    let d_lat = (max_radius_m / 110_540.0).clamp(0.01, 4.0);
-    let cos_lat = lat_deg.to_radians().cos().abs().max(0.15);
-    let d_lon = (max_radius_m / (111_320.0 * cos_lat)).clamp(0.01, 8.0);
-    let bbox = (
-        lat_deg - d_lat,
-        lon_deg - d_lon,
-        lat_deg + d_lat,
-        lon_deg + d_lon,
-    );
+    let here = LatLon::new(lat_deg, lon_deg);
+    let around = Sphere::EARTH.bounds(here, max_radius_m.min(super::MAX_PICK_RADIUS_M));
+    let (west_deg, east_deg) = around.wrapped_sides_deg();
+    let bbox = (around.south_deg, west_deg, around.north_deg, east_deg);
     let db = flightbag_airports::builtin();
     let recs = collect_bbox_records(db, extra_airports, bbox);
     let max_tier = max_tier_for_zoom(zoom);
@@ -139,7 +133,7 @@ pub fn pick_nearest_builtin_airport(
         if feat.tier > max_tier {
             continue;
         }
-        let dist_m = great_circle_m(lat_deg, lon_deg, feat.lat_deg, feat.lon_deg);
+        let dist_m = Sphere::EARTH.distance_m(here, feat.position());
         if dist_m > max_radius_m {
             continue;
         }
@@ -205,17 +199,6 @@ const fn max_tier_for_zoom(zoom: f64) -> u8 {
     }
 }
 
-fn great_circle_m(lat1_deg: f64, lon1_deg: f64, lat2_deg: f64, lon2_deg: f64) -> f64 {
-    let lat1 = lat1_deg.to_radians();
-    let lat2 = lat2_deg.to_radians();
-    let dlat = lat2 - lat1;
-    let dlon = (lon2_deg - lon1_deg).to_radians();
-    let sin_dlat = (dlat * 0.5).sin();
-    let sin_dlon = (dlon * 0.5).sin();
-    let h = sin_dlat * sin_dlat + lat1.cos() * lat2.cos() * sin_dlon * sin_dlon;
-    2.0 * EARTH_RADIUS_M * h.clamp(0.0, 1.0).sqrt().asin()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -234,5 +217,26 @@ mod tests {
         assert!(json.contains("\"icon_id\":\"aero:apt_"));
         let picked = pick_nearest_builtin_airport((39.1295, -75.4660), 15_000.0, 10.5, &[]);
         assert_eq!(picked.map(|p| p.ident), Some("KDOV".to_owned()));
+    }
+
+    #[test]
+    fn an_airport_across_the_date_line_is_picked() {
+        let near_the_line: Vec<&AirportRecord> = flightbag_airports::builtin()
+            .records()
+            .iter()
+            .filter(|record| record.lon_deg.abs() > 179.0 && record.lat_deg.abs() < 60.0)
+            .collect();
+        assert!(!near_the_line.is_empty());
+        for record in near_the_line {
+            let place = LatLon::new(record.lat_deg, record.lon_deg);
+            let other_side = LatLon::new(record.lat_deg, -179.999_f64.copysign(record.lon_deg));
+            let beyond = (other_side.lat_deg, -other_side.lon_deg);
+            let reach_m = Sphere::EARTH.distance_m(place, LatLon::new(beyond.0, beyond.1)) + 100.0;
+            assert!(
+                pick_nearest_builtin_airport(beyond, reach_m, 14.0, &[]).is_some(),
+                "{} from {beyond:?}",
+                record.ids.primary.as_str()
+            );
+        }
     }
 }

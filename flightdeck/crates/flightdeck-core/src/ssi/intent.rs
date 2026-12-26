@@ -5,9 +5,8 @@ use super::state::{
     SSI_ROTATE_DEADZONE_DEG, SSI_TILT_DEADZONE_DEG, SsiClipShape, SsiMode, SsiOrientationMode,
     SsiState,
 };
+use great_circle::EARTH_MEAN_RADIUS_M;
 use serde::{Deserialize, Serialize};
-
-const EARTH_MEAN_RADIUS_M: f64 = 6_371_008.8;
 
 /// Platform-agnostic interaction intent accepted by [`SsiState::apply_intent`].
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

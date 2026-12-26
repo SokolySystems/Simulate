@@ -22,6 +22,7 @@ flightdeck-planning = { workspace = true }
 flightdeck-store = { workspace = true }
 icao-fpl = { workspace = true }
 glam = { workspace = true }
+great-circle = { workspace = true }
 indicate-instrument-descriptor = { workspace = true }
 indicate-instrument-glyphs = { workspace = true }
 indicate-instrument-hmd = { workspace = true }

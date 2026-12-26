@@ -1,12 +1,13 @@
 //! Crosses a point on a chosen bearing by placing an inbound point on the reciprocal bearing, so
 //! the leg between the two passes over the point on exactly that course (a virtual OBS).
 
+use great_circle::{LatLon, METRES_PER_NM, Sphere};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::flight_plan::{
-    approx_magnetic_variation_deg, destination_point_deg, great_circle_samples,
-    magnetic_to_true_deg, true_to_magnetic_deg,
+    LegDivision, approx_magnetic_variation_deg, divide_leg, magnetic_to_true_deg,
+    true_to_magnetic_deg,
 };
 
 /// Leg lengths offered as one tap, in nautical miles.
@@ -16,7 +17,6 @@ pub const MIN_LEG_LENGTH_NM: f64 = 0.5;
 /// Longest inbound leg, in nautical miles.
 pub const MAX_LEG_LENGTH_NM: f64 = 500.0;
 
-const METRES_PER_NM: f64 = 1_852.0;
 /// Longest identifier used as it is in the label of an inbound point; the names of coordinate
 /// points are longer than this and would not leave room for the bearing.
 const MAX_BASE_IDENT_CHARS: usize = 5;
@@ -139,14 +139,18 @@ pub fn cross_bearing_leg(
         (BearingReference::Magnetic, Some(east)) => magnetic_to_true_deg(request.bearing_deg, east),
         (BearingReference::Magnetic, None) => return Err(CrossBearingError::MagneticOffEarth),
     };
-    let radius = request.body_radius_meters;
-    let [in_lat, in_lon] = destination_point_deg(
-        lat,
-        lon,
-        (bearing_true_deg + 180.0).rem_euclid(360.0),
-        request.leg_length_nm,
-        radius,
+    let sphere = Sphere::new(request.body_radius_meters);
+    let crossed = LatLon::new(lat, lon);
+    let inbound = sphere.destination(
+        crossed,
+        bearing_true_deg + 180.0,
+        request.leg_length_nm * METRES_PER_NM,
     );
+    let division = LegDivision {
+        longest_nm: 25.0,
+        min_parts: 1,
+        max_parts: 24,
+    };
     let course = whole_degrees(request.bearing_deg);
     let length = trimmed_length(request.leg_length_nm);
     let suffix = match request.reference {
@@ -163,13 +167,16 @@ pub fn cross_bearing_leg(
             request.ident.trim(),
             request.reference.unit()
         ),
-        latitude_deg: in_lat,
-        longitude_deg: in_lon,
+        latitude_deg: inbound.lat_deg,
+        longitude_deg: inbound.lon_deg,
         bearing_true_deg,
         bearing_magnetic_deg: variation.map(|east| true_to_magnetic_deg(bearing_true_deg, east)),
         variation_east_deg: variation,
         leg_length_nm: request.leg_length_nm,
-        samples: great_circle_samples(in_lat, in_lon, lat, lon, radius, 25.0, 1, 24),
+        samples: divide_leg(sphere, inbound, crossed, division)
+            .into_iter()
+            .map(|place| [place.lat_deg, place.lon_deg])
+            .collect(),
     })
 }
 
