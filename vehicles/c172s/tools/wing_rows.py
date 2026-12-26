@@ -75,7 +75,8 @@ def install(assembly):
     for s,hand in ((-1,'Left'),(1,'Right')):
         heads = Fasteners(group('Enamel','Wing'+hand))
         for face in (-1,1):
-            edge = services('PaintLap','UpperSkinJoints' if face>0 else 'SparLaps')
+            edge = (services('LapEdge','UpperSkinJoints') if face>0
+                    else services('PaintLap','SparLaps'))
             # Adjacent grid cells can still put two rolled rims on one seat.
             # The surveyed lower spar heads have priority at row crossings.
             used = set()
@@ -107,7 +108,7 @@ def install(assembly):
                     ok &= pts[:,1] < (.325 if row.id.endswith('23.625') else row.y0_m-.003)
                 for a,b in np.diff(np.r_[False,ok,False].astype(int)).nonzero()[0].reshape(-1,2):
                     if b-a>=2:
-                        lap(edge,host,face,pts[a],pts[b-1],.34 if face>0 else .48,.029)
+                        lap(edge,host,face,pts[a],pts[b-1],.65 if face>0 else .48,.029)
         for r in records(s,1,('fastener',)):
             # Two dark edges in 0454 resolve to one annulus in 0455.
             p,n = host.seat(xy(r,s),1)

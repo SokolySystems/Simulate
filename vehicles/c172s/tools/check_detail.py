@@ -115,7 +115,8 @@ def verify_solid(world, faces, path):
     check(np.sum(a * np.cross(b, c)) > 0, f"{path} inward winding")
 
 
-def verify_mesh(prim):
+def verify_mesh(prim, *, fabrication=True):
+    """Read world triangles. The detail audit additionally checks cabin fabrication."""
     mesh = UsdGeom.Mesh(prim)
     path = prim.GetPath()
     points = np.asarray(mesh.GetPointsAttr().Get())
@@ -135,6 +136,8 @@ def verify_mesh(prim):
     world = points @ transform[:3, :3] + transform[3, :3]
     a, b, c = world[faces].transpose(1, 0, 2)
     check((np.linalg.norm(np.cross(b - a, c - a), axis=1) > 1e-10).all(), f"{path} degenerate face")
+    if not fabrication:
+        return world, faces
     cabin = str(path).startswith("/C172/Cabin/") and not str(path).startswith(
         (PANEL, "/C172/Cabin/WindowReveals/")
     )
@@ -356,6 +359,24 @@ def verify_cabin(stage, triangles, labels):
     check(abs(span[1] - .105) < .002 and span[2] < .025, f"selector plate dimensions {span}")
 
 
+def check_light_receiver(prim):
+    """Audit sampling flags independently of shadow casting and panel topology."""
+    name = str(prim.GetPath())
+    role = prim.GetAttribute("sim:partRole").Get()
+    omitted = bool(prim.GetAttribute("sim:omitCabinLight").Get())
+    fine = ("Fasteners", "Washer", "Knurls", "Weave", "TrackHoles",
+            "YarnEnds", "WearLines", "Polish", "BackNap", "ApronNap")
+    interior = role in ("cabin_interior", "cockpit_control")
+    if interior:
+        detail = prim.GetName() in fine
+        check(omitted == detail, f"incorrect cabin light exclusion on {name}")
+        check(bool(prim.GetAttribute("sim:omitOcclusion").Get()) == detail,
+              f"incorrect occlusion sampling exclusion on {name}")
+    else:
+        check(not omitted, f"unexpected light exclusion on {name}")
+    return (interior or role == "display_surface") and not omitted and not name.endswith("/Screen")
+
+
 def verify_stage(path):
     stage = Usd.Stage.Open(str(path))
     check(stage.GetDefaultPrim().GetAttribute("sim:enclosedCabin").Get(), "missing cabin")
@@ -369,17 +390,8 @@ def verify_stage(path):
             continue
         points, faces = verify_mesh(prim)
         name = str(prim.GetPath())
-        omitted = prim.GetAttribute("sim:omitCabinLight").Get()
-        if omitted:
-            detail = ("Fasteners", "Washer", "Knurls", "Weave", "TrackHoles")
-            pile = prim.GetName() in ("BackNap", "ApronNap")
-            check(prim.GetName() in detail or pile, f"missing light on {name}")
-            check(bool(prim.GetAttribute("sim:omitOcclusion").Get()) == pile,
-                  f"unexpected shadow exclusion on {name}")
-        role = prim.GetAttribute("sim:partRole").Get()
-        if role in ("cabin_interior", "cockpit_control", "display_surface"):
-            if not omitted and not name.endswith("/Screen"):
-                receivers += len(points)
+        if check_light_receiver(prim):
+            receivers += len(points)
         tri = points[faces]
         triangles.append(tri)
         labels.extend([name] * len(faces))

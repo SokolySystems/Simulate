@@ -106,9 +106,11 @@ BEAD = wd.loft.pressing
 
 
 def stamps(a, b, count):
-    """Flap hem centres from the overlapping leading and trailing rows in 0445/0454/0455."""
+    """Chordwise bead centres. 0445/0454/0455 overlap on the flap, GLLCH spans the aileron."""
     if count == FLAP_BEADS:
         return wd.flap.first_pressing + np.arange(count) * wd.flap.pitch
+    if count == wd.aileron.pressings and a == wd.CONTROLS["Aileron"][0]:
+        return wd.aileron.first_pressing + np.arange(count) * wd.aileron.pitch
     return np.linspace(a, b, count + 2)[1:-1]
 
 
