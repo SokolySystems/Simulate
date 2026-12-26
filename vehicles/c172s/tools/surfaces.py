@@ -79,6 +79,8 @@ FINISHES = {
     "Speaker": ((.030, .029, .031), 0.32, 0.62),
     "Scuffed": ((0.042, 0.041, 0.043), 0.28, 0.46),
     "GrilleWire": ((.059, .054, .052), .29, .62),
+    "MachinedSteel": ((.815, .85, .89), .29, .245),
+    "BrightSteel": ((.883, .912, .96), .42, .19),
     "TurnedNickel": ((.78,.769,.735), .55, .216),
     "SwitchChrome": ((.853,.827,.733), .36, .255),
     "BreakerCap": ((.041,.042,.049), .04, .28),
@@ -86,7 +88,7 @@ FINISHES = {
     "HelixWire": ((.443, .389, .321), .24, .39),
     "DrawnMetal": ((.635,.628,.621), .57, .31),
     "Spiral": ((.021,.023,.029), .12, .24),
-    "CableCore": ((.199,.198,.191), .28, .33),
+    "CoilVinyl": ((.048,.049,.053), .06, .291),
     "FlexNickel": ((.58,.57,.56), .29, .39),
     "BluedSteel": ((0.050, 0.048, 0.055), 0.83, 0.18),
     "Alloy": ((0.306, 0.322, 0.354), 0.51, 0.39),
@@ -580,12 +582,12 @@ CABIN_COLOURS = {
     ("BlackGloss", "Microphone"): (.018, .021, .027),
     ("Carpet", "Carpet"): (.240, .231, .224),
     ("Carpet", "SillRiser"): (.074, .070, .054),
-    ("Crackle", "Crackle"): (.076, .077, .078),
+    ("Crackle", "Crackle"): (.088, .089, .090),
     ("Crackle", "LeftReturn"): (.061, .062, .064),
     ("Crackle", "RightReturn"): (.061, .062, .064),
-    ("Crackle", "PaddedLip"): (.079, .081, .083),
+    ("Crackle", "PaddedLip"): (.0662, .0679, .0696),
     ("Crackle", "Pedestal"): (.079, .080, .083),
-    ("Crackle", "SwitchStrip"): (.077, .076, .075),
+    ("Crackle", "SwitchStrip"): (.0775, .0765, .0755),
     ("WindowTaupe", "WindowRubber"): (.402, .377, .359),
     ("WindowTaupe", "QuarterTrim"): (.389, .364, .339),
     ("WindowTaupe", "BacklightTrim"): (.389, .364, .339),
@@ -618,6 +620,15 @@ CABIN_COLOURS = {
 }
 
 
+# One roughness per crackle substrate. The carrier, switch strip and
+# soft lower lip share the grain recipe but have different finishes.
+CABIN_ROUGHNESS = {
+    ("Crackle", "Crackle"): .4895,
+    ("Crackle", "SwitchStrip"): .4893,
+    ("Crackle", "PaddedLip"): .4874,
+}
+
+
 def finish(stage, name, component=""):
     """Bind an existing finish or create its linear UsdPreviewSurface once."""
     path = "/C172/Materials/Mat" + name
@@ -630,6 +641,8 @@ def finish(stage, name, component=""):
     if not stage.GetPrimAtPath(path) and name in FINISHES:
         spec = FINISHES[name]
         rgb, metal, rough = spec[:3]
+        if colour is not None:
+            rough = CABIN_ROUGHNESS.get((name, "/".join(key)), rough)
         opacity = spec[3] if len(spec) > 3 else None
         material = UsdShade.Material.Define(stage, path)
         shader = UsdShade.Shader.Define(stage, path + "/PreviewSurface")

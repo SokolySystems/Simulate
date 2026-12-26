@@ -170,42 +170,48 @@ def radio_stack(assembly, part, fascia, radios):
         z -= h / 2
 
 
-def flight_lead(fixed, slide):
-    """Open spiral over the pale cable bundle, from the grommet to the pilot wheel."""
-    # The first turns cross the edge of the switch strip in 0394. The
-    # free loop hangs aft of the lock rod and doubles back under the hub.
-    path = smooth_curve(.001 * np.array([
-        (-231, 609, 15), (-226, 584, 8), (-244, 554, -5),
-        (-263, 528, -18), (-276, 506, -34), (-281, 496, -50),
-        (-279, 495, -63), (-273, 495, -75), (-278, 495, -85),
-        (-291, 495, -83), (-299, 496, -69), (-302, 496, -47),
-        (-303, 497, -28), (-288, 502, -15), (-264, 510, -5),
-        (-244, 516, 7), (-229, 520, 18)
-    ]), 513)
-    # Sample by arclength. Uniform spline parameters left visible flats
-    # along the long spans of the hanging cord.
-    s = np.r_[0., np.cumsum(np.linalg.norm(np.diff(path, axis=0), axis=1))]
-    distance = np.linspace(0., s[-1], 337)
-    path = np.stack([np.interp(distance, s, col) for col in path.T], axis=1)
-    # Transport an untwisted section along the core before winding the
-    # round jacket around it. Its 8 mm pitch leaves the core exposed.
+def flight_lead(assembly, slide, pitch, wheel_turn):
+    """Pilot spiral on a sliding feed and a swivel below the column."""
+    # The two fairleads have the same XZ. A turn about their common
+    # axis swings the whole loop without stretching it or walking either
+    # end across the panel. Only the plain shank slides in the gland.
+    axis = np.array([-.231, .536, .015])
+    joints = [pitch, ("roll", axis, Y, wheel_turn, False)]
+    part = assembly.group("Cabin/Controls/Pilot", "cockpit_control", joints)
+    # Centre line from the locked shaft views 0394 and 0410. Coordinates
+    # are relative to the socket at the forward stop, in millimetres.
+    path = axis + .001 * smooth_curve([
+        (0,0,0), (-.8,-10.9,-3.1), (-8.2,-32.5,-12.3), (-20.8,-56.4,-22.7),
+        (-39.7,-87.2,-30.5), (-58.6,-113.1,-39.5), (-64.5,-126.3,-57.6),
+        (-63.9,-131.7,-78.4), (-60.5,-135,-94.7), (-47.5,-139.6,-103.8),
+        (-31.9,-144.2,-100.8), (-13.9,-146.1,-86),
+        (1,-128,-68), (5,-113,-46), (2,-108,-19), (0,-93,0)
+    ], 562)
+    # Transport the winding frame through the bend. The open turns
+    # expose the back of the same jacket. There is no second white cord.
     tangent = unit(np.gradient(path, axis=0))
     u = np.empty_like(tangent)
     guide = X
-    for j, axis in enumerate(tangent):
-        guide = unit(guide - np.dot(guide, axis)*axis)
+    for j, direction in enumerate(tangent):
+        guide = unit(guide - np.dot(guide, direction)*direction)
         u[j] = guide
-    fixed("CableCore", "PilotBundle").sweep(path[::8], .0038, u[::8], 8)
-    theta = (2*np.pi/.00835)*distance
+    distance = np.r_[0., np.cumsum(np.linalg.norm(np.diff(path,axis=0),axis=1))]
+    theta = 2*np.pi*distance/.0053
     radial = u*np.cos(theta[:,None]) + np.cross(tangent,u)*np.sin(theta[:,None])
-    wire = path + .00518*radial
-    fixed("Spiral", "PilotSpiral").sweep(wire, .00268, radial, 7)
-    # Approximate flexure by a sliding inner lead, leaving the loop
-    # anchored at the panel. Retain the pitch axis and full column stroke.
-    socket = np.array([-.229, .520, .018])
-    fixed("Spiral", "PilotBoot").revolve(socket, Y, [
-        (-.007,.006), (-.006,.009), (.008,.009), (.015,.007)], 14)
-    slide("Spiral", "ColumnLoom").bar(socket-.113*Y, socket+.068*Y, .0058, 12)
+    wire = path + .00446*radial
+    jacket = part("CoilVinyl", "PilotSpiral")
+    jacket.sweep(wire, .00189, radial, 6)
+    # Use the tube normals at the vertices, independent of the oblique
+    # triangles connecting the sections of the helix.
+    jacket.normals[0] = unit(jacket.points[0].reshape(-1,6,3)-wire[:,None]).reshape(-1,3)
+    boot = slide("Spiral", "ColumnLoom")
+    boot.revolve(axis, Y, [(-.009,.0067),(-.003,.0074),(.000,.0061),
+                           (.009,.0059),(.145,.0059)], 12)
+    hub = path[-1]
+    boot.revolve(hub, Z, [(-.007,.007),(.002,.0079),(.009,.0065),(.021,.0065)], 12)
+    boot.revolve(hub + .034*Z + .002*X, Y, [
+        (-.005,.0129),(-.005,.016),(-.004,.0175),(.004,.0175),
+        (.005,.016),(.005,.0129)], 18, True)
 
 
 def passenger_lead(slide):
@@ -271,7 +277,7 @@ def yoke(assembly, fixed, side, column_travel, wheel_turn):
     fixed("Spiral", "Grommet").revolve(outlet,-Y, [
         (-.009,.0094), (.002,.0094), (.003,.00875), (.003,.0078), (-.009,.0078)], 16, True)
     if side < 0:
-        flight_lead(fixed, slide)
+        flight_lead(assembly, slide, joints[0], wheel_turn)
     else:
         passenger_lead(slide)
 
@@ -538,16 +544,17 @@ def power_controls(assembly, fixed, fascia, power_travel, flap_step):
         barrel = fixed("TurnedNickel", "Barrel")
         if finish == "Yoke":
             # 0407 shows one narrow band of teeth behind a smooth end
-            # washer. Keep the shaft bore open through the rolled edge.
-            nut.revolve(mount, -Y, [(.005,.013),(.009,.0124),(.041,.0126),
-                                    (.044,.0134),(.048,.0136)], 32)
-            knurl_grip(fixed("SatinNickel", "Knurls"), mount - .046 * Y, -Y,
-                       .0139, .004, teeth=44, rows=2, depth=.00026)
-            barrel.revolve(mount, -Y, [
-                (.0496,.0133),(.0505,.01382),(.05155,.01387),(.05242,.0135),
-                (.05268,.01295),(.05268,.0123),(.05268,.00505),
-                (.05268,.0045),(.0523,.00375),(.0496,.00375)
-            ], 30, True)
+            # rim. Keep the shaft bore open through the rolled edge.
+            sleeve = fixed("MachinedSteel", "ThrottleSleeve")
+            sleeve.revolve(mount, -Y, [(.006,.0132),(.0075,.0132),(.008,.0124),
+                                        (.045,.0124),(.049,.0135),(.0505,.0136)], 32)
+            knurl_grip(fixed("SatinNickel", "Knurls"), mount - .050 * Y, -Y,
+                       .0141, .00194, teeth=44, rows=1, depth=.00015)
+            face = fixed("BrightSteel", "FrictionFace")
+            face.revolve(mount, -Y, [
+                (.0519,.01412),(.05225,.0141),(.05255,.01393),(.05263,.01362),
+                (.05263,.00436),(.05246,.00369),(.0519,.00369)
+            ], 32, True)
             grip = center - .0548 * Y
         else:
             barrel.revolve(mount, -Y, [
@@ -720,6 +727,10 @@ def pedestal(assembly, fixed, fascia):
     cable = curve + (radius * np.sin(theta))[:, None] * Y + (radius * np.cos(theta))[:, None] * side
     # Transport the cross section around the helix. A fixed guide flips
     # the mesh each time a turn of the lead becomes parallel to it.
+    # Keep every section on the winding, one in four on its smooth tails.
+    keep = (end > -.018) | (np.arange(len(u)) % 4 == 0)
+    keep[-1] = True
+    cable = cable[keep]
     directions = np.gradient(cable, axis=0)
     directions /= np.linalg.norm(directions, axis=1, keepdims=True)
     guide = X

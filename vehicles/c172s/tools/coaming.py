@@ -93,6 +93,8 @@ def padding(part):
             # The inside of the end pad narrows over the lower screw.
             relief = 6 * t*t * np.clip((x-437)/42, 0, 1)
             relief += 8 * np.clip((x-442)/40, 0, 1) * np.sin(np.pi*t)
+            # Port end feathers into the sheet below the last tab.
+            relief += 11 * np.clip((-x-466)/24, 0, 1) * np.clip((360-z)/56, 0, 1) * t
             offset = 13 if outer else -13 + relief
             return p + depth*t*Y + offset*n + (lift-skirt*np.sin(np.pi*t))*Z
         span = (.22, .46, .70, .90, 1.)
@@ -102,7 +104,7 @@ def padding(part):
 
     # Close the back of the light recess against the sheet. Its inner land
     # is hidden immediately behind the panel, including at the two ends.
-    land = curve([(-478, 682, 265), (-469, 683, 310), (-439, 692, 354),
+    land = curve([(-478, 696, 265), (-469, 697, 310), (-439, 698, 354),
                   (-366, 688, 391), (-220, 676, 416), (0, 676, 422),
                   (260, 679, 420), (380, 698, 402), (441, 698, 377),
                   (465, 710, 338), (470, 707, 300), (472, 705, 274)], 3)
@@ -157,11 +159,11 @@ def lamps(part):
 
 def port_lamp(part):
     """Thin curved return and four exposed tabs on the pilot side in 0393."""
-    rail = curve([(-488, 607, 330), (-479, 606, 348), (-465, 605, 365),
+    rail = curve([(-489, 601, 325), (-480, 604, 347), (-464, 605, 366),
                   (-449, 606, 379), (-433, 626, 383)], 4)
     part("Carrier").sweep(.001*rail, 1., Y, section=rounded(.011,.004,.0018,3))
-    for x, z, angle, length in ((-472,354,46,12), (-461,364,41,18),
-                               (-445,378,34,17), (-425,386,26,24)):
+    for x, z, angle, length in ((-471,353,46,12), (-459,365,41,18),
+                               (-444,378,34,17), (-419,386,26,24)):
         theta = np.radians(angle)
         tangent = X*np.cos(theta) + Z*np.sin(theta)
         normal = np.cross(tangent, Y)
