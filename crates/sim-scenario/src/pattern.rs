@@ -36,17 +36,12 @@ const PERIOD: TickSpan = JSBSIM_DEFAULT_PERIOD;
 const C172_START_SPEED_M_S: f64 = 39.5;
 const C172_START_ALPHA_RAD: f64 = 0.055;
 const SEA_LEVEL_MIXTURE_NORM: f64 = 0.88;
-/// The C172's left-seat design eye in FRD body axes, metres from the drawn airframe's
-/// origin: the one value the cockpit, SVS and pattern-scenario cameras share, and that the
-/// FDM's `EYEPOINT` repeats in structural inches.
+/// Shared C172 left-seat eye in forward, right and down metres from the model origin.
 ///
-/// Height: the cabin is 48 in floor to headliner (POH Fig. 6-4), hung from the drawn roof
-/// 3 cm above the headliner (floor at `-0.477 m`); a 10 in seat cushion compressed 3 cm
-/// (assumed: no 172S seat height is published) and the ANSUR II male median sitting eye
-/// height, 804 mm, on a 12° seat back put the eye at `+0.53 m`, the head top 3.8 in under
-/// the headliner. Seen from there the cowl hides the ground above about 9° below the
-/// horizon. Station and lateral offset sit over the left seat (POH Fig. 6-3, arm 37).
-pub const C172_PILOT_EYE_BODY_M: DVec3 = DVec3::new(0.10, -0.26, -0.53);
+/// The installed cabin frame carries the seat reference to 575 mm above the centre
+/// of the unloaded cushion and 564 mm aft of the panel screw. The cockpit, SVS,
+/// pattern cameras and both C172 flight models use this point.
+pub const C172_PILOT_EYE_BODY_M: DVec3 = DVec3::new(0.106_175, -0.260_000, -0.513_205);
 const MAX_SINGLE_CIRCUIT_DURATION_S: f64 = 420.0;
 
 /// Standard rectangular airport pattern turn direction.

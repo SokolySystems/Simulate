@@ -188,7 +188,7 @@ right, and up.
 | Wing datum (LEMAC) | FS 25.90 at `Y = 0.44942 m` on the unswept leading edge (`wing_structure`), fixing the firewall datum at `Y = 1.10728 m`. |
 | Propeller disc | FS −38.4 (`Y = 2.08264 m`, thrust `Z = 0.055 m`), McCauley 1C160/DTM7557 75×57 in (`0.9525 m` radius). |
 | Axles | FS −6.8 and 58.2 (65.0 in wheelbase), half-track 50.25 in (`1.27635 m`), unloaded tyre bottoms at `Z = -1.245 m`. |
-| Pilot eye | Model `(-0.26, 0.10, 0.53) m`, shared across the C172 family camera contract. |
+| Pilot eye | Model `(-0.260000, 0.106175, 0.513205) m`, shared across the C172 family camera contract. |
 
 ## Rebuild and inspect a change
 

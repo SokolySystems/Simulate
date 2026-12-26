@@ -14,11 +14,11 @@ VEHICLE = Path(__file__).resolve().parents[1]
 sys.path.append(str(VEHICLE.parent / "tools"))
 
 import cabin
-import cowling
+import cabin_stations
+import control_lock
 import glass_panel
 import numpy as np
 import panel
-import stations
 from pxr import Usd, UsdGeom
 from surfaces import Assembly
 
@@ -35,7 +35,8 @@ def layer(description):
 
 
 def export(assembly, output):
-    assembly.write()
+    cabin_stations.locate_panel(assembly)
+    cabin_stations.write_installed(assembly)
     if not assembly.stage.GetRootLayer().Export(str(output)):
         raise ValueError(f"failed to export {output}")
     print(
@@ -61,40 +62,32 @@ def build_panels(shared, directory):
     export(glass, directory / "n642sp_panel.usdc")
 
 
-def inherited_airframe(stage):
-    """Keep the S-model overrides that still depend on the generic stage."""
-    stations.place(stage)
-    stage.OverridePrim("/C172/Airframe/NoseCowlingIntake").SetActive(False)
-    # The skin deactivates the legacy children but only overrides the group.
-    stage.DefinePrim("/C172/Airframe/EmpennageHardware")
-    base = Usd.Stage.Open(str(VEHICLE / "usd/c172.usdc"))
-    path = "/C172/Powerplant/PropellerDiscMount/PropellerDisc"
-    original = UsdGeom.Mesh.Get(base, path).GetPointsAttr().Get()
-    disc = UsdGeom.Mesh.Define(stage, path)
-    points = original * (cowling.RADIUS / 0.95)
-    disc.CreatePointsAttr(points)
-    disc.CreateExtentAttr(UsdGeom.PointBased.ComputeExtent(points))
-
-
-def build(output, pilot_advance=0., open_glovebox=False, deployed=False):
-    """Author cabin furniture, panel layers and the inherited mount positions."""
+def build(output, pilot_advance=0., open_glovebox=False, deployed=False, locked=False,
+          *, parked_lead=False):
+    """Author cabin furniture, controls and instrument layers."""
     assembly = layer("equipment")
-    inherited_airframe(assembly.stage)
-    panel.build_controls(assembly, np.deg2rad(98.) if open_glovebox else 0.)
+    panel.build_controls(assembly, np.deg2rad(98.) if open_glovebox else 0.,
+                         parked_lead=parked_lead)
     build_panels(assembly, output.parent)
     cabin.build(assembly, pilot_advance, deployed)
+    if locked:
+        control_lock.guard(assembly)
     export(assembly, output)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path, help="Candidate c172s_detail.usdc")
-    parser.add_argument("--pilot-forward-mm", type=int, default=0, choices=range(251),
-                        metavar="0..250", help="Slide the pilot seat forward for rear cabin surveys")
+    parser.add_argument("--pilot-forward-mm", type=int, default=0, choices=range(-92, 251),
+                        metavar="-92..250", help="Slide the pilot seat along its tracks for cabin surveys")
     parser.add_argument("--open-glovebox", action="store_true", help="Show the lowered lid in the 0398 and 0409 surveys")
     visor = parser.add_mutually_exclusive_group()
     visor.add_argument("--fold-right-visor", action="store_true", help="Fold the copilot pane aft as in 0405")
     visor.add_argument("--deploy-visors", action="store_true", help="Swing the pilot visor to the door as in 0403")
+    parser.add_argument("--control-lock", action="store_true", help="Fit the removable guard for parked surveys")
+    parser.add_argument("--parked-lead", action="store_true",
+                        help="Raise the pilot coil for parked 0393 and 0420 only. Fouls at full roll.")
     args = parser.parse_args()
     build(args.output.resolve(), .001 * args.pilot_forward_mm, args.open_glovebox,
-          "folded" if args.fold_right_visor else args.deploy_visors)
+          "folded" if args.fold_right_visor else args.deploy_visors, args.control_lock,
+          parked_lead=args.parked_lead)

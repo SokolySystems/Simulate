@@ -317,6 +317,10 @@ fn two_heads_share_nav_one_while_nav_two_holds_its_own_course() -> Result<(), Te
     Ok(())
 }
 
+// Survey basis installed by cabin_stations.py for the controls and flap gate.
+const FORWARD: DVec3 = DVec3::new(0., 0.999_928_144, -0.011_987_791);
+const UP: DVec3 = DVec3::new(0., 0.011_987_791, 0.999_928_144);
+
 #[test]
 fn both_seats_and_the_engine_controls_follow_their_commands() -> Result<(), TestError> {
     let asset = UsdAircraftAsset::builtin(BuiltinAirframe::N642sp)?;
@@ -335,25 +339,33 @@ fn both_seats_and_the_engine_controls_follow_their_commands() -> Result<(), Test
             },
             ..AirframeArticulation::default()
         };
-        for (seat, x) in [("Pilot", -0.229), ("Copilot", 0.234)] {
-            let pivot = DVec3::new(x, 0.410, 0.049);
+        for (seat, x) in [("Pilot", -0.232), ("Copilot", 0.231)] {
+            let pivot = DVec3::new(x, 0.474_348_951, 0.215_559_937);
             let wheel = pose(&asset, &art, &format!("/{seat}/ControlWheel"))?;
-            let rotated = wheel.transform_vector3(DVec3::Z);
+            let rotated = wheel.transform_vector3(UP);
             assert!(rotated.x * sign > 0.98);
             assert!(
                 wheel
                     .transform_point3(pivot)
-                    .abs_diff_eq(pivot - sign * DVec3::Y * 0.069, 1e-6)
+                    .abs_diff_eq(pivot - sign * FORWARD * 0.069, 1e-6)
             );
         }
+        // panel_controls.py keeps the torque tubes on the airframe at both stops.
+        for (side, y, sense) in [("Left", 0.92818, 1.), ("Right", 0.96818, -1.)] {
+            let pivot = DVec3::new(0., y, -0.438);
+            let pedal = pose(&asset, &art, &format!("/{side}Pedals/Charcoal"))?;
+            let angle = sense * sign * (0.048_f64 / 0.194).asin();
+            let expected = DMat4::from_translation(pivot)
+                * DMat4::from_rotation_x(angle)
+                * DMat4::from_translation(-pivot);
+            assert!(pedal.abs_diff_eq(expected, 1e-6));
+        }
         // The lower fascia rises 51 mm for a 7.5 mm forward offset.
-        let push = DVec3::new(0., 51., -7.5).normalize();
+        let push = (FORWARD * 51. - UP * 7.5).normalize();
         for (suffix, expected) in [
-            ("/LeftPedals/Charcoal", -DVec3::Y * sign * 0.048),
-            ("/RightPedals/Charcoal", DVec3::Y * sign * 0.048),
             ("/throttle_left/Yoke", push * power * 0.062),
             ("/mixture_left/Red", push * (1. - power) * 0.062),
-            ("/TrimPointer/Selector", -DVec3::Z * sign * 0.055),
+            ("/TrimPointer/Selector", -UP * sign * 0.055),
         ] {
             let shift = pose(&asset, &art, suffix)?.transform_point3(DVec3::ZERO);
             assert!(

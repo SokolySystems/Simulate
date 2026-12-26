@@ -25,17 +25,44 @@ def stations(low, high, edges):
         if edges and span > .034:
             first = start + (.015 if start == -.482 else .009)
             last = end - (.015 if end == .482 else .009)
-            out.extend(np.linspace(first, last, 1 + round((last - first) / .017)))
-        elif span > .021:
-            out.extend(np.linspace(start, end, 1 + round(span / .017))[1:-1])
+            out.extend(np.linspace(first, last, 1 + int(np.ceil((last - first) / .016))))
+        elif span > .020:
+            out.extend(np.linspace(start, end, 1 + int(np.ceil(span / .016)))[1:-1])
         out.append(end)
     return np.array(out)
 
 
-def grid(left, right, holes):
-    """Map a rectangular lattice onto the arched shoulders outside the apertures."""
+def sheet_courses(left, right, holes):
+    """Set courses through the display openings and conduit sleeves."""
     xs = stations(left, right, [x for hole in holes for x in hole[:2]])
     zs = stations(BOTTOM, .305, [z for hole in holes for z in hole[2:]])
+    if right > .367:
+        # Horizontal lands through the service plate crease.
+        zs = np.r_[np.linspace(BOTTOM,.17,15,endpoint=False),
+                   .17, .18, .188, .194, .202, np.linspace(.211,.305,8)]
+    if left < -.367:
+        # Ease the first line outboard of the main display.
+        xs[np.where(xs < -.367)[0][-1]] = -.378
+    # Punch both sheets for the sliding leads. Both bores share the
+    # same vertical course on the one-piece analogue fascia.
+    for centre in (-.231, .2387):
+        if not left < centre < right:
+            continue
+        port = (centre - .0065, centre + .0065, .0085, .0215)
+        for lines, limits in ((xs, port[:2]), (zs, port[2:])):
+            i = np.searchsorted(lines, np.mean(limits))
+            if not holes and lines is xs and centre < 0:
+                lines[i-2] = (lines[i-3] + limits[0]) * .5
+            lines[i-1:i+1] = limits
+            if np.min(np.diff(lines)) < .004:
+                raise ValueError("thin web around column fairlead")
+        holes = [*holes, port]
+    return xs, zs, holes
+
+
+def grid(left, right, holes):
+    """Map a rectangular lattice onto the arched shoulders outside the apertures."""
+    xs, zs, holes = sheet_courses(left, right, holes)
     x, z = np.meshgrid(xs, zs)
     keep = np.ones((len(zs) - 1, len(xs) - 1), dtype=bool)
     for a, b, c, d in holes:
@@ -56,31 +83,58 @@ def grid(left, right, holes):
     transition = np.clip((abs(x) - .367) / .060, 0, 1)
     weight = (z - BOTTOM) / (.305 - BOTTOM)
     x += np.sign(x) * (top_x - abs(x)) * np.clip((z - .095) / .21, 0, 1)
-    z += (top - .305) * (transition * weight + (1 - transition) * np.clip((z - .277) / .028, 0, 1))
+    z += (top - .305) * (transition * weight + (1 - transition) * np.clip((z - .280) / .025, 0, 1))
 
     # Relax the unpierced shoulders. The adjacent fuselage edges need
     # even spacing too, independent of the row heights around the bores.
-    outer = abs(xs) > .36701
-    for col in (0, -1):
-        if outer[col]:
-            z[:, col] = np.linspace(BOTTOM, z[-1, col], len(z))
-    # The outboard corner follows the inclined screw land. Set the
-    # boundary after spacing its vertical stations, before relaxation.
-    x += np.clip((x - .376) / .106, 0, 1) * np.interp(
-        z, [BOTTOM, .0, .087, .134, .188, .24], [.010, .012, .022, .026, .027, 0.])
+    outer = xs < -.36701
+    if outer[0]:
+        z[:, 0] = np.linspace(BOTTOM, .232, len(z))
+        rim = np.interp(z[:,0], [.083, .125, .156, .188, .21, .232],
+                        [.482, .488, .488, .482, .478, .465])
+        x[:,0] = -rim
+        x[-1,outer] = np.linspace(-.465,-.378,outer.sum())
+        z[-1,outer] = np.interp(-x[-1,outer],
+            [.374,.416,.450,.465],[.292,.274,.250,.232])
+    # Horizontal courses below the light avoid a fan of skinny cells
+    # at the lower screw. Retain the exact last aperture edge.
+    starboard = xs > .36701
+    if starboard.any():
+        # Use the outer column for the curved end up to the lamp.
+        # From there the top row turns inboard, without collapsing
+        # the last cells into a wedge at the crown.
+        x[-1,starboard] = np.linspace(.374,.483,starboard.sum())
+        z[-1,starboard] = np.interp(x[-1,starboard],
+            [.372,.391,.409,.428,.445,.457,.470,.483],
+            [.292,.285,.278,.267,.254,.243,.228,.211])
+        z[:,-1] = np.linspace(BOTTOM,.211,len(z))
+        x[:,-1] = shoulder_edge(z[:,-1])
+    free = (outer | starboard)[1:-1]
     for _ in range(20):
         for a in (x, z):
             mean = (a[2:, 1:-1] + a[:-2, 1:-1] + a[1:-1, :-2] + a[1:-1, 2:]) / 4
-            a[1:-1, 1:-1][:, outer[1:-1]] = mean[:, outer[1:-1]]
+            a[1:-1, 1:-1][:, free] = mean[:, free]
+    if starboard.any():
+        # Preserve a full 14 mm course under the last lamp land. Pure
+        # relaxation pinches the two triangles inside this bend.
+        z[-2, -2] = min(z[-2, -2], z[-1, -2] - .014)
     ids = np.arange(x.size).reshape(x.shape)
     corners = [v[keep] for v in (ids[:-1, :-1], ids[:-1, 1:], ids[1:, 1:], ids[1:, :-1])]
     # Choose the shorter diagonal where cells shear along the curved edge.
     a, b, c, d = corners
-    planar = np.stack([x.ravel(), z.ravel()], 1)
+    planar = np.stack([x.ravel(), setback(x.ravel(),z.ravel()), z.ravel()], 1)
     flip = np.linalg.norm(planar[a] - planar[c], axis=1) > np.linalg.norm(planar[b] - planar[d], axis=1)
     ordered = [np.where(flip, j, i) for i, j in zip(corners, [b, c, d, a])]
     used, faces = np.unique(triangles(*ordered), return_inverse=True)
     return np.stack([x.ravel()[used], np.zeros(len(used)), z.ravel()[used]], 1), faces
+
+
+def shoulder_edge(z):
+    """Edge through the starboard land and the drawn lip below the flutes."""
+    return np.interp(z, [BOTTOM, 0, .087, .134, .170, .180, .188, .202,
+                         .211, .226, .24, .2515, .266, .279, .286, .292],
+                     [.492, .494, .498, .501, .500, .497, .494, .488,
+                      .483, .472, .459, .448, .429, .408, .390, .372])
 
 
 def setback(x, z):
@@ -89,21 +143,60 @@ def setback(x, z):
     # At the lower screw row the sheet curves away from the pilot.
     # The legend strip sits on this fold, below the breaker plungers.
     heel = np.interp(x, [-.482, -.277, -.19], [.001, .002, 0.])
+    # The outboard end of the breaker tape lies flat. The last
+    # three stations turn forward at the joint beside the column.
+    heel += np.interp(x, [-.452, -.395, -.36, -.329, -.282, -.254, -.22, -.117, -.082],
+                      [0., .00095, .0015, .0026, .0029, .0021, .0025, .00192, 0.])
     left += heel * np.clip((.021 - z) / .019, 0., 1.)
     # The starboard sheet steps forward beside the rack. The lower row
     # and the column flange constrain the slope independently of the brow.
     blend = np.clip((.155 - z) / .090, 0, 1)
     shoulder = np.interp(x, [.1717, .172, .182, .422, .482],
                          [0., .00272, .00263, .00058, 0.])
-    return left + .053 * np.maximum(x - .172, 0) + shoulder * blend
+    # Form the return in the pierced sheet itself. Only the outer
+    # bend rolls aft over the shroud, preserving both drilled lands.
+    turn = np.interp(z, [.102, .134, .17, .18, .188, .194, .202, .211, .226, .251, .266, .279, .292],
+                     [.001, .011, .014, .014, .016, .019, .022, .024, .025, .025, .024, .021, .005])
+    span = np.interp(z, [.18, .194, .206, .226, .251, .266, .277, .292],
+                     [.012, .032, .053, .058, .056, .034, .006, .017])
+    t = np.clip(1 + (x - shoulder_edge(z)) / span, 0, 1)
+    # The lip clears the felt behind the lower screw but leaves the
+    # washer plane unbroken. Fade into the round above the label.
+    crease = np.interp(z, [.18, .188, .194, .202], [0, 1, 1, 0])
+    t = (1-crease)*t + crease*np.clip((x-.480)/.012, 0, 1)
+    # A shallow joggle along the lower land carries the screw row.
+    # The raised service label shares the turn of the blue plate.
+    land = np.interp(x, [.182, .222, .422, .482], [0., .00425, .00425, 0.])
+    land *= np.clip((.036-z)/.052, 0, 1)
+    seat = np.clip((x-.344)/.071,0,1)*np.interp(
+        z,[.002,.06,.105,.145,.18,.205],[0.,.003,.0044,.0049,.0061,0.])
+    # Raised land at the top of the column boss. The backing shares
+    # this draw so the washer is flush in both 0393 and 0416.
+    flange = .00245 * np.exp(-((x-.220)/.014)**2 - ((z-.076)/.018)**2)
+    return left + flange - turn*t*t*(3-2*t) + .053 * np.maximum(x - .172, 0) + shoulder * blend - land - seat
 
 
-def extrude(mesh, lattice, front, back):
+def extrude(mesh, lattice, front, back, joint_x=None):
     plane, faces = lattice
     plane = plane.copy()
     plane[:, 1] += setback(plane[:, 0], plane[:, 2])
+    # Bottom crease on the breaker side. The two nylon screw heads
+    # end at the seam with the inclined rail (0394, 0408 and 0410).
+    plane[:, 2] += .00272 * np.clip((-plane[:, 0] - .070)/.100, 0, 1) * np.clip(
+        (BOTTOM+.008-plane[:, 2])/.008, 0, 1)
+    # Short rolled hem at the base of the radio rack, visible over
+    # the power controls. Carry it through to the backing.
+    plane[:, 2] -= .0021 * np.clip((.080 - abs(plane[:, 0] - .012)) / .050, 0, 1) * np.clip(
+        (BOTTOM + .006 - plane[:, 2]) / .006, 0, 1)
+    # The filler below the transponder is narrower than the tray above.
+    # Keep the pressed step in depth and ease the joint back to the full
+    # rack width under the bezel. The sheet edge in 0411–0413 is X 168.6.
+    if joint_x is not None:
+        joint = np.isclose(plane[:, 0], joint_x)
+        plane[joint, 0] -= .0034 * np.clip((.046 - plane[joint, 2]) / .010, 0, 1)
+    depth = np.full(len(plane), back)
     mesh.add(plane + front * Y, faces)
-    mesh.add(plane + back * Y, faces[:, ::-1])
+    mesh.add(plane + depth[:, None] * Y, faces[:, ::-1])
     boundary = {}
     for triangle in faces:
         for a, b in zip(triangle, np.roll(triangle, -1)):
@@ -111,11 +204,12 @@ def extrude(mesh, lattice, front, back):
                 del boundary[b, a]
             else:
                 boundary[a, b] = None
-    levels = np.linspace(front, back, 1 + max(1, round((back - front) / .018)))
+    # The concealed returns are ruled from the pierced face to the
+    # back. Their ends already describe the whole extrusion.
     for a, b in boundary:
-        strip = plane[[b, a]][None, :, :] + levels[:, None, None] * Y
-        i = 2 * np.arange(len(levels) - 1)
-        mesh.add(strip, triangles(i, i + 1, i + 3, i + 2))
+        edge = plane[[b, a]]
+        strip = np.vstack((edge + front * Y, edge + depth[[b, a], None] * Y))
+        mesh.add(strip, [(0, 1, 3), (0, 3, 2)])
 
 
 def build(assembly, path, units):
@@ -132,5 +226,7 @@ def build(assembly, path, units):
     for left, right, name in bays:
         bores = [hole for hole in holes if left <= hole[0] < right]
         lattice = grid(left, right, bores)
-        extrude(part("Crackle" if name == "Rack" else "Panel", name), lattice, FRONT, .614)
-        extrude(part("Shroud"), lattice, .614, .703)
+        joint = right if name == "Rack" else left if left > 0 else None
+        face = part("Crackle" if name == "Rack" else "Panel", name)
+        extrude(face, lattice, FRONT, .614, joint)
+        extrude(part("Shroud"), lattice, .614, .620, joint)

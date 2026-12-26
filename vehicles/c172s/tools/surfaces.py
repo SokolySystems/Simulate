@@ -14,10 +14,12 @@ X, Y, Z = np.identity(3)
 # back to the finish colour once a pixel covers more than one pore.
 GRAIN_PITCH_M = {
     "DoorTrim": 0.00081,
+    "Headlining": .00046,
+    "ConsoleIvory": .00046,
+    "WeltGrey": .00023,
     "InstrumentInsert": 0.00052,
     "Shroud": 0.00075,
     "Yoke": 0.00045,
-    "Panel": 0.00042,
     "Liner": 0.00057,
     "WindowTaupe": 0.0008,
 }
@@ -33,65 +35,95 @@ RELIEF = {
     "Binding": ("tweed", .00105),
     "Runner": ("handled", .019),
     "Vinyl": ("leather", 0.013),
-    "HubLeather": ("leather", 0.004),
-    "Crackle": ("crackle", 0.0018),
+    "HubLeather": ("crackle", .00163),
+    "Panel": ("crackle", .00116),
+    "BlackGlass": ("handled", .035),
+    "DarkLCD": ("handled", .028),
+    "CastSleeve": ("handled", .006),
+    "Crackle": ("crackle", 0.00057),
     "Scuffed": ("handled", 0.030),
-    "Quilt": ("wrinkled", 0.017),
+    "Quilt": ("wrinkled", .057),
     "Pocket": ("leather", 0.015),
-    "FurBinding": ("shearling", 0.00125),
-    "Sheepskin": ("shearling", 0.00142),
-    "SeatPile": ("shearling", 0.00152),
+    "Pile": ("fleece", .0014),
+    "Sheepskin": ("shearling", 0.00096),
+    "SeatPile": ("shearling", 0.00098),
     "Speaker": ("tweed", 0.0018),
 }
 
 FINISHES = {
-    "Leather": ((0.302, 0.267, 0.241), 0.0, 0.31),
-    "PearlHide": ((.392, .358, .324), 0., .30),
+    "Headlining": ((.370, .366, .397), 0., .76),
+    "PaintedIvory": ((.765, .761, .748), 0., .43),
+    "RailPaint": ((.655, .649, .616), .025, .41),
+    "WeltGrey": ((.242, .224, .218), 0., .68),
+    "FrameGrey": ((.215, .205, .209), .03, .55),
+    "ConsoleIvory": ((.405, .398, .395), .0, .34),
+    "Pile": ((.266, .236, .219), 0., .93),
+    "PostVinyl": ((.633, .631, .572), 0., .30),
+    "Leather": ((.193, .174, .153), 0.0, .273),
+    "PearlHide": ((.435, .417, .402), 0., .44),
     "Piping": ((0.24, 0.224, 0.205), 0.0, 0.72),
-    "DoorTrim": ((0.477, 0.458, 0.427), 0.0, 0.62),
-    "Textile": ((0.264, 0.224, 0.193), 0.0, 0.93),
-    "Carpet": ((.039, .035, .031), 0., .94),
-    "Binding": ((.059, .054, .049), 0., .80),
-    "Slub": ((.222, .206, .177), 0., .90),
-    "Runner": ((.62, .60, .57), .63, .39),
-    "FurBinding": ((0.007, 0.006, 0.008), 0.0, 0.96),
-    "InlayYarn": ((0.180, 0.146, 0.123), 0.0, 0.90),
-    "Sheepskin": ((0.534, 0.494, 0.493), 0.0, 0.93),
-    "SeatPile": ((0.534, 0.494, 0.493), 0.0, 0.93),
-    "Liner": ((0.235, 0.234, 0.246), 0.0, 0.63),
+    "DoorTrim": ((.324, .310, .299), 0.0, 0.65),
+    "Textile": ((0.380, 0.322, 0.285), 0.0, 0.93),
+    "Carpet": ((.101, .091, .077), 0., .90),
+    "Insulation": ((.48, .32, .13), 0., .85),
+    "Sleeve": ((.58, .532, .431), .0, .58),
+    "Binding": ((.150, .125, .104), 0., .80),
+    "Slub": ((.58, .489, .37), 0., .90),
+    "Runner": ((.46, .441, .404), .63, .39),
+    "FurBinding": ((.255, .219, .186), 0., .88),
+    "InlayYarn": ((0.104, 0.075, 0.063), 0.0, 0.90),
+    "Sheepskin": ((.539, .482, .419), 0., .92),
+    "SeatPile": ((.539, .482, .419), 0., .92),
+    "Liner": ((.191, .187, .201), 0.0, 0.63),
     "WindowTaupe": ((0.264, 0.229, 0.215), 0.0, 0.52),
-    "Pocket": ((0.053, 0.066, 0.081), 0.0, 0.48),
+    "Pocket": ((.107, .118, .140), 0.0, 0.58),
     "Quilt": ((0.014, 0.015, 0.019), 0.0, 0.45),
-    "Speaker": ((0.038, 0.034, 0.033), 0.32, 0.62),
+    "Speaker": ((.030, .029, .031), 0.32, 0.62),
     "Scuffed": ((0.042, 0.041, 0.043), 0.28, 0.46),
+    "GrilleWire": ((.059, .054, .052), .29, .62),
+    "MachinedSteel": ((.78,.78,.76), .69, .265),
+    "BrightSteel": ((.94, .94, .93), .57, .156),
+    "TurnedNickel": ((.78, .773, .76), .64, .208),
+    "SwitchChrome": ((.81,.792,.74), .71, .18),
+    "BreakerCap": ((.041,.042,.049), .04, .28),
+    "BrownSteel": ((.092,.056,.049), .67, .245),
+    "HelixWire": ((.443, .389, .321), .24, .39),
+    "DrawnMetal": ((.67,.662,.642), .74, .237),
+    "Spiral": ((.021,.023,.029), .12, .24),
+    "CoilVinyl": ((.048,.049,.053), .06, .291),
+    "FlexNickel": ((.445,.437,.423), .44, .315),
     "BluedSteel": ((0.050, 0.048, 0.055), 0.83, 0.18),
-    "Alloy": ((0.272, 0.275, 0.282), 0.74, 0.34),
+    "Alloy": ((0.306, 0.322, 0.354), 0.51, 0.39),
     "Washer": ((0.201, 0.212, 0.228), 0.0, 0.43, 0.82),
     "Webbing": ((0.016, 0.015, 0.017), 0.0, 0.87),
-    "StrapWarp": ((0.280, 0.247, 0.224), 0.0, 0.80),
+    "StrapWarp": ((0.372, 0.348, 0.324), 0.0, 0.80),
     "Strap": ((0.241, 0.211, 0.192), 0.0, 0.80),
     "Radio": ((0.125, 0.131, 0.139), 0.06, 0.45),
-    "Panel": ((0.134, 0.144, 0.159), 0.03, 0.50),
+    "Panel": ((.159, .162, .179), .11, .44),
     "InstrumentInsert": ((0.150, 0.156, 0.156), 0.06, 0.68),
     "Retainer": ((0.094, 0.090, 0.088), 0.62, 0.33),
     "HorizonSky": ((0.072, 0.420, 0.820), 0.0, 0.58),
     "HorizonEarth": ((0.491, 0.203, 0.062), 0.0, 0.60),
     "Placard": ((0.663, 0.632, 0.522), 0.0, 0.62),
-    "Shroud": ((0.033, 0.036, 0.042), 0.0, 0.64),
-    "HardRubber": ((0.014, 0.015, 0.018), 0.0, 0.82),
+    "Shroud": ((0.036, 0.039, 0.046), 0.0, 0.75),
+    "HardRubber": ((.016, .017, .019), 0.0, 0.67),
     "Yoke": ((0.027, 0.030, 0.036), 0.0, 0.36),
     "Charcoal": ((0.055, 0.057, 0.061), 0.09, 0.46),
-    "Brushed": ((0.68, 0.70, 0.72), 0.88, 0.26),
+    "Brushed": ((0.76, 0.77, 0.78), 0.60, 0.40),
     "Fasteners": ((0.35, 0.347, 0.332), 0.37, 0.42),
     "Selector": ((0.735, 0.702, 0.616), 0.0, 0.43),
     "Red": ((0.73, 0.027, 0.015), 0.0, 0.37),
     "FuelCapRed": ((0.56, 0.022, 0.018), 0.04, 0.22),
-    "DarkLCD": ((0.002, 0.0025, 0.0035), 0.0, 0.115),
-    "BlackGlass": ((0.022, 0.026, 0.032), 0.0, 0.045, 0.09),
-    "Crackle": ((0.016, 0.017, 0.021), 0.04, 0.41),
-    "Vinyl": ((0.015, 0.016, 0.020), 0.0, 0.55),
-    "HubLeather": ((0.024, 0.025, 0.030), 0.0, 0.48),
-    "BlackGloss": ((0.009, 0.010, 0.013), 0.0, 0.21),
+    "DarkLCD": ((0.003, 0.005, 0.008), .14, .091),
+    "BlackGlass": ((.027, .042, .056), .12, .082, .12),
+    "Crackle": ((.037, .038, .040), 0.04, 0.46),
+    "Vinyl": ((0.024, 0.026, 0.032), 0.0, 0.64),
+    "HubLeather": ((.046, .042, .039), .025, .366),
+    "WheelEnamel": ((.012, .0115, .012), .055, .155),
+    "SwitchHead": ((.025, .025, .026), .045, .245),
+    "CastSleeve": ((.72, .718, .711), .49, .30),
+    "RimNickel": ((.74, .735, .71), .84, .17),
+    "BlackGloss": ((.014, .016, .021), 0.0, 0.21),
     "Carrier": ((0.38, 0.435, 0.52), 0.18, 0.40),
     "Nylon": ((0.52, 0.54, 0.56), 0.0, 0.35),
     "Ivory": ((0.80, 0.76, 0.66), 0.0, 0.39),
@@ -100,7 +132,11 @@ FINISHES = {
     "Blue": ((0.017, 0.25, 0.61), 0.0, 0.33),
     "Yellow": ((0.73, 0.62, 0.09), 0.17, 0.36),
     "CompassBrown": ((0.072, 0.046, 0.039), 0.0, 0.44),
-    "LampStrip": ((0.92, 0.91, 0.87), 0.0, 0.35),
+    "LockRod": ((.31, .185, .104), .66, .38),
+    "Bone": ((.64, .584, .49), .02, .365),
+    "Cup": ((.32, .331, .354), .09, .41),
+    "SteelNut": ((.275,.239,.203), .77, .345),
+    "LampStrip": ((0.156, 0.179, 0.216), 0.05, 0.44),
     "DisplayOff": ((0.009, 0.018, 0.026), 0.04, 0.19),
     "GlazingRubber": ((0.093, 0.082, 0.078), 0.0, 0.41),
     "DoorSeal": ((0.083, 0.095, 0.105), 0.0, 0.61),
@@ -109,8 +145,11 @@ FINISHES = {
     "Tread": ((0.024, 0.025, 0.027), 0.0, 0.86),
     "Sidewall": ((0.034, 0.036, 0.040), 0.0, 0.60),
     "Forging": ((0.58, 0.59, 0.61), 0.82, 0.30),
-    "Oxide": ((0.09, 0.08, 0.075), 0.65, 0.50),
-    "AnodizedBlack": ((0.032, 0.035, 0.040), 0.40, 0.30),
+    "Oxide": ((.163, .113, .087), .44, .46),
+    "AnodizedBlack": ((0.036, 0.037, 0.050), 0.28, 0.45),
+    # Dull nickel plate on handled parts has a substantial diffuse return in 0407/08.
+    "PolishedRod": ((.91, .91, .92), .57, .15),
+    "SatinNickel": ((.645, .622, .582), .31, .39),
     "Chrome": ((0.84, 0.86, 0.88), 0.96, 0.10),
     "Brass": ((0.68, 0.53, 0.25), 0.88, 0.26),
     "AlertGreen": ((.105, .222, .038), .1, .17),
@@ -119,8 +158,9 @@ FINISHES = {
     "WhiteJewel": ((0.55, 0.54, 0.50), 0.08, 0.14),
     # Translucent finishes: (diffuse_rgb, metallic, roughness, opacity).
     "CoverGlass": ((0.86, 0.90, 0.92), 0.0, 0.04, 0.085),
-    "VisorRail": ((0.071, 0.043, 0.056), 0.68, 0.26),
-    "VisorTint": ((0.0015, 0.0035, 0.0030), 0.0, 0.10, 0.958),
+    "VisorRail": ((0.092, 0.058, 0.073), 0.46, 0.28),
+    "VisorBevel": ((.025, .033, .034), .06, .18),
+    "VisorTint": ((0.0015, 0.0035, 0.0030), 0.0, 0.10, 0.95),
 }
 
 
@@ -186,7 +226,7 @@ def smooth_curve(knots, count, samples_per_seg=12, alpha=0.5):
     return resample_polyline(catmull_rom(knots, samples_per_seg, alpha, closed=False), count)
 
 
-def retaining_screw(part, p, normal=-Y, radius=0.0032):
+def retaining_screw(part, p, normal=-Y, radius=0.0032, *, seated=False):
     """Bevelled pan-head retaining screw with grommet collar and recessed cross slot."""
     n = unit(np.asarray(normal, dtype=float))
     p = np.asarray(p, dtype=float)
@@ -194,7 +234,7 @@ def retaining_screw(part, p, normal=-Y, radius=0.0032):
         p,
         n,
         [(-0.008, radius * 1.12), (0.0005, radius * 1.18), (0.0014, radius * 1.05)],
-        16,
+        12 if seated else 16, seated=seated,
     )
     part("Fasteners").revolve(
         p,
@@ -295,17 +335,20 @@ def rounded(width, height, radius, segments):
     return np.vstack(arcs)
 
 
-def window_frame(mesh, centre, width, height, radius, window, offset, depth, bevel, x=0):
+def window_frame(mesh, centre, width, height, radius, window, offset, depth, bevel, x=0, lip_left=0.):
     """Rolled outside edge and splayed inner lip, with flat front and rear lands."""
-    def ring(w, h, r, projection, shift=0):
+    def ring(w, h, r, projection, shift=0, land=0.):
         u, v = rounded(w, h, r, 6).T
-        return centre - projection * Y + np.outer(u, X) + np.outer(v + shift, Z)
+        # Extra roll at the left cheek of the lower radio stack.
+        cheek = land * np.clip(-u / (w*.47),0.,1.)
+        return (centre + np.outer(.45*cheek - projection,Y) + np.outer(u-.54*land,X)
+                + np.outer(v+shift+.40*land,Z))
 
-    outer = [ring(width, height, radius, 0)]
+    outer = [ring(width, height, radius, 0, land=lip_left)]
     for angle in np.linspace(0, np.pi / 2, 6):
         s = bevel * (1 - np.cos(angle))
         p = depth - bevel * (1 - np.sin(angle))
-        outer.append(ring(width - 2 * s, height - 2 * s, radius - s, p))
+        outer.append(ring(width - 2 * s, height - 2 * s, radius - s, p, land=lip_left))
     w, h = window
     r = min(0.003, h * 0.3)
     lip = ((bevel, depth), (0.25 * bevel, depth - 0.5 * bevel), (0, depth - bevel), (0, 0))
@@ -354,8 +397,10 @@ class Mesh:
         self.normals.append(normals)
         self.count += len(points)
 
-    def loft(self, loops, closed=False, caps=True):
+    def loft(self, loops, closed=False, caps=True, *, buried=None):
         """Join equal sections. Loops wind counter-clockwise looking down the axis."""
+        if buried is not None and (buried not in (0, -1) or closed or not caps):
+            raise ValueError("A buried rim must be an end of a capped loft")
         loops = np.array(loops)
         count, n, _ = loops.shape
         rings = np.arange(count * n).reshape(count, n)
@@ -376,10 +421,22 @@ class Mesh:
                 volume += np.sum(tip.mean(axis=0) * np.cross(tip, np.roll(tip, -1, axis=0)))
             if volume <= 0:
                 raise ValueError("inward or flat loft")
-        self.add(loops, faces)
+        if buried is not None:
+            # Share the rim with the hidden cap inside the supporting solid.
+            # Retain the hard split around the opposite, exposed face.
+            rim = rings[buried]
+            if buried == 0:
+                rim = rim[::-1]
+            fan = np.column_stack((np.full(n, loops.size//3), rim, np.roll(rim, -1)))
+            self.add(np.vstack((loops.reshape(-1, 3), loops[buried].mean(axis=0))),
+                     np.vstack((faces, fan)))
+        else:
+            self.add(loops, faces)
         if caps and not closed:
-            self.cap(loops[0, ::-1])
-            self.cap(loops[-1])
+            if buried != 0:
+                self.cap(loops[0, ::-1])
+            if buried != -1:
+                self.cap(loops[-1])
 
     def brow(self, loops, *, hard_sides=False):
         """Bridge paired edges along the ends of an arched band, avoiding fan overlaps."""
@@ -408,7 +465,7 @@ class Mesh:
             np.stack((np.full(n, n), indexes, (indexes + 1) % n), axis=1),
         )
 
-    def box(self, center, size, radius=0.0, segments=2, axes=(X, Y, Z), bevel=0.0):
+    def box(self, center, size, radius=0.0, segments=2, axes=(X, Y, Z), bevel=0.0, *, seated=False):
         """Rounded in the first / third axes with an optional rolled front and back lip."""
         x, y, z = axes
         w, d, h = size
@@ -430,14 +487,15 @@ class Mesh:
             self.cap(loops[0][::-1])
             self.cap(loops[-1])
         else:
-            self.loft(loops)
+            self.loft(loops, buried=-1 if seated else None)
 
-    def revolve(self, center, axis, profile, n=24, closed=False):
+    def revolve(self, center, axis, profile, n=24, closed=False, *, seated=False):
         """A lathed solid or annulus from ordered (axial, radial) pairs."""
         u, v, w = frame(axis)
         c, s = circle(n)
         rim = np.outer(c, u) + np.outer(s, v)
-        self.loft([center + w * offset + rim * radius for offset, radius in profile], closed)
+        self.loft([center + w * offset + rim * radius for offset, radius in profile], closed,
+                  buried=0 if seated else None)
 
     def bar(self, start, end, radius, n=12, tip=None):
         delta = np.subtract(end, start)
@@ -512,10 +570,22 @@ class Mesh:
         self.add(points, triangles(k, k + n, nxt + n, nxt))
         return points
 
-    def write(self, mesh):
+    def write(self, mesh, crease=False):
         pts = np.vstack(self.points).astype(np.float32)
         faces = np.vstack(self.faces)
         normals = np.vstack(self.normals).astype(np.float32)
+        if crease:
+            # At a tight return the material turns through more than a
+            # right angle. Give the back of the fold its own normal, with
+            # the exact same position so the welded seam stays closed.
+            a, b, c = pts[faces].transpose(1, 0, 2)
+            face = unit(np.cross(b-a, c-a))
+            i, j = np.nonzero(np.einsum("ik,ijk->ij",face,normals[faces]) <= .01)
+            if len(i):
+                extra = pts[faces[i,j]]
+                faces[i,j] = len(pts) + np.arange(len(i))
+                pts = np.vstack((pts, extra))
+                normals = np.vstack((normals, face[i])).astype(np.float32)
         mesh.CreatePointsAttr(Vt.Vec3fArray.FromNumpy(pts))
         mesh.CreateNormalsAttr(Vt.Vec3fArray.FromNumpy(normals))
         mesh.SetNormalsInterpolation("vertex")
@@ -527,23 +597,95 @@ class Mesh:
         mesh.CreateSubdivisionSchemeAttr("none")
 
 
-def finish(stage, name):
+# White-relative medians from low-contrast patches in at least two views.
+# Key by finish and component so e.g. the seat and headrest hides can
+# have different dyes without changing grain, gloss, or the batched mesh.
+CABIN_COLOURS = {
+    ("Runner", "Rails"): (.64, .647, .648),
+    ("Fasteners", "Fasteners"): (.45, .441, .421),
+    ("AnodizedBlack", "SelectorPlate"): (.042, .0415, .041),
+    ("Runner", "TrackLip"): (.66, .66, .63),
+    ("Carpet", "PortEdging"): (.19, .173, .157),
+    ("Scuffed", "MatLip"): (.308, .287, .276),
+    ("Scuffed", "HeelMats"): (.223, .207, .19),
+    ("Scuffed", "MatRibs"): (.256, .231, .218),
+    ("Scuffed", "ToeBoard"): (.121, .110, .091),
+    ("BlackGloss", "Microphone"): (.018, .021, .027),
+    ("Carpet", "Carpet"): (.197, .180, .162),
+    ("Carpet", "SillRiser"): (.135, .121, .106),
+    ("Crackle", "Crackle"): (.088, .089, .090),
+    ("Crackle", "LeftReturn"): (.061, .062, .064),
+    ("Crackle", "RightReturn"): (.061, .062, .064),
+    ("Crackle", "PaddedLip"): (.0662, .0679, .0696),
+    ("Crackle", "Pedestal"): (.079, .080, .083),
+    ("Crackle", "SwitchStrip"): (.0775, .0765, .0755),
+    ("WindowTaupe", "WindowRubber"): (.402, .377, .359),
+    ("WindowTaupe", "QuarterTrim"): (.389, .364, .339),
+    ("WindowTaupe", "BacklightTrim"): (.389, .364, .339),
+    ("WindowTaupe", "ArmShelf"): (.303, .291, .278),
+    ("DoorTrim", "DoorCards"): (.337, .321, .305),
+    ("DoorTrim", "WindowLedge"): (.244, .236, .224),
+    ("DoorTrim", "DoorTrim"): (.332, .334, .344),
+    ("Pocket", "SlipPockets"): (.126, .125, .140),
+    ("Pocket", "SlipSeams"): (.117, .134, .157),
+    ("Pocket", "MapPockets"): (.188, .190, .213),
+    ("Pocket", "Piping"): (.157, .179, .218),
+    ("Retainer", "WornEdges"): (.22, .205, .174),
+    ("DoorTrim", "KickWall"): (.398, .390, .397),
+    ("Pocket", "KickPlate"): (.082, .096, .134),
+    ("Quilt", "Firewall"): (.041, .041, .05),
+    ("DoorTrim", "FireLiner"): (.637, .603, .524),
+    ("Scuffed", "Pads"): (.182, .166, .149),
+    ("Scuffed", "Heel"): (.12, .111, .103),
+    ("Scuffed", "Charcoal"): (.127, .116, .100),
+    ("Tread", "HeelRibs"): (.126, .112, .092),
+    ("DoorTrim", "Glovebox"): (.584, .482, .358),
+    # The black carrier is the same 14/255 sRGB as the dial atlas background.
+    ("HardRubber", "Breakers/LabelStrips"): (.00439, .00439, .00439),
+    ("HardRubber", "Trim/HardRubber"): (.008, .010, .011),
+    ("HardRubber", "Lining/HardRubber"): (.010, .010, .009),
+    ("Leather", "Headrests"): (.466, .428, .425),
+    ("Leather", "Leather"): (.714, .642, .625),
+    ("Liner", "Console"): (.202, .202, .228),
+    ("Liner", "Liner"): (.148, .149, .151),
+}
+
+
+# One roughness per crackle substrate. The carrier, switch strip and
+# soft lower lip share the grain recipe but have different finishes.
+CABIN_ROUGHNESS = {
+    ("Scuffed", "Pads"): .335,
+    ("Runner", "Rails"): .245,
+    ("Fasteners", "Fasteners"): .255,
+    ("Crackle", "Crackle"): .4895,
+    ("Crackle", "SwitchStrip"): .4893,
+    ("Crackle", "PaddedLip"): .4874,
+}
+
+
+def finish(stage, name, component=""):
     """Bind an existing finish or create its linear UsdPreviewSurface once."""
     path = "/C172/Materials/Mat" + name
+    colour = None
+    if "/Cabin/" in component:
+        key = component.rsplit("/", 2 if name == "HardRubber" else 1)[1:]
+        colour = CABIN_COLOURS.get((name, "/".join(key)))
+        if colour is not None:
+            path += "_" + "_".join(key)
     if not stage.GetPrimAtPath(path) and name in FINISHES:
         spec = FINISHES[name]
         rgb, metal, rough = spec[:3]
+        if colour is not None:
+            rough = CABIN_ROUGHNESS.get((name, "/".join(key)), rough)
         opacity = spec[3] if len(spec) > 3 else None
         material = UsdShade.Material.Define(stage, path)
         shader = UsdShade.Shader.Define(stage, path + "/PreviewSurface")
         shader.CreateIdAttr("UsdPreviewSurface")
         inputs = [
-            ("diffuseColor", Sdf.ValueTypeNames.Color3f, Gf.Vec3f(*rgb)),
+            ("diffuseColor", Sdf.ValueTypeNames.Color3f, Gf.Vec3f(*(colour or rgb))),
             ("metallic", Sdf.ValueTypeNames.Float, metal),
             ("roughness", Sdf.ValueTypeNames.Float, rough),
         ]
-        if name == "LampStrip":
-            inputs.append(("emissiveColor", Sdf.ValueTypeNames.Color3f, Gf.Vec3f(.74, .73, .69)))
         if opacity is not None:
             inputs.append(("opacity", Sdf.ValueTypeNames.Float, opacity))
         for key, ty, value in inputs:
@@ -605,16 +747,19 @@ class Assembly:
             mesh = UsdGeom.Mesh.Define(self.stage, path)
             prim = mesh.GetPrim()
             UsdShade.MaterialBindingAPI.Apply(prim)
-            prim.CreateRelationship("material:binding").SetTargets([finish(self.stage, material)])
+            prim.CreateRelationship("material:binding").SetTargets([finish(self.stage, material, path)])
             prim.CreateAttribute("sim:partRole", Sdf.ValueTypeNames.Token).Set(role)
             # Keep sub-millimetre detail in the shadow geometry, without
             # tracing a separate irradiance sample for each facet.
-            detail = ("/Knurls", "/Fasteners", "/Washer", "/Weave", "/TrackHoles", "/YarnEnds", "/WearLines", "/Polish")
+            detail = ("/Knurls", "/Fasteners", "/Washer", "/Weave", "/TrackHoles")
             if role in ("cabin_interior", "cockpit_control") and name.endswith(detail):
                 prim.CreateAttribute("sim:omitCabinLight", Sdf.ValueTypeNames.Bool).Set(True)
-                prim.CreateAttribute("sim:omitOcclusion", Sdf.ValueTypeNames.Bool).Set(True)
-            if name.endswith(("/BackNap", "/ApronNap")):
-                prim.CreateAttribute("sim:omitCabinLight", Sdf.ValueTypeNames.Bool).Set(True)
+            # The smooth liner receives the window and bounce trace.
+            # Skip the separate short-ray estimate on this receiver.
+            # It mottles the broad pressed fields in the preview, while
+            # the traced cabin shader already uses its own shelter term.
+            # The shell still casts shadows and contributes to bounces.
+            if name == "Cabin/Lining/Headliner":
                 prim.CreateAttribute("sim:omitOcclusion", Sdf.ValueTypeNames.Bool).Set(True)
             if material in GRAIN_PITCH_M:
                 prim.CreateAttribute("sim:grainPitchM", Sdf.ValueTypeNames.Float).Set(
@@ -628,8 +773,21 @@ class Assembly:
                 uv = UsdGeom.PrimvarsAPI(prim).CreatePrimvar(
                     "st", Sdf.ValueTypeNames.TexCoord2fArray, "vertex"
                 )
-                ink = panel_print.edges(name, label, source.points[0]) if label else None
+                supports = []
+                ink = panel_print.edges(name, label, source.points[0], supports) if label else None
                 full = [(0, 1), (1, 1), (1, 0), (0, 0)]
+                if supports:
+                    a, b, _, d = source.points[0]
+                    source = Mesh()
+                    # The atlas measures its aspect from four extremities.
+                    # A narrow first character (INST) cannot size a whole line.
+                    uv_points = np.vstack(supports)
+                    corners = [np.argmin(np.linalg.norm(uv_points-p, axis=1)) for p in full]
+                    order = corners + [i for i in range(len(uv_points)) if i not in corners]
+                    full = uv_points[order]
+                    quads = np.argsort(order).reshape(-1, 4)
+                    source.add([a + u*(b-a) + (1-v)*(d-a) for u, v in full],
+                               triangles(*quads.T))
                 uv.Set(full if ink is not None else self.uvs.get(name, full))
                 if label:
                     prim.CreateAttribute("sim:placard", Sdf.ValueTypeNames.String).Set(label)
@@ -649,7 +807,7 @@ class Assembly:
             if name in self.origins:
                 UsdGeom.XformCommonAPI(prim).SetTranslate(Gf.Vec3d(*self.origins[name]))
             controls(prim, joints)
-            source.write(mesh)
+            source.write(mesh, crease=role in ("cabin_interior", "cockpit_control"))
             spec = FINISHES.get(material)
             if role == "cabin_glass" or (spec is not None and len(spec) > 3 and spec[3] < 1.0):
                 mesh.CreateDoubleSidedAttr(True)
