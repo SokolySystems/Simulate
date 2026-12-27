@@ -26,7 +26,7 @@ def document_sleeves(part):
     # Four corners in order from the near end of the opening, clockwise
     # as seen from the seat. The returns taper into the kick plate below.
     outlines = [
-        [(-437, 337, -328), (-430, 606, -286), (-425, 674, -528), (-439, 358, -535)],
+        [(-434, 329, -324.5), (-430, 613, -281.5), (-425, 674, -528), (-438, 355, -534)],
         [(-439, 550, -282), (-432, 864, -227), (-421, 922, -480), (-433, 653, -538)],
     ]
     for corners in outlines:
@@ -35,7 +35,7 @@ def document_sleeves(part):
         for t in np.linspace(0., 1., 17):
             curve = np.sin(np.pi * t)
             bow = .012 * curve * X
-            upper = (1-t)*a + t*b + bow - .005 * curve * Z
+            upper = (1-t)*a + t*b + bow - .0035 * curve * Z
             bottom = (1-t)*d + t*c + bow
             fold = np.exp(-((t-.13)/.103)**2)
             shoulder = .83*upper + .17*bottom + X*(.003+.005*fold)
@@ -103,13 +103,23 @@ def pocket(part, side):
     axes = (Y, -X, Z)
     if side < 0:
         document_sleeves(part)
+        # A folded gusset carries the hem down to the two corner studs.
+        gusset = PEDAL + np.array([[-.434,.330,-.326], [-.428,.341,-.363],
+                                   [-.428,.343,-.412], [-.431,.361,-.526]])
+        part("Pocket", "SlipSeams").sweep(gusset, 1., X,
+                    section=rounded(.005, .022, .002, 2))
+        part("Thread", "WeltSeam").sweep(gusset+.00255*X+.006*Y, .00029, X, 4)
+        # The pale bead is visible between the gusset and the threshold.
+        part("DoorTrim", "PocketReturn").sweep(PEDAL + np.array([
+            [-.452, .311, -.355], [-.446, .311, -.412], [-.436, .322, -.492],
+            [-.428, .341, -.555], [-.424, .356, -.570]]), .0095, X, 12)
         for y in (.344, .62):
             part("Pocket").box(PEDAL + (-.452, y, -.418), (.025, .016, .199), .009, 4, axes, .004)
             # The near fasteners flank the angled end of the document
             # flap. Both heads sit outside the stitched sleeve (0406).
-            ends = ((y, -.324), (y, -.533)) if y > .5 else ((.330, -.326), (.355, -.527))
+            ends = ((y, -.324), (y, -.533)) if y > .5 else ((.328, -.325), (.357, -.524))
             for at, z in ends:
-                p = PEDAL + [-.428 if y > .5 else -.434, at, z]
+                p = PEDAL + [-.428 if y > .5 else -.427, at, z]
                 part("Pocket").bar(PEDAL + [-.448, y, z], p, .008, 10)
                 part("Alloy").revolve(p, X, [(0, .007), (.002, .007), (.003, .005)], 16)
                 part("Brass").bar(p + .003 * X, p + .0035 * X, .003, 16)
@@ -125,7 +135,7 @@ def floor_outlet(part, side):
             380.1, 668.9, -550.8, 61.7, 21.2, -5.8, 3.1, 1.3, 6.1, 7.5)
     else:
         x, y, z, w, h, dx, lean, rake, lip, stud = (
-            371.6, 667.4, -547.5, 56.2, 22.4, 3., 2.5, 2.2, 1.8, 1.5)
+            374.6, 663.4, -549.5, 56.2, 22.4, 3., 2.5, 2.2, 1.8, 1.5)
 
     def front(u, v):
         return PEDAL + .001 * np.array([side * (x + u * dx + v * lean), y + u * w + v * rake, z + v * h])
@@ -165,12 +175,22 @@ def floor_outlet(part, side):
         folds.append(PEDAL + .001 * np.vstack([loop, loop[::-1] + side * 3 * X])[::side])
     part("Carpet").brow(folds, hard_sides=True)
     if side < 0:
-        edge = PEDAL + np.array([[-407, 363, -505], [-410, 425, -518], [-411, 544, -530],
+        edge = PEDAL + np.array([[-407, 357, -498], [-410, 425, -508], [-411, 544, -515],
                          [-411, 592, -525], [-407, 639, -517], [-402, 744, -508]]) * .001
         part("Carpet", "CarpetReturn").loft([
             [p, p - .012 * X, p - .012 * X - .048 * Z, p + .023 * X - .067 * Z][::-1]
             for p in edge])
-        part("Binding", "CarpetWelt").sweep(edge, .0026, X, 8)
+        part("Carpet", "CarpetWelt").sweep(edge, .0018, X, 8)
+        # Loose fibres above the exposed lip in 0406. The return
+        # behind the card is fully buried once the two hems meet.
+        rng = np.random.default_rng(4018)
+        for _ in range(17):
+            k = rng.integers(0, 3)
+            p = edge[k] + rng.random()*(edge[k+1]-edge[k]) + .001*Z
+            v = rng.uniform(-.021, .021)*Y
+            h = rng.uniform(.002, .012)*Z
+            part("Slub", "Fray").sweep([p, p+.001*X+v+h,
+                p+.003*X+1.5*v+.52*h, p+.004*X+1.95*v-.003*Z], .00024, X, 4)
         retaining_screw(part, edge[0] + .011 * Y - .025 * Z + .008 * X, X, .004, seated=True)
 
 
@@ -213,7 +233,7 @@ def cradle(part, c, along, radial):
     p = c + .067 * along
     part("AnodizedBlack").revolve(p, along, [(-.009, .0367), (.009, .0367), (.009, .0337), (-.009, .0337)], 32, True)
     latch = p - .026 * X + .030 * radial + .004 * Y
-    part("Brushed").box(latch, (.016, .023, .006), .002, 2, bevel=.001)
+    part("Brushed").box(latch, (.020, .024, .006), .005, 3, bevel=.001)
     part("Retainer").bar(latch, latch + .005 * Z, .003, 8)
     part("Brushed").bar(latch - .009 * along, latch + .009 * along, .004, 16)
     for edge in (-.007, .007):
@@ -325,7 +345,8 @@ def discharge_head(part, valve, c, along, radial):
         part("FuelCapRed", "Bottle").bar(lug - .014 * side * X, lug + .006 * side * X, .009, 14)
         part("Brushed").bar(lug + .006 * side * X, lug + .008 * side * X, .004, 12)
     part("Alloy").sweep(smooth_curve([valve + .015 * X + .015 * Y + .009 * Z,
-        valve + .021 * X + .014 * Z, valve + .045 * X - .021 * Y + .010 * Z,
+        valve + .021 * X + .014 * Z, valve + .049 * X - .018 * Y + .010 * Z,
+        valve + .044 * X - .050 * Y + .005 * Z,
         c + .039 * X + .067 * Y], 14), .005, Z, 8)
 
 
@@ -356,7 +377,7 @@ def bead(part, p, q, radius):
     """Only the crown of the thin wire wrap stands proud of the black hose."""
     axis = unit(q - p)
     across = unit(np.cross(axis, X))
-    angle = np.arange(10) * (np.pi / 5)
+    angle = np.arange(8) * (np.pi / 4)
     rim = radius * (np.outer(np.cos(angle), across) + np.outer(np.sin(angle), np.cross(axis, across)))
     part("HelixWire", "DuctRibs").loft([p + rim, p + rim + .0012*axis])
 
@@ -425,7 +446,7 @@ def linkage(part):
     rng = np.random.default_rng(406)
     rim = []
     for x in np.linspace(-.440, -.006, 65):
-        z = -.159 + .002 * np.sin(82 * x) + rng.uniform(-.004, .004)
+        z = -.155 + .0015 * np.sin(82 * x) + rng.uniform(-.0028, .0028)
         rim.append([(x, .956, z + .008), (x, .943, z + .005), (x, .947, z - .007), (x, .959, z - .005)])
     part("Insulation", "FoamEdge").loft(FIRE + rim)
     for x in (-.412, -.150, -.054):
@@ -436,8 +457,8 @@ def linkage(part):
         part("LinkGrey").box(base+.004*Z, (.088, .012, .006), .002, 2)
     part("LinkGrey").bar(FIRE + (-.426, .941, -.143), FIRE + (-.013, .941, -.143), .003)
     for path in ([(-.374, .904, -.22), (-.381, .874, -.183), (-.393, .834, -.122),
-                  (-.401, .795, -.051)], [(-.415, .898, -.239), (-.422, .861, -.193),
-                                        (-.431, .822, -.162), (-.476, .784, -.166)]):
+                  (-.401, .795, -.051)], [(-.415, .898, -.222), (-.422, .861, -.184),
+                                        (-.436, .822, -.170), (-.476, .784, -.183)]):
         path = smooth_curve(PEDAL + path, 41)
         part("HardRubber", "Ducts").sweep(path, .0213, X, 14)
         for p, q in zip(path[::2], path[1::2]):
@@ -477,16 +498,16 @@ def linkage(part):
     part("BluedSteel").bar(hub - .011 * Y, hub - .047 * X - .011 * Y - .042 * Z, .012)
     scissor(part, hub)
     pulley_drive(part, hub)
-    part("Alloy").bar(hub - .051 * Z, hub - .051 * Z + .134 * X, .0017, 8)
+    part("SatinNickel").bar(hub - .051 * Z, hub - .051 * Z + .134 * X, .002, 8)
     part("Alloy").bar(hub + .032 * X - .041 * Z, hub + .153 * X + .056 * Z, .001, 8)
-    part("Oxide").bar(PEDAL + (-.2542, .872, -.2255), PEDAL + (-.217, .812, -.535), .0021, 10)
+    part("LinkGrey").bar(PEDAL + (-.2542, .872, -.2255), PEDAL + (-.213, .812, -.535), .0021, 10)
 
 
 def pulley_drive(part, hub):
     """Short exposed chain run, bent cheek plate and cable guides visible in 0406."""
     pulley = part("BluedSteel", "SheaveCheek")
     pulley.box(hub - .021 * Y - .029 * X - .030 * Z,
-               (.047, .004, .053), .007, 4, bevel=.001)
+               (.043, .004, .053), .007, 4, bevel=.001)
     part("Brushed", "HubWasher").bar(hub - .016*Y, hub - .023*Y, .0056, 14)
     part("SwitchChrome", "AxleNut").revolve(hub - .023*Y, -Y, [
         (0., .0044), (.0032, .0044), (.0038, .0036)], 6)
@@ -610,16 +631,9 @@ def carpet_edges(part):
     section(part("Carpet", "PortEdging"), edge)
     line = edge[:, 0] + .003 * X
     part("Binding", "PortCord").sweep(line, .003, X, 8)
-    rng = np.random.default_rng(4018)
-    for _ in range(15):
-        p = line[1] + rng.uniform(.08, .98) * (line[2] - line[1])
-        p += .002 * X
-        v = rng.uniform(-.016, .016) * Y
-        part("Slub", "Fray").sweep([p, p + .001*X + v + .004*Z,
-                                      p + .004*X + 1.7*v - .005*Z], .00023, X, 4)
     # Hold the carpet against the rail foot with a thin folded tuck.
     for side in (-1, 1):
-        for offset in (.1275, .4147):
+        for offset in (.1195 if side < 0 else .126, .409):
             rise = (.001 if side < 0 else .0015) if offset < .2 else .0084
             centre = PEDAL + (side * offset, -.040, -.577 + rise)
             for sign in (-1, 1):

@@ -142,6 +142,8 @@ def padding(part):
             lift = seat*r*r*(3-2*r) + 6*t*(1-t)
             # A deeper skirt drops to the lamp channel on the straight.
             skirt = 10*np.clip(1-abs(x)/440, 0, 1) if not outer else 0.
+            # Relieve the underside where the lamp rail crosses the display.
+            skirt *= np.interp(x, [-265, -175, -55, 5, 90], [1., .23, .10, .37, 1.])
             # The inside of the end pad narrows over the lower screw.
             relief = 6 * t*t * np.clip((x-437)/42, 0, 1)
             relief += 8 * np.clip((x-442)/40, 0, 1) * np.sin(np.pi*t)
@@ -200,17 +202,35 @@ def lamps(part):
                   (-220, 634, 419), (0, 634, 420), (220, 634, 419),
                   (330, 636, 420.6), (393, 638, 411.6), (436, 642, 394.4)], 5)
     rail[:, 2] += np.interp(rail[:, 0], [-436, 50, 140, 300, 436], [0, 0, 2.6, 3.2, .7])
-    part("Carrier").sweep(.001*rail, 1, Y, section=rounded(.017, .011, .003, 3))
+    # The aluminium crown rises above the front of the diffuser in
+    # 0411. Leave the lens seat and last vane at their measured heights.
+    carrier = rail.copy()
+    carrier[:, 2] += np.interp(rail[:, 0], [0, 115, 225, 372], [0, 3.5, 2.8, 0])
+    # Fair the channel around the underside of the roll. At the
+    # transition above the radio stack the top was buried in the hide.
+    def overhang(x):
+        return np.interp(x, [0, 95, 165, 235, 328, 381], [0, 6, 6, 5, 3, 0])
+
+    carrier[:, 1] -= overhang(carrier[:, 0])
+    part("Carrier").sweep(.001*carrier, 1, Y, section=rounded(.017, .011, .003, 3))
     part("LampStrip").sweep(.001*(rail-5*Z-4*Y), .003, Y, 10)
     # The diffuser is a wide return toward the fascia, not a second
     # run of round trim. The lower rail and the lip retain the lens.
     spans = []
     for x, y, z in rail:
         drop = np.interp(x, [-436, -350, 0, 215, 324, 386, 436], [7, 10, 12, 14, 18, 21, 14])
-        spans.append([(x, y+v, z-h) for v, h in
-                      ((-6, 5), (-3, 7), (8, drop-2.), (27, drop-2.),
-                       (44, drop), (44, drop-3.7), (9, drop-4), (-5, 4))])
-    section(part("Diffuser"), .001*np.array(spans))
+        # Round the last few millimetres into the upper vane.
+        turn = np.clip((x-378)/58, 0., 1.)**2
+        trim = np.interp(x, [0, 150, 288, 352, 388, 410], [0, 2.3, 2.3, 1.8, 0., 0.])
+        spans.append([(x-8*turn, y+v+turn*(15-.52*v), z-h+turn*(h*.37+6)) for v, h in
+                      ((-6, 5), (-3, 7), (8, drop-2.), (28, drop-1.5),
+                       (44, drop+2.7-trim), (44, drop-2.1-trim), (9, drop-4), (-5, 4))])
+    lens = part("Diffuser")
+    section(lens, .001*np.array(spans))
+    # Frosted underside diffuses the return from the lamp. Keep the
+    # narrow side normals out of the long edge at the rolled lip.
+    normals = lens.normals[0]
+    normals[normals[:, 2] < -.22] = unit(-Z - .34*Y)
     # A thin pressed retaining bead follows the underside of the lens.
     # Keep the very end under the vane, clear of the last cup.
     lip = .001*np.array(spans)[::2, 4]
@@ -221,9 +241,9 @@ def lamps(part):
     for x, y, z in np.array(spans)[25:, 4]:
         edge = np.interp(x, [215, 324, 370, 397, 420, 436], [.6, 1.3, 3.2, 3., 1.4, .6])
         flange.append([(x, y+v, z-h) for v, h in
-                       ((0, -1.6), (6, edge), (8, edge), (2, -2))])
+                       ((-2, -.4), (15, edge+1.), (15, edge-2), (-2, -2))])
     section(part("Panel", "LampFlange"), .001*np.array(flange))
-    for p in list(rail[2:26:4]) + [np.array([225, 634, 416.6]), np.array([323, 636, 418.6])]:
+    for p in list(carrier[2:26:4]) + [np.array([225, 634-overhang(225), 419.4]), np.array([323, 636-overhang(323), 419.5])]:
         retaining_screw(part, .001*(p-9*Y+2*Z), -Y, .0018)
     nozzle(part)
     port_lamp(part)

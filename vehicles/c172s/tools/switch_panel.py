@@ -167,7 +167,7 @@ def fittings(assembly, part):
         if x > .38:
             washer(part, x, z, .00525, y=.6064 - panel_sheet.setback(x, z), boss=.011)
         else:
-            washer(part, x, z, .00485, y=.6040, boss=.0031)
+            washer(part, x, z, .00485, y=.6044 + .007*(x-.393) - panel_sheet.setback(x, z), boss=.004)
     for x, z in ((-.0065, .180),
                  (-.0017, .085), (.181, .181), (.18122, .06013), (.18156, .04434)):
         washer(part, x, z)
@@ -176,7 +176,7 @@ def fittings(assembly, part):
     # different surfaces, with the two screw heads on the recessed land.
     # The fold ends level with the washer under the falling cowl shoulder.
     flange = part("Crackle", "RightReturn")
-    spine = np.array([[.493, .616, -.140], [.496, .616, -.078],
+    spine = np.array([[.4959, .616, -.140], [.4989, .616, -.078],
                       [.499, .61892, -.004], [.505, .6214, .045],
                       [.493, .618, .08712], [.489, .612, .134],
                       [.485, .608, .167], [.483, .605, .180]])
@@ -204,20 +204,22 @@ def service_panel(assembly, part):
     along /= np.linalg.norm(along)
     normal = np.array([-.053, 1., 0.])
     normal /= np.linalg.norm(normal)
-    part("Ivory", "ServiceLabel").box(trim + .00045 * normal, (.0559, .0009, .02626),
+    part("PaintedIvory", "ServiceLabel").box(trim + .00045 * normal, (.0559, .0009, .02626),
                                        .002, 4, (along, normal, np.cross(along, normal)))
     # Back the tag to the curved panel rather than leaving its outboard edge floating.
-    part("Ivory", "ServiceMount").box(trim + .0031*normal, (.055, .0046, .0254),
+    part("PaintedIvory", "ServiceMount").box(trim + .0031*normal, (.055, .0046, .0254),
                                         .0018, 3, (along, normal, np.cross(along, normal)))
-    # Plain ruled fields on the service sticker. Leave the identifier blank.
+    # Generic inspection tag on the tilted sheet. Leave equipment IDs off.
     up = np.cross(along, normal)
-    dark = part("Retainer", "ServiceInk")
-    for start, end, level in ((-22, 22, 10), (-22, 9, 5), (11, 22, 5),
-                              (-22, -9, 0), (-7, 6, 0), (8, 22, 0),
-                              (12, 22, -4), (-17, 0, -9), (2, 18, -9)):
-        a = trim + .001 * level * up - .00008 * normal
-        dark.bar(a + .001 * start * along, a + .001 * end * along,
-                 .00063 if level == 0 else .00032, 5)
+    for i, (line, w) in enumerate((("SERVICE RECORD", .035), ("INSPECTION COMPLETE", .042),
+                                   ("CHECK BEFORE USE", .031), ("SEE LOG FOR DETAILS", .041))):
+        path = PATH + "ServiceLine" + str(i)
+        origin = trim + (.008 - i*.0054)*up - .00012*normal
+        assembly.meshes[path].add([
+            origin + u*w*along + v*.003*up
+            for u,v in ((-.5,-.5),(.5,-.5),(.5,.5),(-.5,.5))
+        ], [(0, 1, 2), (0, 2, 3)])
+        assembly.metadata[path] = "PaintedIvory", "display_surface", (), line
     centre_outlet(part)
     usb(part, .43764, .04511, .0095)
     c = np.array([.44008, .61439, .13962])
@@ -339,8 +341,8 @@ def switches(assembly, part):
     # Match the label plane separately from the ends of the switches.
     # The printed strip projects slightly more at the bottom.
     up = (Z + .046 * Y) / np.hypot(1., .046)
-    part("Crackle", "SwitchStrip").box((-.2608, bank_face(-.073) + .00424, -.073),
-                                       (.2516, .008, .093), .001, 3, (X, np.cross(up, X), up), .00035)
+    part("Crackle", "SwitchStrip").box((-.2573, bank_face(-.073) + .00424, -.073),
+                                       (.2586, .008, .093), .001, 3, (X, np.cross(up, X), up), .00035)
     # Drill centres and front faces in the inclined rail frame, mm.
     # G5 is a taller black plunger. The far-right ELT seat drops 2 mm.
     caps = ((-374.52, 588.06, -52.75), (-353.93, 587.96, -52.82), (-332.6, 588.38, -53.16),
@@ -602,6 +604,8 @@ def glovebox(assembly, part):
     # The pale fold is inside the fascia return, behind the dark rebate.
     # At rest the lid top is at -35.1 mm. Overlap it by 1.4 mm in projection.
     shell.box((.372, .601, -.0342), (.147, .003, .004), .0012, 1)
+    # Radiused fold just inside the opening, behind the closed door.
+    part("Bone", "BoxLip").box((.372, .600, -.0363), (.143, .003, .0019), .0008, 2)
     rebate = part("Crackle", "BoxRebate")
     rebate.box((.372, .594, -.0345), (.151, .003, .004), .0007, 2)
     for x in (.298, .446):
@@ -647,7 +651,7 @@ def glovebox(assembly, part):
     lock = hinge + .0523 * up
     moving("BlackGloss", "Catch").bar(lock - .003 * through, lock, .009, 24)
     moving("BlackGloss", "Catch").box(lock - .005 * through, (.008, .007, .016), .0025, 4, axes, .002)
-    moving("Alloy", "Lock").bar(lock, lock + .002 * through, .009, 24)
+    moving("SatinNickel", "Lock").bar(lock, lock + .002 * through, .0107, 24)
     moving("BlackGloss", "Catch").bar(lock + .002 * through, lock + .021 * through, .0038, 16)
     moving("BlackGloss", "Catch").sweep([lock + .020 * through, lock + .022 * through + .009 * X,
                               lock + .017 * through + .015 * X, lock + .017 * through + .021 * X],
@@ -660,11 +664,13 @@ def knee_roll(part, side, pattern):
     for span, aft, top, bottom, mitre in pattern:
         # The top of the mitre runs in under the sheet. The cut returns
         # outboard across the front face and the narrow lower welt.
+        # The pilot pad turns up at the back above the firewall (0406).
+        rear = (623, bottom+4) if side < 0 else (629, bottom)
         section = [(629, top), (596, top), (aft+3, top-1.7),
                    (aft+.8, top-2.9), (aft, top-3.7), (aft, top-4.4),
                    (aft+.6, bottom+4.1), (aft+1, bottom+3.1),
                    (aft+2.2, bottom+2.4), (aft+3.5, bottom+2.2),
-                   (aft+4.2, bottom+.55), (aft+5.6, bottom), (629, bottom)]
+                   (aft+4.2, bottom+.55), (aft+5.6, bottom), rear]
         loops.append(.001*np.array([
             (side*(span+mitre*np.clip((top-z-1.7)/(top-bottom-4.), 0., 1.)), y, z)
             for y, z in section
@@ -743,8 +749,8 @@ def lower_panel(assembly, part):
         (132, 585.4, -123.6, -150, 0), (110, 585, -124, -150, 19),
         (102, 588, -124.6, -150, 23)])
     knee_roll(part, 1, [
-        (463, 575, -124, -148, 0), (420, 576.6, -124, -148, 0),
-        (345, 579.3, -123, -148, 0), (260, 578.8, -122.5, -147, 0),
+        (463, 575, -124, -146.4, 0), (420, 576.6, -124, -146.4, 0),
+        (345, 579.3, -123, -146.6, 0), (260, 578.8, -122.5, -147, 0),
         (186, 579.8, -122.5, -146, 0), (143, 581.5, -122.8, -145.5, 0),
         (119, 583, -123.2, -145.5, 16), (112, 585, -123.5, -145.5, 19)])
     lower_fairleads(part)
