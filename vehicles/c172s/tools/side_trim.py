@@ -79,7 +79,8 @@ def kick_wall(part, side, door):
     rim = np.array([.48255,.53258,.07182] if side > 0 else [-.4726,.5396,.0735])
     cx,cy,cz = 1000*(rim + PANEL_FRAME - .006*Y)
     cx = abs(cx)
-    courses = np.unique(np.r_[stations[:, 0], np.arange(498, 669, 7)])
+    pitch = np.arange(498, 669, 7) if side > 0 else np.arange(543, 653, 3)
+    courses = np.unique(np.r_[stations[:, 0], pitch])
     for y in courses:
         x, top = [np.interp(y, stations[:, 0], a) for a in stations.T[1:]]
         # The lower sweep is behind the kick plate. Shallow formed lines
@@ -96,8 +97,12 @@ def kick_wall(part, side, door):
         heel = np.interp(y, [233, 350, 615, 795, 1005, 1045], [-376, -370, -331, -175, -150, -143])
         cove = 66 + np.interp(y, [233, 470, 565, 715, 810, 1045], [-30, -67, -86, -126, -157, -179])
         lower = np.interp(y, [233, 350, 610, 740, 870, 1005, 1045], [465, 477, 483, 476, 451, 414, 397])
+        if side > 0:
+            cove -= 6*np.clip((y-320)/145, 0, 1)*np.clip((685-y)/108, 0, 1)
         face = [(lower, heel), (x-5, cove-22), (x-2, cove-7), (x+1, cove),
                 (x-1, cove+5), (x-2, cove+18), (x-3, crease-34)]
+        if side > 0:
+            face[2:5] = [(x-3, cove-6), (x+3, cove), (x-1, cove+3)]
         # The inside field rolls in towards the nozzle. Its centre sits
         # back inside the dark bore. Do not pass a wall across the dish.
         if side > 0:
@@ -115,7 +120,11 @@ def kick_wall(part, side, door):
                                 [284, 293, 296, 311, 326, 335, 336, 332, 324, 304])
                 heights[-6:] = np.linspace(heights[-7], top, 7)[1:]
         else:
-            heights = np.linspace(crease-10, top, 17)
+            # Cluster courses on the visible lower quadrant.
+            start = crease-10
+            shoulder = np.clip(cz-57, start+.37*(top-start), start+.72*(top-start))
+            heights = np.r_[np.linspace(start, shoulder, 7, endpoint=False),
+                            np.linspace(shoulder, top, 31)]
         for z in heights:
             r = np.hypot((y-cy)*1.077, z-cz)
             if side > 0:
@@ -138,8 +147,10 @@ def kick_wall(part, side, door):
                 # breakers. Its lip rolls back into the card below the bore.
                 r = np.hypot((y-cy)*1.03, z-cz)
                 axis = cx - .24*(y-cy) + .078*(z-cz)
-                depth = np.interp(r, [0, 22, 26, 30, 33, 37, 42, 52],
-                                  [24, 11, 4, -.4, -2.4, -2.1, -.6, 5.0])
+                # A single drawn wall continues around the black rim.
+                depth = 28*np.exp(-(r/21)**2) - 3.8*np.exp(-((r-32)/13)**2)
+                depth += .015*max(0., r-33)**2 + 3.4*np.exp(-((r-39)/16)**2)
+                depth += 10*np.exp(-((r-51)/13)**2)*np.clip((cz-z-10)/33, 0, 1)
             t = np.clip((r-33)/44, 0, 1)
             blend = t*t*(3-2*t)
             if side > 0:
@@ -165,7 +176,7 @@ def kick_wall(part, side, door):
                 return (door.wall_land(z) + 3 + 361) / 2
             return y
         sections.append([(side*u, course(z), z) for u,z in face+back])
-    section(part("KickSatin" if side > 0 else "DoorTrim", "KickWall"), .001*np.array(sections))
+    section(part("KickSatin", "KickWall"), .001*np.array(sections))
 
     # Seat the washers on the actual courses, including the shoulder.
     # The screw over the right diagonal bead is visible at grazing
@@ -306,7 +317,9 @@ def map_pocket(part):
     # firewall. The hem above the rear corner pulls away from the stud.
     anchors[:,2] += [9, 9, 8, 5, 7, 10, 11, 11]
     anchors[:,1] += [0, 0, 0, 0, 4, 6, 8, 9]
-    anchors[:,5] += [17, 11, 4, 0, 0, 0, 0, 0]
+    # Let the loaded cloth sag between the four fixed studs.
+    anchors[:,2] -= [0, 3, 7, 5, 3, 0, 0, 0]
+    anchors[:,5] += [17, 10, -4, -10, -10, -2, 0, 0]
     courses = catmull_rom(anchors, 4)
     for j, row in enumerate(courses):
         top, base = row[:3], row[3:]
@@ -345,8 +358,9 @@ def map_pocket(part):
     for x,y,z in ((417,680,-180), (432,445,-215), (438,444,-404), (418,734,-404)):
         stud = .001*np.array([x,y,z+461]) + FLOOR*Z
         hem.box(stud+.0056*X, (.011, .029, .023), .009, 3, AXES, .002)
-        part("Alloy").revolve(stud,-X,[(-.002,.008), (0,.008), (.002,.006)],18)
-        part("Brass").bar(stud-.002*X, stud-.003*X, .0036, 14)
+        part("Alloy").revolve(stud,-X,[(-.002,.007), (.001,.007), (.003,.0058),
+                                         (.003,.0035), (.001,.0035)], 20, True)
+        part("Brass").bar(stud-.0005*X, stud-.002*X, .0035, 14)
 
 
 def build(assembly, rims):
@@ -516,7 +530,7 @@ def quarter_panel(part, side):
 FINISHES.update({
     "MapHide": ((.287,.329,.408),0.,.47),
     "MapBinding": ((.028,.026,.032),0.,.58),
-    "QuarterVinyl": ((.565,.547,.508),0.,.64),
+    "QuarterVinyl": ((.304,.291,.274),0.,.64),
     "QuarterShadow": ((.222,.211,.193),0.,.65),
     "InsertCloth": ((.593,.529,.482),0.,.91),
     "InsertHoles": ((.262,.219,.215),0.,.83),

@@ -5,7 +5,6 @@ from pathlib import Path
 
 from cabin_stations import survey_y
 from seat_carriage import seat_pair
-import coaming
 import side_trim
 import baggage
 import canopy
@@ -75,12 +74,12 @@ def build(assembly, pilot_advance=0., deployed=False):
     baggage.build(assembly, openings["flangeBaggage"])
     interior(assembly, openings)
     from cabin_fit import door_returns
+    import windscreen_trim
     door_returns(assembly, openings)
     for side in (-1, 1):
-        coaming.ledge(assembly.group("Cabin/Lining"), side, openings["sill"])
+        windscreen_trim.ledge(assembly.group("Cabin/Lining"), side, openings["sill"])
     seat_pair(assembly, True, pilot_advance)
     seat_pair(assembly, False)
-    import windscreen_trim
     import cabin_frame
     windscreen_trim.build(assembly, openings, deployed)
     headliner.build(assembly)

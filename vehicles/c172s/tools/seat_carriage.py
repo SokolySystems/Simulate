@@ -23,7 +23,12 @@ def track(part, p, side):
         for j, y in enumerate(np.linspace(-.345, .345, 27)):
             c = p + y*Y + .005*Z - side*.011*X
             c[1] = survey_y(c[1] + FLOOR_FRAME[1], c[2] + FLOOR_FRAME[2]) - FLOOR_FRAME[1]
-            if j % 2:
+            if p[0] < 0:
+                # The wider rolled edge covers the flush pins in 0418/19.
+                if j % 2 == 0:
+                    seat = c + side*.0025*X
+                    part("Scuffed", "TrackHoles").bar(seat, seat+.00025*Z, .0015, 8)
+            elif j % 2:
                 part("Brushed", "RailPins").bar(c, c+.00025*Z, .00195, 8)
             else:
                 part("Scuffed", "TrackHoles").bar(c, c+.00025*Z, .00195, 8)
@@ -45,7 +50,7 @@ def truck(part, c, side, inner):
 
 def crank(part, rod, angle):
     """Pilot height adjuster. Turn the dogleg around the shaft, preserving its throw."""
-    pivot = rod + .104*X - .0105*Y + .026*Z
+    pivot = rod + .104*X - .0105*Y + .038*Z
     forward = np.cos(angle)*Y + np.sin(angle)*Z
     up = np.cross(X, forward)
     # In 0418 the first straight moves inboard, then the grip returns
@@ -70,8 +75,8 @@ def release(part, rod):
     part("Alloy").bar(rod-.145*X, rod+.145*X, .004)
     for sign in (-1, 1):
         part("Retainer").bar(rod+sign*.128*X, rod+sign*.061*X, .005)
-    handle = rod + np.sign(rod[0])*.025*X - .008*Y + .044*Z
-    axis = unit(X + .045*Y - .16*Z)
+    handle = rod + np.sign(rod[0])*.025*X - .008*Y + .049*Z
+    axis = unit(X + .03*Y + .08*Z)
     part("FramePaint", "Spool").revolve(handle, axis, [
         (-.043,.015), (-.040,.016), (-.027,.010), (-.020,.009),
         (.020,.009), (.027,.010), (.040,.016), (.043,.015)], 18)
@@ -79,22 +84,25 @@ def release(part, rod):
     part("Brushed", "ReelBand").box(handle-.004*Y+.046*Z, (.011,.003,.096), .001, 2,
                                      (X, unit(Y+.31*Z), unit(Z-.31*Y)))
     part("Brushed").bar(handle-.033*X, rod-.094*X-.030*Y+.050*Z, .002, 8)
-    for offset in (.083, -.043):
-        part("BluedSteel").bar(rod+offset*X, handle+.14*offset*X, .0025, 8)
+    # The retaining strap turns back under the rod behind the grip.
+    foot = rod - .044*X
+    part("BluedSteel").sweep([rod+.064*X, foot-.005*Z, foot+.004*Z,
+                              handle-.006*Z], .0028, Y, 8)
+    part("BluedSteel").bar(rod+.055*X, handle+.029*X, .0025, 8)
 
 
 def support(part, x, station, crank_angle):
     """Only the shoes and furniture above them travel along the rails."""
     side = np.sign(x)
     front = station + (.112 if side < 0 else .070)
-    for dx in (.1275, .4147):
+    for dx in (.1195 if side < 0 else .126, .409):
         inner = dx < .2
         rise = (.001 if side < 0 else .0015) if inner else .0084
         track(part, np.array([side*dx, -.040, -.577+rise]), side)
         for y in (station-.097, front):
             c = np.array([side*(dx+.004), y, -.559+rise])
             truck(part, c, side, inner)
-    rod = np.array([side*.2711, front, -.541])
+    rod = np.array([side*.2711, front, -.553])
     release(part, rod)
     if side < 0:
         crank(part, rod, crank_angle)
@@ -108,8 +116,8 @@ def support(part, x, station, crank_angle):
         part("Brass").bar(plug, plug + .005 * X, .006, 12)
         lead = [plug, (.301, -.046, -.542), (.315, -.037, -.528), (.365, -.008, -.458)]
         part("Runner").sweep(smooth_curve(lead, 20), .0025, Z, 8)
-        cable = [rod - .12 * X, (.189, .024, -.548), (.236, .015, -.578),
-                 (.228, .034, -.578), (.279, .037, -.578), (.359, .018, -.565),
+        cable = [rod - .12 * X, (.221, front+.009, -.556), (.235, front+.036, -.566),
+                 (.206, front+.044, -.566), (.255, front+.038, -.56), (.32, front+.019, -.545),
                  (.365, -.013, -.529), plug]
         part("Yoke").sweep(smooth_curve(cable, 38), .0022, Z, 8)
         part("Retainer").bar(rod - .105 * X, rod - .072 * X, .007, 10)

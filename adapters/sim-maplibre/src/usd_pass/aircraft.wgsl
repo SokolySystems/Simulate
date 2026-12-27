@@ -272,8 +272,8 @@ fn shade(in: VertexOut, front: bool, printed: Surface, eye: vec3<f32>) -> vec3<f
     var n_dot_l = max(dot(n, l), 0.0);
     var n_dot_v = max(dot(n, v), 0.001);
     if (draw.detail.x == -f32(RELIEF_SHEARLING)) {
-        n_dot_l = min(1.0, finish.beam_access * pile_cosine(dot(n, l)));
-        n_dot_v = clamp(finish.beam_access * pile_cosine(dot(n, v)), 0.001, 1.0);
+        n_dot_l = finish.beam_access * pile_cosine(dot(n, l));
+        n_dot_v = finish.beam_access * pile_cosine(dot(n, v));
     }
     let f0 = mix(vec3<f32>(0.04), albedo, metallic);
     let f = fresnel(f0, dot(h, v));

@@ -180,12 +180,16 @@ def right_return(plane):
     """Fair the glass panel's rolled edge into the lamp and the service strip."""
     x, y, z = plane.T
     shoulder = np.interp(x, [.172, .265, .33, .37, .41, .45], [0, 0, .003, .005, .003, 0])
+    margin = shoulder_edge(z) - x
     z += shoulder * np.clip((z-.25)/.035, 0., 1.)
-    # Leave a flat drilled land around the end washer. Otherwise the
-    # short triangles at the return emerge through the nylon cup.
-    radius = np.hypot(x-.393, z-.2758)
-    k = np.clip((.041-radius)/.022, 0., 1.)
-    y += (.0021-y) * k*k*(3.-2.*k)
+    # One flat sheet through the three screw lands under the diffuser.
+    # Confine the return to the cheek behind the service label.
+    # Keep the rolled edge behind the end vanes. End the draw within
+    # the last course so there is no hollow above the washer.
+    cheek = np.clip((margin-.003)/.016, 0, 1)
+    cup = np.clip((.041-np.hypot(x-.393, z-.2758))/.022, 0., 1.)
+    a = np.clip((z-.176)/.052, 0., 1.) * np.maximum(cheek, cup)
+    y += (.0021 + .007*(x-.393) - y) * a*a*(3.-2.*a)
     # Continue the bend under the service strip. Blend between courses
     # instead of tucking the edge abruptly behind the leather cheek.
     t = np.clip((x-.469)/.013, 0., 1.) * np.clip((z-.149)/.022, 0., 1.)
@@ -201,7 +205,8 @@ def extrude(mesh, lattice, front, back, joint_x=None):
         right_return(plane)
     # Bottom crease on the breaker side. The two nylon screw heads
     # end at the seam with the inclined rail (0394, 0408 and 0410).
-    plane[:, 2] += .00272 * np.clip((-plane[:, 0] - .070)/.100, 0, 1) * np.clip(
+    lift = .00272 - .00155*np.exp(-((plane[:, 0]+.302)/.085)**4)
+    plane[:, 2] += lift * np.clip((-plane[:, 0] - .070)/.100, 0, 1) * np.clip(
         (BOTTOM+.008-plane[:, 2])/.008, 0, 1)
     # Short rolled hem at the base of the radio rack, visible over
     # the power controls. Carry it through to the backing.
@@ -215,6 +220,11 @@ def extrude(mesh, lattice, front, back, joint_x=None):
         plane[joint, 0] -= .0034 * np.clip((.046 - plane[joint, 2]) / .010, 0, 1)
     depth = np.full(len(plane), back)
     mesh.add(plane + front * Y, faces)
+    if joint_x is not None and joint_x > 0.:
+        # Normals on the broad flat land stop at the pressed shoulder.
+        n = mesh.normals[-1]
+        flat = (plane[:, 2] > .225) & (plane[:, 0] < shoulder_edge(plane[:, 2])-.006)
+        n[flat] = np.array([.007, -1., 0.])/np.hypot(1., .007)
     mesh.add(plane + depth[:, None] * Y, faces[:, ::-1])
     boundary = {}
     for triangle in faces:

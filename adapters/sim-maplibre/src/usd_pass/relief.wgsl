@@ -45,115 +45,56 @@ fn tweed_fleck(uv: vec2<f32>, pixel: f32) -> f32 {
     return strand * (1.0 - smoothstep(0.3, 1.0, pixel)) + 0.8 * slub * (1.0 - smoothstep(1.0, 3.0, pixel));
 }
 
-// Millimetre-scale tufts. Sample a volume so that turning a corner cuts
-// another section through the same locks, without a projection seam.
-// Return the downhill slope. A centre can move at most
-// .16 of a pitch, so only the eight adjacent sites can reach the sample.
-fn pile_locks(p: vec3<f32>) -> vec3<f32> {
-    let origin = floor(p);
-    var locks = vec4<f32>(0.0);
-    for (var i = 0u; i < 8u; i++) {
-        let offset = vec3<f32>(f32(i & 1u), f32((i >> 1u) & 1u), f32(i >> 2u));
-        let seed = fract((origin + offset) * vec3<f32>(0.1031, 0.1137, 0.0973));
-        let s = seed + vec3<f32>(dot(seed, seed.yzx + vec3<f32>(34.11)));
-        let jitter = fract((s.xxy + s.yzz) * s.zyx) - vec3<f32>(0.5);
-        let d = fract(p) - offset - 0.32 * jitter;
-        let k = max(0.0, 1.0 - 1.42 * dot(d, d));
-        // Equal likelihood of a raised or compressed tuft prevents
-        // a regular field of shadows between lattice sites.
-        let density = 2.0 * fract((s.x + s.z) * s.y) - 1.0;
-        locks += density * k * k * vec4<f32>(d * 8.52, k);
-    }
-    // Feather the crowns and scale the slope by the derivative of
-    // the same soft limit. This keeps the low gaps rounded too.
-    let soft = inverseSqrt(1.0 + 2.2 * locks.w * locks.w);
-    return locks.xyz * (soft * soft * soft);
-}
-
-// Cosine lobe broadened by scatter between neighbouring fibres.
-// Its integral over the sphere stays pi, including the backlit tail.
+// A soft cosine lobe for light scattered among the fibres. Integrating
+// the smoothed positive part of mu + 0.36 over the sphere gives 1.873 pi.
 fn pile_cosine(mu: f32) -> f32 {
-    let width = 0.36;
-    return max(0.0, mu + width) / ((1.0 + width) * (1.0 + width));
+    let u = mu + 0.36;
+    return (u + sqrt(u * u + 0.0064)) * (0.5 / 1.873);
 }
 
-// The upholstery keeps one dye as the pile turns under the hem.
+// Sample independent volumes at three orientations. Each layer has a
+// fixed pitch in millimetres. Filter its variance continuously with the
+// projected footprint, without a transition at a particular view angle.
+fn pile_layer(p: vec3<f32>, spacing: f32, footprint: f32) -> vec3<f32> {
+    let spin = mat3x3<f32>(vec3<f32>(2., 2., -1.), vec3<f32>(-1., 2., 2.), vec3<f32>(2., -1., 2.)) * (1.0 / 3.0);
+    let q = p / spacing;
+    let fibres = vec3<f32>(value_noise(q), value_noise(spin * q + vec3<f32>(7.1)),
+                            value_noise(transpose(spin) * q - vec3<f32>(19.3)));
+    let ratio = footprint / spacing;
+    return (fibres - vec3<f32>(0.5)) / (1.0 + 0.58 * ratio * ratio);
+}
+
+// The local tangent plane cuts the same volume on the top and the apron.
+// Broad lean, curl and loose tips have independent phases. A lock bends
+// the finer fibres without removing them from its crest or its hollow.
 fn shearling(finish: Finish, local: vec3<f32>, n: vec3<f32>, pixel: f32) -> Finish {
-    let eye = -(draw.enu_from_part * vec4<f32>(local, 1.0)).xyz;
-    let range = length(eye);
     var out = finish;
-    let mm = local * 1000.0;
-    // Reserve part of the diffuse return for grazing tips. Even the
-    // brightest rim reflects less than the incident light.
-    let view = eye / max(range, 0.0001);
-    let rim = 1.0 - smoothstep(0.03, 0.55, dot(finish.normal, view));
-    let near = 1.0 - smoothstep(0.43, 0.71, range);
-    out.albedo *= (1.04 + 0.84 * rim) * (0.94 + 0.06 * near);
-    out.roughness = mix(0.99, 0.92, near);
-    if (pixel >= 2.8) { return out; }
-    // Offset and rotate the smaller locks relative to the larger ones.
-    // This orthogonal map preserves lengths. Transform the slope back
-    // before projecting on the actual tangent to the cover.
-    let spin = mat3x3<f32>(vec3<f32>(2., 2., -1.), vec3<f32>(-1., 2., 2.), vec3<f32>(2., -1., 2.)) * (1. / 3.);
-    let fine = 1.0 - smoothstep(0.30, 0.84, pixel);
-    let mid = 1.0 - smoothstep(0.60, 1.58, pixel);
-    let broad = 1.0 - smoothstep(1.2, 2.8, pixel);
-    // The bed bends gradually under pressure. Move the centres by
-    // only a fraction of a lock, without stretching the smaller fibres.
-    let bed = mm / 13.0;
-    let pile = mm + 1.55 * (vec3<f32>(value_noise(bed), value_noise(bed.yzx + vec3<f32>(3.6)),
-                                      value_noise(bed.zxy + vec3<f32>(7.2))) - vec3<f32>(0.5));
-    let grain = mat3x3<f32>(vec3<f32>(6., -2., 3.), vec3<f32>(3., 6., -2.), vec3<f32>(-2., 3., 6.)) * (1. / 7.);
-    // Slice round locks in the rolled surface itself. Curl the ends
-    // around the crown in the tangent plane even on the vertical apron.
-    let a = pile_locks(grain * pile / 10.9 + vec3<f32>(9.7, 6.8, 4.7));
-    let crown = transpose(grain) * a.xyz;
-    let curl = pile + 0.28 * cross(n, crown);
-    let b = pile_locks(spin * curl / 2.08);
-    let c = pile_locks(transpose(grain) * curl / 1.03 + vec3<f32>(11.3, 2.4, 13.1));
-    let lock = transpose(spin) * b;
-    var slope = 0.25 * broad * crown + 0.32 * mid * lock + 0.34 * fine * (grain * c);
-    // The lock diverts the ends of the nap. Slice at 0.24 and
-    // 0.55 mm pitches and filter each independently before minification.
-    let tips = near * (1.0 - smoothstep(0.17, 0.46, pixel));
-    if (tips > 0.0) {
-        let ends = curl + 0.08 * cross(n, lock);
-        let fibres = transpose(grain) * pile_locks(grain * ends / 0.55);
-        let wisps = spin * pile_locks(transpose(spin) * ends / 0.24);
-        slope += tips * (0.43 * fibres + 0.37 * (1.0 - smoothstep(0.07, 0.21, pixel)) * wisps);
-    }
-    // A ray through the curls can escape at a tip or scatter again
-    // in the mat below. Use short, overlapping extinction lengths
-    // independent of the displaced locks. Filter toward the bulk
-    // return as the footprint covers many strands.
-    let ends = curl + 0.22 * cross(n, lock);
-    let mat = (value_noise(ends / 3.65) + value_noise(spin * ends / 2.1) - 1.0) * mid;
-    let lint = (value_noise(grain * ends / 0.96) - 0.5) * fine;
-    let lint_tip = (value_noise(spin * ends / 0.36) - 0.5) * tips;
-    // Compression closes the largest holes first. The fine ends
-    // still scatter light where the cover folds under the roll.
-    let rolled = 1.0 - smoothstep(-379.0, -340.0, mm.z);
-    let close = rolled * (1.0 - smoothstep(50.0, 130.0, abs(mm.x)));
-    let depth = mix(mat + 0.78 * lint + 0.6 * lint_tip,
-                    0.19 * mat + 0.89 * lint + 1.42 * lint_tip, close);
-    let escape = smoothstep(-0.78, 0.78, depth * (1.0 - 0.33 * close - 0.22 * rim));
-    // Diffuse skylight enters from all azimuths. A single beam
-    // leaves the interstices in much deeper shadow. Redistribute
-    // toward exposed tips without adding light to shaded surfaces.
-    // Under the thigh roll, the turned nap and the opposite
-    // apron obstruct the path through the pile. The inner selvage
-    // is pressed flat. Open tips still see the full hemisphere.
-    let skirt = 1.0 - smoothstep(-329.0, -235.0, mm.z);
-    let packed = (0.14 * skirt + 0.49 * close) * (1.0 - rim * 0.78);
-    out.beam_access = (1.0 - packed) * mix(0.42, 1.54, escape);
-    out.albedo *= 1.0 - 0.19 * packed;
-    out.albedo *= mix(0.925, 1.035, escape);
-    out.roughness -= 0.12 * escape * near;
+    let view = normalize(-(draw.enu_from_part * vec4<f32>(local, 1.0)).xyz);
+    let mu = dot(view, finish.normal);
+    let rim = 1.0 / (1.0 + 12.0 * mu * mu);
+    let p = 1000.0 * local;
+    let bed = pile_layer(p, 9.3, pixel);
+    let locks = pile_layer(p + 2.1 * bed, 3.65, pixel);
+    let q = p + 1.35 * cross(n, locks);
+    let curl = pile_layer(q, 1.58, pixel);
+    let tips = q + 0.37 * cross(n, curl);
+    let lint = pile_layer(tips, 0.73, pixel);
+    let strands = pile_layer(tips, 0.36, pixel);
+    let ends = pile_layer(tips, 0.18, pixel);
+    let lean = 0.32 * bed + 0.24 * locks + 0.20 * curl;
+    let slope = lean + 0.09 * lint + 0.07 * strands + 0.05 * ends;
     let tangent = slope - dot(slope, n) * n;
-    let nap = tangent * inverseSqrt(1.0 + 1.25 * dot(tangent, tangent));
-    let tilt = (draw.enu_from_part * vec4<f32>(nap, 0.0)).xyz;
-    // Edge-on only the upper portion of each tuft is visible.
-    out.normal = normalize(finish.normal + (1.0 - 0.75 * rim) * tilt);
+    let tilt = (draw.enu_from_part * vec4<f32>(tangent, 0.0)).xyz;
+    out.normal = normalize(finish.normal + tilt);
+    let fibres = 0.43 * locks + 0.52 * curl + 0.46 * lint + 0.35 * strands + 0.29 * ends;
+    let loft = dot(fibres, vec3<f32>(0.57, -0.59, 0.57));
+    let fall = dot(bed, vec3<f32>(0.63, 0.54, -0.56));
+    // Two light paths through the same fibres. A grazing view sees more
+    // tips. Extinction along the beam is stronger than for diffuse fill.
+    let thickness = 1.78 * loft * exp(1.35 * bed.y) + 0.82 * fall;
+    out.beam_access = 1.31 / (1.0 + 1.34 * exp(-1.23 * thickness));
+    out.albedo *= (1.54 + 0.94 * rim) / (1.0 + 0.56 * exp(-0.62 * thickness));
+    out.roughness = 0.96 - 0.09 / (1.0 + 6.0 * pixel * pixel);
     return out;
 }
 
@@ -429,7 +370,7 @@ fn relieved(finish: Finish, kind: i32, pitch: f32, local: vec3<f32>, local_norma
     }
     if (kind == RELIEF_SHEARLING) {
         let area = length(cross(dx, dy));
-        return shearling(finish, local, facing, max(0.35 * pixel, sqrt(area)) * pitch * 1000.0);
+        return shearling(finish, local, facing, sqrt(area + 0.025 * pixel * pixel) * pitch * 1000.0);
     }
     let near = 1.0 - smoothstep(0.22, 0.75, pixel);
     if (near <= 0.0) {

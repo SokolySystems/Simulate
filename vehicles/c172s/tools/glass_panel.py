@@ -23,8 +23,9 @@ def display(assembly, path, unit, width, height):
     window = (w + 0.004, h + 0.004)
     main = path.endswith("MainDisplay")
     bezel = part("AnodizedBlack", "Bezel")
-    window_frame(bezel, np.zeros(3), width, height, .006 if main else .002,
-                 window, z, BEZEL, .0016 if main else .00085, x,
+    offset = unit.get("rim_x_mm", 0) * MM
+    window_frame(bezel, offset * X, width, height, .006 if main else .002,
+                 window, z, BEZEL, .0016 if main else .00085, x-offset,
                  lip_left=.00125 if path.endswith(("Transponder", "SecondRadio")) else 0.,
                  splay=.0048 if path.endswith("Navigator") else 0.)
     if main:
@@ -146,8 +147,10 @@ def buttons(assembly, path, specs, w, h):
 def mode(assembly, path, width, height):
     """Control stations from the four-corner rectification of 0412."""
     part = assembly.group(path)
-    window_frame(part("AnodizedBlack", "Bezel"), np.zeros(3), width, height, .002,
-          (.010, .026), 0, BEZEL, .0009, .021)
+    # Keep the specified rack width. The outer moulding sits slightly
+    # right of the control axes in both 0412 and 0413.
+    window_frame(part("AnodizedBlack", "Bezel"), .00145*X, width, height, .002,
+                 (.010, .026), 0, BEZEL, .0009, .01955)
     # Face intersections, in the bezel frame, from 0397 and 0411–13.
     # The two centre rows sit between the three outboard rows.
     buttons(assembly, path, [
@@ -164,7 +167,7 @@ def mode(assembly, path, width, height):
         assembly.display(path + "/Legends/" + name, at(x, z + 12.5, .1), .024, .005, text)
         assembly.display(path + "/Legends/" + name + "Sync", at(x, z - 11.5, .1), .019, .004, "PUSH SYNC")
         part("Ivory").bar(at(x, z), at(x, z, .55), .0085, 32)
-    for x in (-30, 8.8):
+    for x in (-27.5, 8.8):
         part("Nylon").box(at(x, 0, .1), (.00042, .00025, .048))
     part("Nylon").bar(at(-10.5, 17.5), at(-10.5, 17.5, .5), .0024)
     for name, z in (("DN", 11), ("UP", -11)):
@@ -317,6 +320,7 @@ def build(assembly, layout):
         mount.AddRotateXOp().Set(float(PITCH_DEG + unit["tilt_deg"]))
         part = assembly.group(path)
         width, height = np.array(unit["size_mm"]) * MM
+        rim = unit.get("rim_x_mm", 0) * MM * X
         w, h = np.array(unit["cutout_mm"]) * MM
         if name == "MainDisplay":
             depth = unit["overall_depth_mm"] * MM - BEZEL - KNOB
@@ -329,12 +333,16 @@ def build(assembly, layout):
             # Painted mounting lip around the chassis, between the rack and bezel.
             gap = panel_sheet.FRONT - unit["centre_m"][1]
             if gap > .0001:
-                part("Charcoal", "Chassis").box(.5*gap*Y, (width-.001, gap, height-.001), .002)
+                # The flange seen edge on in 0413 extends past the right
+                # edge of the large display. The front bezel stays centred.
+                tab = .0022 if name == "MainDisplay" else 0.
+                part("Charcoal", "Chassis").box(rim + .5*(gap*Y + tab*X),
+                                               (width-.001 + tab, gap, height-.001), .002)
         if name == "StandbyDisplay":
             # The instrument projects beyond the mounting sheet on a
             # shallow square shoulder. Leave its recessed lit rectangle alone.
             part("AnodizedBlack", "Shoulder").box(
-                .0026 * Y, (width - .001, .0054, height - .001), .002, 4, bevel=.0004
+                rim + .0026 * Y, (width - .001, .0054, height - .001), .002, 4, bevel=.0004
             )
         if "lit_mm" in unit:
             display(assembly, path, unit, width, height)
@@ -407,7 +415,7 @@ def breaker_legend(assembly, path, title, row, i):
     lower = ((-471.43, 20.7), (-450.69, 16), (-429.78, 21.3), (-408.94, 18.38),
              (-386.54, 17.84), (-365.8, 18), (-343.43, 18.14), None, (-306.40, 42.27))
     x, width = (upper if row == 0 else lower)[i]
-    z = .02655 if not row else MM * (-5.12 + .0046 * (x + 470))
+    z = .02655 if not row else MM * (-5.67 + .0046 * (x + 470))
     if row and i >= 6:
         z -= .0003
     text = "-- SPARES --" if title == "SPARES" else title

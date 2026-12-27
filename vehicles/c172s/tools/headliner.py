@@ -12,7 +12,7 @@ FRONT = station(42)
 BACK = station(76)
 FORWARD_HEIGHT = CEILING
 AFT_HEIGHT = carpet(BACK) + 43*.0254
-NOSE = HEADER[1] - .031
+NOSE = HEADER[1] - .020
 TAIL = -1.146
 
 
@@ -48,7 +48,7 @@ def rail(y):
 
 def emboss(x, y):
     """Single die line on the starboard side of the reading lamps."""
-    return rectangle(x-.206, y+.153, .154, .340, .044)
+    return rectangle(x-.202, y+.153, .162, .340, .044)
 
 
 def field(x, y):
@@ -57,9 +57,12 @@ def field(x, y):
     # The 0403 ramp turns around the port corner without a bead
     # between the two tangencies. The two radii also appear in 0404.
     pan = rectangle(a-.2713, y+.16695, .2834, .6161, .0695)
-    # The port forward tangent is slightly aft of the opposite one.
     # Preserve both side walls and the broad radius around the front.
-    pull = .0105*inside(x,.04)*inside(-y-.072,.03)
+    # A straight outboard shoulder, turning forward to meet the
+    # central return. Both are visible at grazing angles in 0403–05.
+    tangent = .0105 - .011*inside(.260-a,.045)
+    tangent += .0185*bell(a-.308,.047) - .008*bell(a-.237,.032)
+    pull = tangent*inside(x,.04)*inside(-y-.072,.03)
     step = rectangle(a-.272, y+.216+pull, .214, .447, .046)
     # Retain the wider aft channel. Let both transverse runs use
     # the full radius until they turn aft alongside the console.
@@ -70,13 +73,16 @@ def field(x, y):
     channel += .01155*inside(step,.00865)-(.0081-.0041*shoulder)*bell(step-.003,.012)
     # Short inner radius, then a long fall into the front roll.
     # Its longitudinal tangent sits further outboard by the grille.
-    roll = rectangle(a-.274, y+.168, .265, .612, .068)
-    # Roll into the recess more tightly toward the straight run.
+    roll = rectangle(a-.274, y+.169, .265, .612, .068)
     # A full return just outside the land catches light from the
     # opposite seat without introducing a second ledge in front.
-    ramp = .0124*inside(step,.0086) - .0075*bell(step-.004,.012)
+    # Tighten the inner return, leaving the shoulder with one tangent.
+    inner = inside(a-.275,.011)
+    ramp = (.0124+.0036*inner)*inside(step,.0086-.0024*inner)
+    ramp -= (.0075+.0005*inner)*bell(step-.004+.001*inner,.012-.0015*inner)
     ramp += .013*inside(roll+.040,.027) + .017*inside(roll-.006,.012)
     ramp -= .008*bell(roll-.022,.024)
+    ramp += .0015*inner*(inside(step+.002,.006)-bell(step-.003,.009))
     draw = channel + forward*(ramp-channel)
     # Do not continue either tool return across the outlet shoulder.
     # Fade the side draws before the plinth and retain a smooth crown.
@@ -85,7 +91,7 @@ def field(x, y):
     # The starboard emboss is on a continuous slope. Let that field
     # run right through to the vent instead of uncovering the port
     # tooling again at the front and rear of the shallow draw.
-    tray = .002 + .016*y + (.0046+.0022*inside(y+.267,.029))*inside(emboss(x,y),.0025)
+    tray = .002 + .016*y + (.0055+.0026*inside(y+.267,.029))*inside(emboss(x,y),.0022)
     blend = inside(.092-x,.014)
     # Ease the long slope into the front rail with a single roll.
     tray -= .014*inside(.102-y,.020)
@@ -143,7 +149,7 @@ def sheet(x, y):
     # Each shoulder rolls progressively downwards. End the press at
     # the straight strip before turning the lip onto the A trim.
     top = HEADER[2]+.004 + .002*bell(x,.240)
-    crown += inside(NOSE-.039-y,.027)*(top-crown)
+    crown += inside(NOSE-.050-y,.027)*(top-crown)
     # Tighten the roll above the pivot so the side-facing visor clears
     # the full shoulder, including its padded tip.
     width = .150 - .084*inside(-.035-y,.048) + .020*inside(y+.602,.083)
@@ -161,7 +167,8 @@ def sheet(x, y):
     arc = bay_arc(a, y)
     reach = bell(a-.333,.141)*np.clip((half-a)/.057,0.,1.)
     z = crown + (bottom-crown)*turn
-    z += .028*inside(arc,.0155)*inside(-.857-y,.106)*reach
+    z += .031*inside(arc-.006,.012)*inside(-.857-y,.106)*reach
+    z -= .0035*bell(arc-.026,.021)*reach
     # Recess the outlet and turn a narrow annular lip down around it.
     cup = np.hypot((a-.396)*2.12, y+.407)
     seat = .735 - 1.9*(a-.396)
@@ -275,6 +282,8 @@ def simplify(p, f, normals, loop, sag, slope):
     """Collapse short chords while retaining the boundary and the curved tool profile."""
     pinned = np.zeros(len(p),bool)
     pinned[loop] = True
+    # Retain the two centreline knots that define the installed headroom.
+    pinned |= (p[:,0] == 0.) & ((abs(p[:,1]-FRONT)<1e-6) | (abs(p[:,1]-BACK)<1e-6))
     for _ in range(16):
         # Evaluate moving each end of an edge to the other. Every incident
         # face must stay upright and its plane must still pass close to the
@@ -356,7 +365,7 @@ def shell(part):
     loop = np.r_[ids[0,:-1],ids[:,-1],np.arange(edge_count-1,ids.size-1,-1),ids[:0:-1,0]]
     # Keep matching triangulations on both sides so every vertical
     # section remains 2 mm thick, even in the outlet pressings.
-    used, faces = simplify(p, f, normals, loop, .00053, .074)
+    used, faces = simplify(p, f, normals, loop, .00059, .082)
     turn_normals(p, normals)
     liner.add(p[used], faces, normals[used])
     liner.add(outer[used], faces[:,::-1], -normals[used])
@@ -497,11 +506,11 @@ def outlets(part):
         p -= .0024*n
         part("LinerCloth","OutletCup").revolve(p,n,[
             (-.031,.036),(-.010,.036),(-.003,.032),(.001,.030),
-            (.001,.026),(-.003,.024),(-.020,.024)],32,True)
+            (.001,.026),(-.003,.024),(-.020,.024)],28,True)
         part("AnodizedBlack","OutletRing").revolve(p,n,[
-            (-.012,.030),(.001,.030),(.004,.026),(.004,.021),(-.012,.020)],32,True)
+            (-.012,.030),(.001,.030),(.004,.026),(.004,.021),(-.012,.020)],28,True)
         part("Yoke","AirBall").revolve(p,n,[
-            (-.016,.021),(.001,.021),(.006,.018),(.007,.015),(.003,.012)],28)
+            (-.016,.021),(.001,.021),(.006,.018),(.007,.015),(.003,.012)],24)
 
 
 def build(assembly):
@@ -511,20 +520,20 @@ def build(assembly):
     console(part)
     light(assembly,"FloodLeft",(-.0128,-.090,.79185),(-.0442,-.15105),.083*X-.056*Y)
     light(assembly,"FloodRight",(-.01655,-.2124,.78455),(.0187,-.1512),.095*X+.113*Y)
-    light(assembly,"Dome",(.037,-.7515,.7176),(.023,-.647),.075*X+.05*Y)
+    light(assembly,"Dome",(.035,-.7595,.7176),(.023,-.647),.075*X+.05*Y)
     outlets(part)
 
 
 # The liner is cloth over the pressing. The trim, lights and air
 # outlets have independent finishes and retain their signal paths.
 FINISHES.update({
-    # Broad flash return on the drawn vinyl at the strip (0404–05).
+    # Broad flash return on the drawn vinyl at the strip (0403 and 0405).
     # Keep the die and the diffuse colour independent of the sheen.
-    "ConsoleIvory": ((.499,.481,.511),0.,.39),
-    "LinerCloth": ((.383,.376,.403),0.,.355),
+    "ConsoleIvory": ((.342,.335,.344),0.,.37),
+    "LinerCloth": ((.338,.334,.357),0.,.34),
     "GrilleBacking": ((.124,.113,.116),.04,.78),
-    "GrilleBraid": ((.112,.106,.108),.09,.72),
+    "GrilleBraid": ((.065,.062,.063),.09,.72),
     "ReflectorGlass": ((.92,.94,.98),.28,.225),
-    "BlackBezel": ((.042,.044,.049),.31,.26),
+    "BlackBezel": ((.050,.052,.058),.31,.26),
 })
 RELIEF["LinerCloth"] = ("tweed",.000235)

@@ -370,17 +370,11 @@ def wheel_pad(group, wheel, center, side):
     else:
         shield += np.outer(height, .002 * Z)
         shield[:, 0] -= .0036
-    wheel.loft([hub + y * Y + r * shield for y, r in
-                (((.019, .42), (.003, .62), (-.020, .86), (-.029, .91)) if side > 0 else
-                 ((.031, .55), (.015, .89), (-.023, .961), (-.029, .975)))])
+    shield, sections = hub_sections(wheel, hub, shield, side)
+    group("HubLeather").loft(shield)
     if side < 0:
-        shield[:, 0] += .0045
-    sections = ((.028 if side > 0 else .019, .935), (.032, .995), (.047, 1), (.052, .982),
-                (.055, .96), (.057, .92), (.058, .89), (.0583, .84))
-    group("HubLeather").loft([hub - d * Y + r * shield for d, r in sections])
-    if side < 0:
-        crown_wear(group, hub, shield, sections)
-    pad_pressing(group, hub)
+        crown_wear(group, shield, sections)
+    pad_pressing(group, hub + (.00044 if side < 0 else .00347)*Y)
     if side > 0:
         # Extend the lower casting around both counterbores. The front
         # edge rolls back to the thin cap under the leather pad.
@@ -441,17 +435,57 @@ def wheel_switches(assembly, group, wheel, center, side, joints):
                                            .004, 4, (across, -normal, tangent), .0006)
 
 
-def crown_wear(group, hub, shield, sections):
+def hub_sections(wheel, hub, shield, side):
+    """Rolled cover over a separate, lower casting. Sections run from shaft to pilot."""
+    casting = ((.019, .42), (.003, .62), (-.020, .86), (-.029, .91)) if side > 0 else (
+        (.031, .55), (.015, .89), (-.023, .961), (-.029, .975))
+    back = np.array([hub + y*Y + r*shield for y, r in casting])
+    if side < 0:
+        # 0420 exposes the left wall from behind the disconnect. 0393 sees
+        # the opposite shoulder, with its crown below the rolled hide.
+        x, _, z = (back-hub).T
+        back[:, :, 2] -= .01076*np.clip(z.T/.058, 0, 1)
+        back[:, :, 0] += .012*np.clip(x.T/.024, 0, 1) - .00272*np.clip((-x.T-.003)/.018, 0, 1)
+        # The cast shoulder rolls out around the right edge of the
+        # cover in 0420. Keep the upper and lower tangencies in 0393.
+        start, end = back[:, -1], back[:, 0]
+        flank = [(1.-t)*start + t*end + np.outer([0., .002, .007, .009], X)*bulge
+                 for t, bulge in ((.36, 1.), (.73, .78))]
+        back = np.concatenate((back, np.stack(flank, axis=1)), axis=1)
+        shield[:, 0] += .0045
+    wheel.loft(back)
+    travel = (0., .25, .66, .80, .91, .95, 1., 1.)
+    depth = .00347 if side > 0 else .00044
+    scales = (.935, .995, 1., .982, .96, .92, .89, .84)
+    start = .028 if side > 0 else .019
+    stations = (start, .032, .047, .052, .055, .057, .058, .0583)
+    rings = []
+    for i, (y, r, t) in enumerate(zip(stations, scales, travel)):
+        loop = hub + r*shield
+        x, _, z = (loop - (hub if side < 0 else hub-.0046*Z+.0108*X)).T
+        if side < 0:
+            loop[:, 0] += .00019 + .000574*x/.034
+            loop[:, 0] -= .00281*(1-i/7)*np.clip(-x/.020, 0, 1)
+            loop[:, 2] += (.00102 - .0045*max(0., (i-3)/4))*np.clip((z+.046)/.115, 0, 1)
+        else:
+            loop[:, 0] -= .00124*np.clip((x-.010)/.034, 0, 1)
+            loop[:, 2] -= .00142*np.clip((z-.003)/.060, 0, 1) + .00023*np.clip(-z/.048, 0, 1)
+        rings.append(loop - (y-t*depth)*Y)
+    return rings, np.array(stations) - depth*np.array(travel)
+
+
+def crown_wear(group, shield, sections):
     """Small polished patch wrapping the pilot's rolled edge in 0393 and 0420."""
     points, normals, faces = [], [], []
-    depth, scale = np.array(sections).T
-    for d, mid, width, angle in ((.045, .57, .014, 0), (.049, .59, .05, 6),
-                                 (.052, .62, .096, 24), (.055, .65, .116, 50),
-                                 (.057, .685, .078, 68), (.0579, .66, .012, 82)):
+    edge_loops = np.array(shield)[:, 4:6]
+    for d, mid, width, angle in ((.03189, .55, .24, 0), (.04671, .59, .32, 6),
+                                 (.05165, .62, .18, 24), (.05460, .65, .115, 50),
+                                 (.05658, .685, .089, 68), (.05756, .66, .018, 82)):
         n = np.cos(np.radians(angle)) * Z - np.sin(np.radians(angle)) * Y
         for a in (mid - width, mid + width):
-            edge = a * shield[4] + (1 - a) * shield[5]
-            points.append(hub - d * Y + np.interp(d, depth, scale) * edge + .000085 * n)
+            edge = a * edge_loops[:, 0] + (1-a) * edge_loops[:, 1]
+            surface = np.array([np.interp(d, sections, dim) for dim in edge.T])
+            points.append(surface + .00010*n)
             normals.append(n)
     for i in range(0, len(points) - 2, 2):
         faces.extend(((i, i+2, i+3), (i, i+3, i+1)))
@@ -734,7 +768,10 @@ def power_controls(assembly, fixed, fascia, power_travel, flap_step):
             ], 28, True)
             grip = center - .0702 * Y
         radius = .00312 if finish == "Yoke" else .00313
-        group("PolishedRod", "Chrome").bar(grip, mount, radius, 32)
+        if finish != "Yoke":
+            barrel.revolve(mount, -Y, [(.0254, .0051), (.0259, .0047),
+                                       (.0261, .0043), (.0259, .0032)], 32, True)
+        group("PolishedRod" if finish == "Yoke" else "WhiteChrome", "Chrome").bar(grip, mount, radius, 32)
         # Burnished tracks cut lengthwise by the packing. Keep the marks
         # on the sliding shafts so they disappear into the bush at full in.
         for a, start, length in ((.45, .029, .019), (2.4, .033, .013), (3.5, .028, .011)):
@@ -886,14 +923,14 @@ def microphone(assembly, fixed, fascia):
     # Thin front face, deep rounded back and narrow heel.
     body = fixed("BlackGloss", "Microphone")
     body.loft([
-        p + z * up + np.outer(u, right) + np.outer(v, inward)
+        p + z * up + np.outer(u + .0027*np.clip(u/.012, 0, 1)*(z > 0), right) + np.outer(v, inward)
         for z, w, d in ((-.060, .014, .013), (-.057, .016, .018), (-.008, .023, .021),
                         (.027, .029, .024), (.052, .034, .025), (.057, .032, .024))
         for u, v in [rounded(w, d, .004, 4).T]
     ])
     bracket.box(p - .010 * inward - .044 * up, (.022, .003, .005), .002, 3, basis, .0006)
     # Tapered aluminium insert on the handpiece.
-    fixed("SatinNickel", "MicInlay").loft([
+    fixed("MicSteel", "MicInlay").loft([
         p + h * up - d * inward + np.outer(x, right) + np.outer(y, inward)
         for h, w, d in ((-.052, .004, .0093), (-.049, .006, .0097), (.001, .014, .0115))
         for x, y in [rounded(w, .0016, .0006, 2).T]])
@@ -912,12 +949,6 @@ def microphone(assembly, fixed, fascia):
     # Handset nameplate on the sloping face beside the trim wheel.
     plate = p + .041 * up - .01265 * inward
     fixed("HardRubber", "MicPlate").box(plate, (.018, .00045, .008), .0008, 2, basis)
-    path = "Cabin/Controls/MicLegend"
-    assembly.meshes[path].add([
-        plate - .00034 * inward + x * right + z * up
-        for x, z in ((-.006, -.002), (.006, -.002), (.006, .002), (-.006, .002))],
-        [(0, 1, 2), (0, 2, 3)])
-    assembly.metadata[path] = "HardRubber", "display_surface", (), "VOICE"
     microphone_lead(fixed, top - .115 * up)
 
 
