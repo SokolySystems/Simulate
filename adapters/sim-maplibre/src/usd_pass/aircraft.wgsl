@@ -272,8 +272,21 @@ fn shade(in: VertexOut, front: bool, printed: Surface, eye: vec3<f32>) -> vec3<f
     var n_dot_l = max(dot(n, l), 0.0);
     var n_dot_v = max(dot(n, v), 0.001);
     if (draw.detail.x == -f32(RELIEF_SHEARLING)) {
-        n_dot_l = finish.beam_access * pile_cosine(dot(n, l));
-        n_dot_v = finish.beam_access * pile_cosine(dot(n, v));
+        // The fragment is already visible. Divide the joint gap
+        // probability by P(view), so a coaxial beam is unoccluded.
+        // The angular width is spacing / exposed length (0.4 / 4 mm).
+        let separation = l - v;
+        let hot = exp(-50.0 * dot(separation, separation));
+        let direct = mix(finish.beam_access, 1.0, hot);
+        // Sum repeated bounces with fibre albedo .80 and escape chance .45.
+        let bounce = 0.8 * 0.45 / (1.0 - 0.8 * 0.55);
+        let access = direct + (1.0 - direct) * bounce;
+        // Seen end-on, the fibres present the projected area of
+        // a random visible hemisphere (mean cosine 1/2), with a
+        // small backscatter enhancement and a directional lay.
+        let projected = 0.58 + 0.14 * pile_cosine(dot(n, v));
+        n_dot_l = access * mix(pile_cosine(dot(n, l)), projected, hot);
+        n_dot_v = projected;
     }
     let f0 = mix(vec3<f32>(0.04), albedo, metallic);
     let f = fresnel(f0, dot(h, v));

@@ -312,8 +312,10 @@ def blade(part, acrylic, side, deployed):
     if side < 0:
         spec = (-6.14, -91.89, 54.03, -99.51, -2.34, 108.09) if deployed is True else (
             7.06, -0.99, 25.20, -2.97, 0.03, 16.92)
+    elif deployed == "lowered":
+        spec = (1.10, -21.49, 41.56, 2.29, -4.22, 34.66)
     elif deployed == "folded":
-        spec = (9.20, -64.87, 57.60, -0.76, -5.47, 137.45)
+        spec = (20.00, -26.58, 51.72, -1.61, -5.78, 139.44)
     elif deployed == "door":
         spec = (7.30, -35.83, 45.17, -2.53, -5.04, 34.89)
     elif deployed:
@@ -351,16 +353,21 @@ def blade(part, acrylic, side, deployed):
     else:
         part("Chrome", "PivotPin").bar(p-.011*v,p-.013*v,.0026,12)
     rail = part("SatinRail","VisorRail")
-    rail.box(p+.141*u, (.254,.014,.015),.003,3,(u,v,w),.0015)
+    # The locking stud sits on a thicker upper flange on the right.
+    flange = .0014 if side > 0 else 0.
+    rail.box(p+.141*u-flange*w, (.254,.014,.015+2*flange),.003,3,(u,v,w),.0015)
     rail.box(p+.143*u+.006*v, (.236,.008,.018),.003,2,(u,v,w),.001)
     groove = p+.142*u-.00755*v+.002*w
     hinge.box(groove,(.197,.001,.0038),.0018,3,(u,v,w))
     for j in (-1,1):
         rail.bar(groove-.097*u+j*.002*w,groove+.097*u+j*.002*w,.00065,6)
     if side > 0:
-        b = p+.054*u
-        part("Chrome", "Stud").bar(b,b-.018*v,.0015,10)
-        part("Red", "VisorKnob").bar(b-.014*v,b-.022*v,.005,16)
+        # The short locking stud rises from the rear corner of the rail.
+        angle = np.radians(64.9)
+        axis = -np.cos(angle)*v - np.sin(angle)*w
+        b = p+.0587*u
+        part("Chrome", "Stud").bar(b,b+.014*axis,.0015,10)
+        part("Red", "VisorKnob").bar(b+.0116*axis,b+.0196*axis,.005,16)
     # The white felt folds over the tip of the extrusion. Its inner
     # edge runs on the bias across the groove in 0403 and 0404.
     felt = []
@@ -396,18 +403,16 @@ def blade(part, acrylic, side, deployed):
     section(part("VisorFelt","VisorPad"),felt)
     if side < 0:
         # Small identification plate on the cabin side of the block.
-        hinge_face = boss-.001*u-.0125*v+.0005*w
+        hinge_face = boss-.001*u-.0125*v-.0027*w
         part("Ivory","PivotBadge").box(hinge_face,(.012,.0022,.0075),.00025,2,(u,v,w))
-        for j in (-1,0,1):
-            mark = hinge_face-.00115*v+j*.0015*w
-            part("HardRubber","PlateMarks/Weave").bar(mark-.004*u,mark+.003*u,.00022,5)
     # One shape in the parked, door and side-window poses.
     # The measured outline includes the bevel. Its sweep follows this inset cut.
     # Deeper round below the two screws on the pilot side. Only
     # the relieved heel changes, not the arm or the swivel station.
     relief = 21.4 if side < 0 else 19.01
-    cut = np.array([[-23.55,relief],[39,relief],[39,3],[277.13,3],[278.3,222.5],
-                    [70.1,222.10],[-23.55,153.60]],float)
+    heel_cut = -23.55 if side < 0 else -12.1
+    cut = np.array([[heel_cut,relief],[39,relief],[39,3],[277.13,3],[278.3,222.5],
+                    [70.1,222.10],[heel_cut,153.60]],float)
     arc = []
     for j,pt in enumerate(cut):
         r = (16 if side < 0 else 11,2,2,8,13,6,8)[j]
@@ -431,6 +436,9 @@ def blade(part, acrylic, side, deployed):
     for a in (.042, .248):
         clip = p + a*u + .008*down
         hinge.box(clip, (.018,.011,.006), .001, 2, (u,down,face))
+    if side < 0:
+        return [hinge_face-.00118*v+dx*u+dz*w
+                for dx,dz in ((-.0056,-.0034),(.0056,-.0034),(.0056,.0034),(-.0056,.0034))]
 
 
 def build(assembly, rims, deployed):
@@ -441,7 +449,11 @@ def build(assembly, rims, deployed):
     panes = assembly.group("Cabin/Lining", "cabin_glass")("CabinSmoke", "SunVisors")
     for side, hand in ((-1,"Left"),(1,"Right")):
         post(part, rims, side, hand)
-        blade(visor, panes, side, deployed)
+        badge = blade(visor, panes, side, deployed)
+        if side < 0:
+            name = "Cabin/Lining/PlateMarks/Visor"
+            assembly.metadata[name] = "Ivory", "display_surface", (), "VISOR\nPIVOT\nLOCK"
+            assembly.meshes[name].add(badge, [(0,1,2),(0,2,3)])
 
 
 from surfaces import FINISHES
@@ -476,7 +488,7 @@ def ledge(part, side, edge):
         height = np.interp(y, [394, 411, 426, 460, 525, 605, 641, 665, 708],
                            [329, 319, 316, 316, 321, 335, 340, 326, 318])
         path.append((y, inner, height, abs(x)-5, z-1.8))
-    rings, edging, gasket = [], [], []
+    rings, edging, gasket, bead = [], [], [], []
     for y, x, z, out, high in path:
         roll = np.clip((y-424)/102, 0., 1.)
         a, b = x + 2 - 4*roll, z - 2 - 7*roll
@@ -484,14 +496,18 @@ def ledge(part, side, edge):
             edging.append([(side*(a+u), y, b+v) for u,v in
                            ((1,-1), (-1,.5), (1.4,2))])
         bottom = min(z-35, high-15)
-        lip = [(x+7, bottom), (a, b), (a+2, (b+z)*.5), (x+5, z-.6), (x+8, z),
+        # A broad white roll lies between the binding and the seal
+        # under the right end of the instrument brow (0416).
+        width = 8 + (3.6*np.exp(-((y-617)/72)**2) if side > 0 else 0.)
+        if y < 660:
+            bead.append((side*(x+width+1), y, z+.5))
+        lip = [(x+7, bottom), (a, b), (a+2, (b+z)*.5), (x+5, z-.6), (x+width, z),
                (out-6, high+2), (out, high), (out, bottom)]
         rings.append([(side*u, y, h) for u,h in lip][::side])
         if y > 390:
             gasket.append([(side*(out+u), y, high+v) for u,v in
                            ((-8,-3),(-7,2.6),(-2,2.8),(2,1.3),(2,-4))][::side])
     section(part("DoorTrim", "ForwardLedge"), .001*np.array(rings))
-    bead = .001*np.array([(side*(x+9), y, z+.5) for y,x,z,_,_ in path if y < 660])
-    part("GlazingRubber", "SillBead").sweep(bead, .0017, Z, 8)
+    part("GlazingRubber", "SillBead").sweep(.001*np.array(bead), .0017, Z, 8)
     section(part("GlazingRubber", "SillGasket"), .001*np.array(gasket))
     section(part("RailPaint", "SillBinding"), .001*np.array(edging))

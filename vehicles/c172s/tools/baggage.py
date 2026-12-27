@@ -2,7 +2,13 @@
 
 import numpy as np
 from cabin_stations import BAGGAGE_FLOOR, FLOOR, INCH, station, to_survey
-from surfaces import X, Y, Z
+from surfaces import CABIN_COLOURS, X, Y, Z
+
+# Warm inner moulding, separate from the pale material of the front doors.
+CABIN_COLOURS.update({
+    ("CardVinyl", "Facing"): (.296, .255, .211),
+    ("CardVinyl", "HingeShroud"): (.313, .277, .230),
+})
 
 REAR = station(108)
 END = station(142)
@@ -99,7 +105,7 @@ def rings(part):
             eyes.sweep(path, .002, Y, 5, closed=True)
 
 
-def facing_panel(hatch, rim):
+def facing_panel(assembly, hatch, rim):
     """Press the inner cover into the rounded hatch rebate, including the tapered foot."""
     facing = hatch("CardVinyl", "Facing")
     # Use sections parallel to the sloping lower edge at the foot.
@@ -107,9 +113,10 @@ def facing_panel(hatch, rim):
     y, z = rim[:, 1:].T
     h = z + .065*(y-y.mean()) * np.clip(-z/.25, 0., 1.)
     loops = []
-    ribs = []
+
     for level in (h.min()+.005, h.min()+.011, h.min()+.022, h.min()+.039,
-                  -.216, -.175, -.08, .034, .095, .207, .224, .236, .244, h.max()-.005):
+                  -.216, -.175, -.08, .034, .095, .123, .126, .129, .132,
+                  .135, .138, .139, .140, .142, .207, .224, .236, .244, h.max()-.005):
         i = np.flatnonzero((h > level) != (np.roll(h, -1) > level))
         j = (i+1) % len(rim)
         t = (level-h[i]) / (h[j]-h[i])
@@ -133,18 +140,63 @@ def facing_panel(hatch, rim):
             (length-.005, .001),
             (length-.010, .003+rise), (length-.025, .005+rise),
             (.025, .005+rise), (.010, .003+rise), (.005, .001))])
-        if level in (.034, .095):
-            ribs.append((loops[-1][6], loops[-1][5]))
+        # The upper and lower pressings meet in a narrow recessed joint.
+        # The flange turns into the lower pressing below that line.
+        if .123 <= level <= .142:
+            for point in loops[-1][3:]:
+                point[2] += .010 * (point[1] + 1.45)
+                point[0] -= {.126: .0003, .129: .0016, .132: .0017,
+                             .135: .0013, .138: .0008, .139: .0028, .140: .0004}.get(level, 0.)
     facing.loft(loops[::-1])
     door_fittings(hatch, loops)
-    # Two broad ribs over the flat central field, visible in 0465.
-    for rear, front in ribs:
+
+    def surface(y, z, lift=0.):
+        # Interpolate the two long straight lands of the cover.
+        left, right = [np.interp(z, [row[i][2] for row in loops],
+                                [row[i][0] for row in loops]) for i in (6, 5)]
+        return np.array([left + (right-left)*(y+1.56635)/.3374+lift, y, z])
+
+    # The upper bead climbs slightly towards the hinge. Roll the ends
+    # over a half ellipse as the crown disappears into the facing.
+    for start, end, low, high in ((-1.553, -1.332, .1528, .162),
+                                   (-1.549, -1.332, .1082, .113),
+                                   (-1.582, -1.550, .001, .002)):
         spans = []
-        for u, half in ((.07,.003),(.11,.009),(.89,.009),(.93,.003)):
-            p = rear + u*(front-rear)
-            spans.append([p + dx*X + dz*half*Z for dx,dz in
-                          ((-.002,-1),(.003,-1),(.006,-.7),(.006,.7),(.003,1),(-.002,1))])
+        for offset, width in ((0., .19), (.002, .73), (.006, 1.),
+                              (.010, 1.), (end-start-.006, 1.),
+                              (end-start-.002, .73), (end-start, .19)):
+            y = start + offset
+            z = low + (high-low)*offset/(end-start)
+            spans.append([surface(y, z+.0066*width*h, dx*width) for dx, h in
+                          ((-.003,-1),(.001,-1),(.004,-.78),(.004,.78),(.001,1),(-.003,1))])
         facing.loft(np.array(spans)[:,::-1])
+    load_plate(assembly, hatch, surface)
+
+
+def load_plate(assembly, hatch, surface):
+    """Apply the weight limits on the inside of the moving leaf (0465)."""
+    # Local plate coordinates in mm. Keep both the keyline and lettering
+    # on a single plane just proud of the upper bead.
+    base = surface(-1.444, .185, .0011)
+    across = surface(-1.443, .18505) - surface(-1.444, .185)
+    up = surface(-1.44405, .186) - surface(-1.444, .185)
+    key = hatch("DoorTrim", "Keyline")
+    backing = hatch("HardRubber", "LoadPlate")
+    border = [base + y*across + z*up for y,z in
+              ((-44,-20),(44,-20),(44,20),(-44,20))]
+    backing.loft([np.array(border)-.002*X, border])
+    inset = [base + y*across + z*up for y,z in
+             ((-42,-17),(-41,-18),(41,-18),(42,-17),
+              (42,17),(41,18),(-41,18),(-42,17))]
+    key.sweep(inset, .00021, X, 4, closed=True)
+    label = ("120 LB MAXIMUM\nFORWARD OF THE DOOR LATCH\n"
+             "50 LB MAXIMUM\nAFT OF THE DOOR LATCH\n"
+             "TOTAL LIMIT 120 LB\nCHECK WEIGHT AND BALANCE")
+    path = "Airframe/Doors/Baggage/Cabin/LoadLimit"
+    assembly.metadata[path] = "HardRubber", "display_surface", (), label
+    points = [base+.00013*X+u*across+v*up
+              for u, v in ((-41,-17),(41,-17),(41,17),(-41,17))]
+    assembly.meshes[path].add(points, [(0,1,2),(0,2,3)])
 
 
 def stowed_chain(hatch, head):
@@ -152,13 +204,13 @@ def stowed_chain(hatch, head):
     # The illustrated chain is folded here, wholly on the inside of
     # the leaf. This represents its stowage only, not a moving tether.
     chain = hatch("Brushed", "CheckChain")
-    origin = head + .012*X - .010*Y - .008*Z
+    origin = head + .006*X - .005*Y - .001*Z
     # A free bight with two vertical runs against the hinge cover.
-    radius = .016
+    radius = .011
     for offset in (0., 2*radius):
         p = origin - offset*Y
         chain.revolve(p, X, [(-.015,.006),(-.002,.006),(.001,.004)], 8, seated=True)
-    theta = np.arange(10)*np.pi/5
+    theta = np.arange(6)*np.pi/3
     for i in range(19):
         s = (i-9)*.0105
         a = np.clip(s/radius, -np.pi/2, np.pi/2)
@@ -167,32 +219,31 @@ def stowed_chain(hatch, head):
         centre = origin - radius*Y - .073*Z - bend + (s-radius*a)*axis
         across = X if i%2 else bend/radius
         link = centre + .0069*np.outer(np.cos(theta),axis) + .0032*np.outer(np.sin(theta),across)
-        chain.sweep(link, .00084, np.cross(axis,across), 5, closed=True)
+        chain.sweep(link, .00084, np.cross(axis,across), 3, closed=True)
 
 
 def door_fittings(hatch, loops):
     """Eight cover clips, hinge cover and lock backing, IPC 25-10 and 52."""
     clips = hatch("DoorTrim", "CoverClips")
-    for i in (3, 5, 8, 10):
+    for i in (3, 5, 8, -4):
         for p in (loops[i][5], loops[i][6]):
-            clips.revolve(p, X, [(-.002,.0044),(.0017,.0035)], 5, seated=True)
+            clips.revolve(p-.004*X, X, [(-.002,.0044),(.0017,.0035)], 5, seated=True)
     # The cover follows the forward edge, on the leaf side of the hinge.
     hinge = hatch("CardVinyl", "HingeShroud")
     runs = []
-    for row in loops[3:11]:
+    for row in loops[3:-3]:
         p = row[5]
         runs.append([p+a*X+b*Y for a,b in
                      ((-.004,0.),(.002,0.),(.007,.004),(.007,.014),(.003,.018),(-.006,.018))])
     hinge.loft(runs)
-    stowed_chain(hatch, loops[9][5])
-    # The key centre is at Y -1546, Z -78. The moving tongue and fixed
-    # strike are on the exterior assembly. Only the inner shield moves here.
-    p = loops[6][6] + .060*(loops[6][5]-loops[6][6])
+    stowed_chain(hatch, loops[-4][5])
+    # The lock backing is under the vinyl skin. The tongue is
+    # articulated independently by the door assembly.
+    p = loops[6][6] + .060*(loops[6][5]-loops[6][6]) - .012*X
     shield = hatch("FramePaint", "LatchShield")
-    shield.box(p+.001*X, (.044,.007,.040), .005, 1, axes=(Y,X,-Z), seated=True)
-    shield.revolve(p, X, [(.004,.011),(.010,.009)], 8, seated=True)
+    shield.box(p, (.044,.004,.040), .002, 1, axes=(Y,X,-Z), seated=True)
     for dy in (-.016,.016):
-        q = p+.004*X+dy*Y
+        q = p+.002*X+dy*(Y-.15*X)
         hatch("Brushed", "ShieldScrews").revolve(q, X, [(0.,.0026),(.002,.002)], 5, seated=True)
 
 
@@ -200,7 +251,7 @@ def build(assembly, rim):
     """Lined baggage space behind the bench, with a shelf under the rear glazing."""
     part = assembly.group("Cabin/Baggage")
     jamb(part, rim)
-    facing_panel(assembly.group("Airframe/Doors/Baggage/Cabin"), rim)
+    facing_panel(assembly, assembly.group("Airframe/Doors/Baggage/Cabin"), rim)
     carpet = part("Carpet")
     mid = (REAR + FRONT) / 2
     # The carpet wraps over a thin pan. Relieve the underside near FS108
