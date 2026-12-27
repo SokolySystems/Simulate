@@ -372,13 +372,24 @@ fn relieved(finish: Finish, kind: i32, pitch: f32, local: vec3<f32>, local_norma
         let area = length(cross(dx, dy));
         return shearling(finish, local, facing, sqrt(area + 0.025 * pixel * pixel) * pitch * 1000.0);
     }
+    // The wheel pad has a vertical draw in the hide. The handled
+    // crown bleaches gradually across its full width, even at a distance.
+    let pad = kind == RELIEF_LEATHER && abs(pitch - 0.00104) < 0.000005;
+    if (pad) {
+        let crown = select(0.274, 0.287, local.x < 0.0);
+        let rub = value_noise(p * 0.26);
+        let wear = smoothstep(crown - 0.015, crown, local.z + (rub - 0.5) * 0.007);
+        out.albedo = mix(out.albedo, vec3<f32>(0.083, 0.088, 0.079), wear * (0.56 + 0.39 * rub));
+        out.roughness -= 0.073 * wear;
+    }
     let near = 1.0 - smoothstep(0.22, 0.75, pixel);
     if (near <= 0.0) {
         return out;
     }
     let grain = kind == RELIEF_LEATHER && pitch < 0.003;
     if (grain) {
-        return pebble(finish, p, facing, near, pitch > 0.00112 && pitch < 0.00122);
+        let hide = select(p, p * vec3<f32>(1.05, 0.96, 0.24), pad);
+        return pebble(out, hide, facing, select(near, 0.46 * near, pad), pitch > 0.00112 && pitch < 0.00122);
     }
     let enamel = kind == RELIEF_CRACKLE && pitch <= 0.001;
     let strength = select(relief_strength(kind), vec2<f32>(0.196, 0.061), enamel);

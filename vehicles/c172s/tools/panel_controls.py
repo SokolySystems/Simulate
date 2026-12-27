@@ -179,8 +179,8 @@ def radio_controls(assembly, part, fascia, row, x, z, h):
             dual_knurled_knob(part, (x + side * 0.066, 0.586, z - 0.007), 0.0084, 0.0054)
 
 
-def flight_lead(assembly, slide, pitch, wheel_turn, *, swivel=0.):
-    """Pilot spiral. An optional swivel angle in radians is for parked surveys only."""
+def flight_lead(assembly, slide, pitch, wheel_turn, *, swivel=0., gathered=False):
+    """Pilot spiral with optional parked drape or swivel angle in radians."""
     # The two fairleads have the same XZ. A turn about their common
     # axis swings the whole loop without stretching it or walking either
     # end across the panel. Only the plain shank slides in the gland.
@@ -200,6 +200,18 @@ def flight_lead(assembly, slide, pitch, wheel_turn, *, swivel=0.):
         (3.0, -113.8, -35.0), (1.79, -108.9, -17.97),
         (0.0, -93.0, 0.0),
     ], 628)
+    if gathered:
+        # Locked at the back stop, the loose turns lie fore and aft,
+        # gathered behind the casting rather than spread across the keys.
+        path = axis + .001 * smooth_curve([
+            (0,0,0), (1,-12,-5), (-6,-33,-18), (-14,-52,-34),
+            (2,-70,-52), (4,-85,-68), (6,-101,-79),
+            (17,-114,-83), (28,-116,-75), (26,-115,-52),
+            (18,-113,-33), (3,-106,-14), (0,-93,0)], 628)
+    elif not swivel:
+        # Keep the flying loop forward of the deep web at full left
+        # roll. Ease the turns between the stationary end ferrules.
+        path[:,1] += .030*np.sin(np.linspace(0., np.pi, len(path)))**2
     # Transport the winding frame through the bend. The open turns
     # expose the back of the same jacket. There is no second white cord.
     tangent = unit(np.gradient(path, axis=0))
@@ -286,12 +298,21 @@ def yoke(assembly, fixed, side, column_travel, wheel_turn, *, parked_lead=False)
 
     column_y = .607 if side < 0 else .612
     root = np.array([x, column_y, .049])
-    fixed("DrawnMetal", "ColumnSocket").revolve(root, -Y, [
+    # Pilot has a pressed, worn bearing plate. Only the other side
+    # has the long drawn socket visible in 0409.
+    bearing = [
         (-.002,.0234), (.001,.0234), (.002,.0226), (.003,.0218),
         (.030,.0171), (.034,.0168), (.035,.0162), (.035,.0139),
-        (.034,.0135), (-.002,.0135)], 24, True)
-    fixed("Spiral", "ColumnBoot").revolve(root, -Y, [
-        (.031,.0138), (.035,.0145), (.036,.0140), (.036,.0128), (.031,.0128)], 20, True)
+        (.034,.0135), (-.002,.0135)] if side > 0 else [
+        (-.002,.0227), (.001,.023), (.003,.0225), (.005,.021),
+        (.007,.0177), (.009,.0164), (.010,.0159), (.010,.014),
+        (.009,.0137), (-.002,.0137)]
+    fixed("DrawnMetal" if side > 0 else "SocketSteel",
+          "ColumnSocket" if side > 0 else "PilotSocket").revolve(
+        root, -Y, bearing, 28, True)
+    bush = root - (.031 if side > 0 else .006)*Y
+    fixed("Spiral", "ColumnBoot").revolve(bush, -Y, [
+        (0.,.0138), (.004,.0145), (.005,.0140), (.005,.0128), (0.,.0128)], 20, True)
     # 0396, 0409 and 0411 locate the four fasteners of the passenger
     # flange slightly above and to the right of the moving shaft.
     flange_x, flange_z, dz = (x, .049, .020) if side < 0 else (.23612, .05113, .023)
@@ -328,7 +349,7 @@ def yoke(assembly, fixed, side, column_travel, wheel_turn, *, parked_lead=False)
         (-.009,.0094), (.002,.0094), (.003,.00875), (.003,.0078), (-.009,.0078)], 16, True)
     if side < 0:
         flight_lead(assembly, slide, joints[0], wheel_turn,
-                    swivel=np.deg2rad(-60.) if parked_lead else 0.)
+                    gathered=parked_lead)
     else:
         passenger_lead(slide)
     wheel_pad(group, wheel, center, side)
@@ -365,15 +386,13 @@ def wheel_pad(group, wheel, center, side):
         shield -= np.outer(shoulder, (.0045, .00235, .00315))
         shield[:, 2] *= .977
         shield += np.outer(1.-height, -.0027 * X)
-        shield += np.outer(height, .0042 * Z)
+        shield += np.outer(height, .0073 * Z)
         wheel.revolve(center + .012 * Y, Y, [(0, .018), (.014, .019), (.022, .015)], 24)
     else:
         shield += np.outer(height, .002 * Z)
         shield[:, 0] -= .0036
-    shield, sections = hub_sections(wheel, hub, shield, side)
+    shield = hub_sections(wheel, hub, shield, side)
     group("HubLeather").loft(shield)
-    if side < 0:
-        crown_wear(group, shield, sections)
     pad_pressing(group, hub + (.00044 if side < 0 else .00347)*Y)
     if side > 0:
         # Extend the lower casting around both counterbores. The front
@@ -398,8 +417,9 @@ def wheel_pad(group, wheel, center, side):
 
 def wheel_switches(assembly, group, wheel, center, side, joints):
     """Seat the switches and guards on the sloping cap planes."""
+    frames = casting(wheel, center, side)
     for hand in (-1, 1):
-        cap, across, normal, tangent = horn(wheel, center, hand, side)
+        cap, across, normal, tangent = frames[hand]
         if hand == -1 and side == -1:
             # Split trim paddles sit above a separate glossy switch housing.
             group("WheelEnamel", "RockerBase").box(cap, (.031, .005, .035), .005, 4,
@@ -412,14 +432,10 @@ def wheel_switches(assembly, group, wheel, center, side, joints):
                     q = rocker + shift * tangent + .004 * normal
                     group("Charcoal").box(q, (.011, .003, .005), .001, 3, (across, -normal, tangent))
             # A steel tab carrying the red disconnect next to the centre pad.
-            tilt = np.radians(11)
-            right = np.cos(tilt) * X - np.sin(tilt) * Z
             tab = center - .052 * X - .023 * Y + .0038 * Z
-            group("Yellow").box(tab, (.026, .003, .050), .003, 3, (right, Y, np.cross(right, Y)), .001)
-            # Folded foot secured to the inner face of the cross bar.
-            foot = tab - .031 * Z - .006 * X + .004 * Y
-            group("Yellow", "Bracket").box(foot, (.022, .006, .016), .0016, 2, (right, Y, np.cross(right, Y)))
-            group("WheelEnamel", "Clamp").bar(foot + .005 * Z, foot + .005 * Z - .003 * Y, .0024, 16)
+            outline = [(-18,-25),(10,-16),(14,21),(13,23),(-7,22),(-10,20)]
+            group("Yellow", "Bracket").loft([
+                [tab + .001*(u*X+y*Y+v*Z) for u,v in outline] for y in (1.5,-1.5)])
             button = tab + .013 * Z + .0032 * X
             group("Chrome", "DisconnectCollar").bar(button, button - .006 * Y, .007, 24)
             group("Red").bar(button - .006 * Y, button - .010 * Y, .0058, 24)
@@ -438,20 +454,16 @@ def wheel_switches(assembly, group, wheel, center, side, joints):
 def hub_sections(wheel, hub, shield, side):
     """Rolled cover over a separate, lower casting. Sections run from shaft to pilot."""
     casting = ((.019, .42), (.003, .62), (-.020, .86), (-.029, .91)) if side > 0 else (
-        (.031, .55), (.015, .89), (-.023, .961), (-.029, .975))
+        (.031, .55), (.015, .89), (-.021, .99), (-.034, .997))
     back = np.array([hub + y*Y + r*shield for y, r in casting])
     if side < 0:
         # 0420 exposes the left wall from behind the disconnect. 0393 sees
         # the opposite shoulder, with its crown below the rolled hide.
-        x, _, z = (back-hub).T
-        back[:, :, 2] -= .01076*np.clip(z.T/.058, 0, 1)
-        back[:, :, 0] += .012*np.clip(x.T/.024, 0, 1) - .00272*np.clip((-x.T-.003)/.018, 0, 1)
-        # The cast shoulder rolls out around the right edge of the
-        # cover in 0420. Keep the upper and lower tangencies in 0393.
-        start, end = back[:, -1], back[:, 0]
-        flank = [(1.-t)*start + t*end + np.outer([0., .002, .007, .009], X)*bulge
-                 for t, bulge in ((.36, 1.), (.73, .78))]
-        back = np.concatenate((back, np.stack(flank, axis=1)), axis=1)
+        back[:, :, 2] -= .01076*np.clip((back[:, :, 2]-hub[2])/.058, 0, 1)
+        # The flared neck carries the switch plate at its left shoulder.
+        root = np.clip((hub[0]-back[:, :, 0])/.022, 0., 1.)
+        waist = np.clip(1.-np.abs(back[:, :, 2]-hub[2])/.051, 0., 1.)
+        back[:, :, 0] += .002 - .008*root*waist
         shield[:, 0] += .0045
     wheel.loft(back)
     travel = (0., .25, .66, .80, .91, .95, 1., 1.)
@@ -471,33 +483,7 @@ def hub_sections(wheel, hub, shield, side):
             loop[:, 0] -= .00124*np.clip((x-.010)/.034, 0, 1)
             loop[:, 2] -= .00142*np.clip((z-.003)/.060, 0, 1) + .00023*np.clip(-z/.048, 0, 1)
         rings.append(loop - (y-t*depth)*Y)
-    return rings, np.array(stations) - depth*np.array(travel)
-
-
-def crown_wear(group, shield, sections):
-    """Small polished patch wrapping the pilot's rolled edge in 0393 and 0420."""
-    points, normals, faces = [], [], []
-    edge_loops = np.array(shield)[:, 4:6]
-    for d, mid, width, angle in ((.03189, .55, .24, 0), (.04671, .59, .32, 6),
-                                 (.05165, .62, .18, 24), (.05460, .65, .115, 50),
-                                 (.05658, .685, .089, 68), (.05756, .66, .018, 82)):
-        n = np.cos(np.radians(angle)) * Z - np.sin(np.radians(angle)) * Y
-        for a in (mid - width, mid + width):
-            edge = a * edge_loops[:, 0] + (1-a) * edge_loops[:, 1]
-            surface = np.array([np.interp(d, sections, dim) for dim in edge.T])
-            points.append(surface + .00010*n)
-            normals.append(n)
-    for i in range(0, len(points) - 2, 2):
-        faces.extend(((i, i+2, i+3), (i, i+3, i+1)))
-    # Return just inside the hide, so the rolled ends have a closed section.
-    n = len(points)
-    back = np.array(points) - .00025 * np.array(normals)
-    faces.extend((a+n, c+n, b+n) for a, b, c in faces.copy())
-    rim = list(range(0, n, 2)) + list(range(n-1, 0, -2))
-    for a, b in zip(rim, rim[1:] + rim[:1]):
-        faces.extend(((b, a, a+n), (b, a+n, b+n)))
-    group("BuffedHide", "CrownWear").add(np.vstack((points, back)), faces,
-                                        np.vstack((normals, -np.array(normals))))
+    return rings
 
 
 def pad_pressing(group, hub):
@@ -567,18 +553,18 @@ def grip_sections(side):
     # Station from the hub in mm, bend, cap rake, depth and width.
     # The grip and lower casting are distinct on the two wheels.
     pilot = (
-        (18, -15, -37, 0, 0, 41, 22), (44, -17, -45, 0, 0, 37, 20),
-        (95, -17, -46, 0, 0, 35, 20), (119, -17, -45, 5, 0, 35, 20),
-        (132, -17, -43, 22, 0, 34, 21), (137, -17, -37, 65, 0, 34, 21),
-        (137, -17, -26, 96, 0, 33, 21), (134, -16, -11, 102, 0, 32, 22),
-        (127, -14, 14, 106, 0, 33, 24), (119, -12, 36, 110, 0, 34, 26),
+        (23,-26,-20,0,0,45,62), (39,-24,-26,0,0,44,48),
+        (75,-20,-33,0,0,41,35), (121,-17,-37,0,0,36,28),
+        (130,-17,-35,30,0,35,26), (136,-17,-29,60,0,34,24),
+        (138,-17,-20,98,0,33,22), (135,-16,-9,105,0,32,22),
+        (127,-14,14,108,0,33,24), (119,-12,36,110,0,34,26),
         (114, -11, 43, 110, 0, 36, 27), (111, -10, 47, 108, 3, 37, 31),
         (108, -11, 51, 105, 8, 39, 44), (107, -12, 57, 99, 20, 41, 45),
         (106, -13, 65, 95, 32, 42, 37), (106, -14, 76, 92, 40, 42, 36),
         (106, -14, 80, 90, 41, 38, 31),
     )
     passenger = (
-        (18, -13, -27, 0, 0, 44, 24), (42, -16, -31, 0, 0, 40, 21),
+        (23,-15,-22,0,0,43,55), (42,-16,-27,0,0,40,36),
         (94, -17, -32, 0, 0, 37, 19), (112, -17, -31, 10, 0, 36, 19),
         (120, -17, -28, 32, 0, 35, 20), (126, -17, -22, 60, 0, 34, 21),
         (128, -17, -14, 85, 0, 33, 22), (128, -16, -4, 95, 0, 33, 22),
@@ -600,10 +586,10 @@ def grip_section(center, hand, side, station, dimensions):
         # below the palm and the tube straightens under the switch head.
         if station < 10:
             x, y, z, bend = (
-                (12, -15, -37, 0), (41, -17, -49, -3), (97, -17, -50, 0),
-                (126, -15, -47, 8), (140, -14, -44, 24), (149, -14, -38, 63),
-                (148, -14, -28, 96), (144, -14, -13, 109), (132, -13, 13, 114),
-                (119, -12, 36, 112),
+                (23,-26,-20,0), (39,-24,-26,0), (75,-20,-33,0),
+                (130,-16,-37,0), (139,-15,-35,30), (146,-14,-29,60),
+                (148,-14,-20,99), (144,-14,-9,109), (132,-13,13,114),
+                (119,-12,36,112),
             )[station]
     b, a = np.radians([bend, slope])
     if hand < 0:
@@ -620,6 +606,17 @@ def grip_section(center, hand, side, station, dimensions):
         cap += turn * ((.006*X + .001*Y) if hand < 0 else (-.003*X + .008*Z))
     tangent = Y * np.cos(a) + Z * np.sin(a)
     across = hand * Z * np.cos(b) - X * np.sin(b)
+    if side < 0 and station < 10:
+        # The heel sits below the pad. A deep web dies away into each
+        # upright between the palm and the inside radius of the elbow.
+        drop = (13, 12, 10, 6, 5, 5, 4, 3, 2, 0)[station]
+        cap -= (.001*drop if hand > 0 else .00128*drop)*Z
+        if hand > 0:
+            cap += .001*(0, 0, 2, 5, 5, 5, 5, 4, 2, 0)[station]*X
+        if hand > 0:
+            width -= (5, 3, 2, 1, 0, 0, 0, 0, 0, 0)[station]
+        else:
+            width += (7, 5, 3, 1, 0, 0, 0, 0, 0, 0)[station]
     if side < 0 and turn > 0:
         # The thumb rest cants inward on each side, exposing the
         # shoulder of the horn below the switch housing.
@@ -642,7 +639,7 @@ def grip_section(center, hand, side, station, dimensions):
         dip = np.interp(station, [0, 1, 3, 5, 7, 9], [0., 2., 2., 4., 3., 0.])
         cap += .001 * dip * (-Z - .28 * X + .3 * Y)
         cap, tangent, across = inner_grip(station, cap, tangent, across)
-        cap += turn * (.0024 * Z - .00155 * X)
+        cap += turn * (.0031 * Z + .0025 * X)
     if side > 0 and hand > 0 and turn > 0:
         # Crossfall of the blank cap and the switch rail behind it.
         tangent = unit((1 - turn) * tangent + turn * np.array([-.3359, .7742, .5364]))
@@ -666,42 +663,52 @@ def grip_section(center, hand, side, station, dimensions):
     # this fillet joins the recessed plate to the leather hub.
     if side > 0 and hand > 0:
         width -= np.interp(station, [0, 1, 2, 4, 6], [10., 8., 3., 1., 0.])
-    u, v = rounded(.001 * depth, .001 * width, .0078, 7).T
+    u, v = rounded(.001 * depth, .001 * width, .005 if station < 8 else .0078, 6).T
     ring = cap + np.outer(u, tangent) + np.outer(v, across)
     if side > 0 and hand < 0:
-        # Both inner bars dip below the base of the padded hub in
-        # 0395. Keep the upright and grip fixed as the section turns.
-        reach = hand * (ring[:, 0] - center[0])
-        blend = np.clip((reach - .019) / .027, 0., 1.)
-        blend *= np.clip((.060 - ring[:, 2]) / .042, 0., 1.)
-        depth = np.interp(reach, [.020, .046, .095, .119], [0., .014, .0157, .016])
-        ring[:, 0] += hand * .0107 * blend * np.clip((reach - .065) / .036, 0., 1.)
-        ring[:, 1] -= .003 * blend
-        ring[:, 2] -= depth * blend * np.clip((.037 - ring[:, 2]) / .018, 0., 1.)
+        # Looking down along the copilot column (0411), the inside
+        # web sweeps aft under the pad before meeting the square heel.
+        if station < 10:
+            x, y, z, width = (
+                (23,-27,-41,47), (49,-31,-48,42), (95,-21,-46,31),
+                (118,-19,-42,27), (127,-19,-39,26), (132,-20,-32,24),
+                (133,-22,-20,23), (128,-24,-7,23), (119,-22,14,24),
+                (105,-16,36,26),
+            )[station]
+            cap = center + .001*np.array([-x,y,z])
+            u, v = rounded(.001*depth, .001*width, .005, 6).T
+            ring = cap + np.outer(u, tangent) + np.outer(v, across)
     return ring, cap, across, tangent
 
 
-def horn(wheel, center, hand, side):
-    """Loft the bar, palm swell, thumb rest and switch head as a continuous moulding."""
-    loops = []
-    for station, dimensions in enumerate(grip_sections(side)):
-        ring, cap, across, tangent = grip_section(center, hand, side, station, dimensions)
-        loops.append(ring)
-    # Cut the corners along each longitudinal line of the moulding.
-    # Convex combinations keep the short inside elbow from doubling
-    # back. The cap and the column end keep their measured stations.
-    rings = np.asarray(loops)
+def casting(wheel, center, side):
+    """One casting from switch to switch, with the long flats easing into the boss."""
+    frames, halves = {}, {}
+    for hand in (-1, 1):
+        loops = []
+        for i, dimensions in enumerate(grip_sections(side)):
+            ring, cap, across, tangent = grip_section(center, hand, side, i, dimensions)
+            loops.append(ring)
+        halves[hand] = np.array(loops)
+        frames[hand] = cap, -across, np.cross(-across, tangent), tangent
+        if side < 0:
+            rest = center + .001 * np.array([hand * (93 if hand > 0 else 87), -11, 50])
+            latitude = np.linspace(-1.48, 1.48, 13)
+            profile = zip(.001 + .019 * np.sin(latitude), .020 * np.cos(latitude))
+            wheel.revolve(rest, Y, list(profile), 32)
+    # The section frame reverses across the shaft. Pair the upper
+    # shoulders and the lower heels before rounding the stations.
+    halves[-1] = halves[-1][::-1, ::-1]
+    bridge = []
+    if side > 0:
+        u,v = rounded(.042,.051,.005,6).T
+        bridge.append(center - .020*Y - .031*Z + np.outer(u,Y) + np.outer(v,Z))
+    rings = np.stack([*halves[-1], *bridge, *halves[1]])
     near = .75 * rings[:-1] + .25 * rings[1:]
     far = .25 * rings[:-1] + .75 * rings[1:]
     sweep = np.stack((near, far), axis=1).reshape(-1, *rings.shape[1:])
     wheel.loft(np.concatenate((rings[:1], sweep, rings[-1:])))
-    if side < 0:
-        # The separate thumb shelf swells toward the inside of the horn.
-        rest = center + .001 * np.array([hand * (93 if hand > 0 else 87), -11, 50])
-        latitude = np.linspace(-1.48, 1.48, 13)
-        profile = zip(.001 + .019 * np.sin(latitude), .020 * np.cos(latitude))
-        wheel.revolve(rest, Y, list(profile), 32)
-    return cap, -across, np.cross(-across, tangent), tangent
+    return frames
 
 
 def trim_scale(assembly, fixed, fascia, trim_pointer_m):
@@ -875,7 +882,10 @@ def trim_controls(assembly, fixed, fascia, trim_pointer_m, trim_turn):
         # The pilot side of the lower fold ends near X -72 in 0406.
         # Carry the rounded edge into the full-width wall above the tray.
         inset = np.interp(z, [-.49, -.452, -.436, -.390], [0., .0029, .0029, 0.])
-        x = u + .004 + inset * np.clip(-u / .068, 0., 1.)
+        # 0406 exposes the whole port wall beyond the selector. The
+        # sheet flares towards the floor while the tray stays centred.
+        flare = np.interp(z, [-.56, -.46, -.35, -.26, -.17], [.011, .010, .009, .006, 0.])
+        x = u + .004 + (inset-flare)*np.clip(-u / .068, 0., 1.)
         loops.append(np.column_stack([x, (.708 + front) / 2 + v, np.full_like(u, z)]))
     fixed("Crackle", "Pedestal").loft(loops)
     # Broken rub marks follow the actual rolled corners of the plinth.
@@ -1252,13 +1262,15 @@ def tread(pedal, centre, up, port):
     spacing = .02865
     if centre[0] < 0:
         pivot = pivot - .0021*rise
-        spacing = .0294
+        spacing = .03065
     face = np.cross(across, rise)
     plate = pedal("Scuffed", "Charcoal")
     sections = []
     for h, width in [(-77, 105), (-75, 115), (-68, 120), (-12, 120),
                      (54, 98), (61, 98), (67, 92), (70, 80)]:
         u, v = rounded(width, 15, 3, 3).T
+        if centre[0] < 0:
+            h += np.interp(h, [-77,-12,54,70], [-6,0,3,4.5])
         sections.append(pivot + .001*((h-28.65)*rise + np.outer(u, across) - np.outer(v+10, face)))
     plate.loft(sections)
     for row, pitch in enumerate((.02965, .0269, .02448)):
@@ -1279,6 +1291,8 @@ def tread(pedal, centre, up, port):
         aft = unit(np.cross(across, up))
         up = np.cross(aft, across)
         axes = (across, -aft, up)
+    if centre[0] < 0:
+        heel -= .007*up
     pedal("Scuffed", "Heel").box(heel, (.120, .037, .034), .007, 4, axes, .004)
     for sign in (-1, 1):
         pedal("Retainer").box(heel + sign*.059*axes[0] - .006*aft, (.003, .037, .034), .001, 2, axes)

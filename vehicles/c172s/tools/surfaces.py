@@ -40,7 +40,6 @@ RELIEF = {
     "Vinyl": ("leather", .00118),
     "HubLeather": ("leather", .00104),
     "RollHide": ("leather", .00102),
-    "BuffedHide": ("crackle", .00195),
     "Panel": ("crackle", .00116),
     "BlackGlass": ("handled", .035),
     "DarkLCD": ("handled", .028),
@@ -156,7 +155,7 @@ FINISHES = {
     "Vinyl": ((0.034, 0.037, 0.046), 0.0, .423),
     "RollHide": ((.094, .096, .099), .015, .355),
     "HubLeather": ((.026, .027, .031), .018, .453),
-    "BuffedHide": ((.046, .051, .048), .015, .44),
+    "SocketSteel": ((.101, .088, .079), .16, .56),
     "WheelEnamel": ((.012, .0115, .012), .055, .155),
     "SwitchHead": ((.025, .025, .026), .045, .245),
     "CastSleeve": ((.72, .718, .711), .49, .30),
@@ -172,7 +171,9 @@ FINISHES = {
     "CompassBrown": ((0.072, 0.046, 0.039), 0.0, 0.44),
     "LockRod": ((.31, .185, .104), .66, .38),
     "Bone": ((.64, .584, .49), .02, .365),
-    "Cup": ((.53, .541, .574), .015, .38),
+    "Cup": ((.252, .259, .277), .03, .47),
+    "ScrewSteel": ((.66, .653, .622), .31, .32),
+    "SillAlloy": ((.56, .512, .46), .17, .45),
     "SteelNut": ((.247, .229, .219), .68, .405),
     "Diffuser": ((.89, .817, .54), .0, .34),
     "LampStrip": ((0.32, 0.365, 0.425), 0.11, 0.37),
@@ -819,6 +820,10 @@ class Assembly:
                     material = "GateInk"
                 elif legend in panel_print.FUEL:
                     material = "SelectorInk"
+            if role == "display_surface" and "/Avionics/" in name and "/Legends/" in name:
+                # The narrow legends use the same anodized substrate and
+                # ink transfer as the flap gate, including in direct flash.
+                material = "GateInk"
             path = "/C172/" + name
             mesh = UsdGeom.Mesh.Define(self.stage, path)
             prim = mesh.GetPrim()

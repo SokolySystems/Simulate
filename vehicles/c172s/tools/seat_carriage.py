@@ -35,17 +35,24 @@ def track(part, p, side):
 
 
 def truck(part, c, side, inner):
-    """Twin cheeks rise from the roller, splaying outboard below the pan."""
-    part("Scuffed", "Shoes").box(c, (.031, .051, .020), .004, 2, bevel=.002)
-    # The stamped leg has a long flat, with rubbed metal at the return.
-    top = c + .156*Z - .053*Y + side*(.030 if inner else -.041)*X
-    part("FramePaint", "Legs").sweep([c, top], 1., X, section=rounded(.031, .041, .003, 2))
+    """Slender pressing with a short toe and the pivot in the inner cheek."""
+    c = c - (.011 if inner else .003)*Y
+    if inner and side > 0:
+        c += .006*Y - .006*X - .002*Z
+    part("Scuffed", "Shoes").box(c+.003*Y, (.029, .050, .018), .003, 1, bevel=.0015)
+    top = c + .156*Z - .055*Y + side*(.029 if inner else .024)*X
+    if inner and side > 0:
+        top += .016*X
+    part("FramePaint", "Legs").sweep([c, top], 1., X, section=rounded(.023, .032, .002, 2))
     for sign in (-1, 1):
-        cheek = c + .015*sign*X + .004*Z
-        part("FramePaint", "FootEars").box(cheek, (.003, .044, .028), .001)
-        part("Brushed", "FootBolts").bar(cheek, cheek + sign*.005*X, .005, 10)
-    edge = c + .016*side*X + .019*Y
-    part("Alloy", "LegWear").bar(edge, edge+.14*(top-c), .00055, 5)
+        cheek = c + .012*sign*X
+        path = [(-21,-7),(18,-7),(20,3),(11,17),(-10,23),(-21,10)]
+        part("FramePaint", "FootEars").loft([
+            [cheek + .001*(x*X+y*Y+z*Z) for y,z in path] for x in (-1.5,1.5)])
+        pin = cheek + sign*.001*X - (.012 if inner else .001)*Y + .005*Z
+        part("Brushed", "FootBolts").revolve(pin, sign*X, [(0,.0045),(.004,.0045)], 7, seated=True)
+    edge = c + .010*side*X + .014*Y
+    part("Alloy", "LegWear").bar(edge, edge+.25*(top-c), .00055, 5)
 
 
 def crank(part, rod, angle):
@@ -100,7 +107,7 @@ def support(part, x, station, crank_angle):
         rise = (.001 if side < 0 else .0015) if inner else .0084
         track(part, np.array([side*dx, -.040, -.577+rise]), side)
         for y in (station-.097, front):
-            c = np.array([side*(dx+.004), y, -.559+rise])
+            c = np.array([side*(dx-.003), y, -.559+rise])
             truck(part, c, side, inner)
     rod = np.array([side*.2711, front, -.553])
     release(part, rod)
