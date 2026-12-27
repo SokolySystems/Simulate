@@ -149,6 +149,8 @@ fn paint(albedo_in: vec3<f32>, roughness_in: f32, local: vec3<f32>, local_normal
 struct Finish {
     // Direct irradiance reaching the visible surface through the nap.
     beam_access: f32,
+    // Change in projected fibre area at opposition, relative to the mean tuft.
+    fibre_return: f32,
     albedo: vec3<f32>,
     roughness: f32,
     metallic: f32,
@@ -165,6 +167,7 @@ struct Finish {
 fn surface_finish(albedo_in: vec3<f32>, n: vec3<f32>, local: vec3<f32>, local_normal: vec3<f32>, occlusion: f32, uv: vec2<f32>, tangent: vec4<f32>) -> Finish {
     var out: Finish;
     out.beam_access = 1.0;
+    out.fibre_return = 0.0;
     if (draw.params.w > 4.5 && draw.params.w < 5.5) {
         let orm = textureSample(skin_orm, skin_sampler, uv);
         let bump = textureSample(skin_normal, skin_sampler, uv).rg * 2.0 - vec2<f32>(1.0);

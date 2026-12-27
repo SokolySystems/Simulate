@@ -272,8 +272,17 @@ fn shade(in: VertexOut, front: bool, printed: Surface, eye: vec3<f32>) -> vec3<f
     var n_dot_l = max(dot(n, l), 0.0);
     var n_dot_v = max(dot(n, v), 0.001);
     if (draw.detail.x == -f32(RELIEF_SHEARLING)) {
-        n_dot_l = finish.beam_access * pile_cosine(dot(n, l));
-        n_dot_v = finish.beam_access * pile_cosine(dot(n, v));
+        // Condition on the visible fibres. A beam along the view ray
+        // traverses the same gaps and cannot cast a cavity shadow.
+        let separation = l - v;
+        let hot = exp(-50.0 * dot(separation, separation));
+        let visible = mix(finish.beam_access, 1.0, hot);
+        // At opposition exposed tips present a larger scattering
+        // area than the curled flanks of a lock.
+        let mu = dot(n, v);
+        let projected = 0.55 + 0.42 * tanh(0.30 * mu * mu - 0.17 + 1.03 * finish.fibre_return);
+        n_dot_l = visible * mix(pile_cosine(dot(n, l)), projected, hot);
+        n_dot_v = projected;
     }
     let f0 = mix(vec3<f32>(0.04), albedo, metallic);
     let f = fresnel(f0, dot(h, v));

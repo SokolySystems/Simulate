@@ -115,22 +115,29 @@ def door_path(side, flange):
     side_edges = flange[(flange[:,2]>.185)&(flange[:,2]<.30),1]
     rear, front = side_edges.min(),side_edges.max()
     p = rear+.079
-    q = front-.173
-    run = np.linspace(p,q,26)
-    crown = np.column_stack((run,rail(run)[1]-.014))
+    # One circular bend tangent to the straight jamb and the head.
+    # Reserve the first nine stations on the turn for the rivet row.
+    rake = .213 if side > 0 else .232
+    radius = .101 if side > 0 else .103
+    height = rail(front-.173)[1]-.014
+    angle = np.linspace(0., np.arctan2(1., rake), 11)
+    end = front+.003
+    tangent = height-radius*(1.-np.cos(angle[-1]))
+    start = end-rake*(tangent-.273)-radius*np.sin(angle[-1])
+    run = np.linspace(p, start, 26)
+    crown = np.column_stack((run, rail(run)[1]-.014))
     a = bezier([(rear-.016,.24),(rear-.016,.49),(rear-.014,.573),
                 (rear+.014,crown[0,1]),crown[0]],24)
-    b = bezier([crown[-1],(q+.095,crown[-1,1]),(front-.082,.57),
-                (front-.042,.432),(front,.262)],24)
-    y,z = np.vstack([a[:-1],crown,b[1:]]).T
-    # Turn the piping around the same heel as the moulded cover.
-    # Keep the broad flange exposed at the port hinge (0404).
-    hinge = np.clip((y-.124)/.087,0.,1.)
-    if side > 0:
-        y += .019*hinge*np.exp(-((z-.532)/.200)**4)
-    else:
-        y += .013*hinge*np.exp(-((z-.602)/.053)**2)
-    return np.column_stack((side*(rail(y)[0]+.009+.014*np.clip((rear+.085-y)/.085,0.,1.)),y,z))
+    turn = np.column_stack((start+radius*np.sin(angle), height-radius*(1.-np.cos(angle))))
+    drop = np.r_[np.linspace(tangent,.307,11),.298,.290,.285,.281]
+    leg = np.column_stack((end-rake*(drop-.273),drop))
+    y,z = np.vstack([a[:-1],crown[:-1],turn[:-1],leg]).T
+    x = rail(y)[0]+.009+.014*np.clip((rear+.085-y)/.085,0.,1.)
+    # Tuck the three ribs into the flange at the height of the sill.
+    foot = np.clip((.312-z)/.031,0.,1.) * (y>.14)
+    x += .011*foot**2
+    y += .011*foot**2
+    return np.column_stack((side*x,y,z))
 
 
 def hinge_fillet(path):
@@ -142,7 +149,9 @@ def door_frame(part, side, flange):
     """Painted frame flange, domed rivets, sewn piping and curved rail below the liner."""
     out = side*X
     path = door_path(side, flange)
-    radial = unit(np.cross(np.gradient(path,axis=0), X))
+    tangents = unit(np.diff(path,axis=0))
+    tangent = np.vstack((tangents[0], tangents[:-1]+tangents[1:], tangents[-1]))
+    radial = unit(np.cross(tangent, X))
     # The aft packing is beneath the stop, with the visible vertical
     # edge carried by the welt. Recess the flange to meet the B post.
     aft = np.clip((-.456-path[:,1:2])/.090,0.,1.)
@@ -155,8 +164,8 @@ def door_frame(part, side, flange):
     # Carry the hinge-side flange out to the back of the rubber.
     # End the flat on the binding. Below the shoulder the first
     # gasket flute is visible almost to the bottom of the window.
-    foot = np.clip((.435-path[:,2:3])/.050, 0., 1.)
-    flare = (.003+.017*foot)*hinge_fillet(path) if side > 0 else 0.
+    foot = np.clip((.332-path[:,2:3])/.055, 0., 1.)
+    flare = (.008-.008*foot)*hinge_fillet(path) if side > 0 else 0.
 
     def trim(mesh, profile, inset=0., facing=None):
         rings = np.stack([path + ((u+inset)*(1-.51*aft))*radial + v*out for u,v in profile],axis=1)
@@ -169,7 +178,7 @@ def door_frame(part, side, flange):
             line = rings[i+1]-rings[i-1]
             arm = rings[i]-rings[i-1]
             gap = np.linalg.norm(np.cross(arm,unit(line)),axis=1)
-            if gap.max() < .00056:
+            if gap.max() < .00056 and path[i,2] > .309:
                 keep[i] = False
         if facing is None:
             section(mesh,rings[keep])
@@ -184,21 +193,25 @@ def door_frame(part, side, flange):
     # flange in the top corner. The straight land between the
     # two rolls remains visible end on through the opening.
     leg = hinge_fillet(path) * np.clip((.600-path[:,2:3])/.046,0.,1.)
-    leg *= np.clip((path[:,2:3]-.34)/.10,0.,1.)
-    depth = .020 + .0105*leg
+    leg *= 1.-foot
+    depth = .020 + .0105*leg - .011*foot
     if side < 0:
         # The rounded port hinge corner exposes the short riveted shelf.
-        curve = hinge_fillet(path)*np.clip((path[:,2:3]-.547)/.049,0.,1.)
-        # Retain the backing behind the top bend, where the leaf closes.
-        relief = np.clip((.617-path[:,2:3])/.022, 0., 1.)
-        depth -= (.005 + .004*relief)*curve
-        flare = -.0035*curve
+        # The raised jamb surface ends at a rolled hinge shelf.
+        # Keep the backing broad above the bend where the leaf closes.
+        z = path[:,2:3]
+        curve = hinge_fillet(path)*np.clip((z-.488)/.069, 0., 1.)
+        curve *= np.clip((.684-z)/.058, 0., 1.)
+        rise = np.clip((z-0.566)/.055, 0., 1.)
+        shelf = 0.007 + 0.009*rise**2*(3.-2.*rise)
+        depth += curve*(shelf-depth)
+        flare = -0.004*curve
     trim(part("FrameGrey","DoorFrame"),[
-        (-.012,.005),(-.010,depth),(-.008,depth),(.024+flare,depth),
+        (-.017,.005),(-.015,depth),(-.008,depth),(.024+flare,depth),
         (.026+flare,depth-.001),(.026+flare,.005),
         (.025+flare,.002),(.022,.001),(.007,.001)],
         facing=part("JambGrey","DoorFrame/HingeFacing"))
-    welt += .005*leg
+    welt += .001*leg
     if side < 0:
         welt -= .006*hinge_fillet(path)*np.exp(-((path[:,2:3]-.584)/.042)**2)
     trim(part("PipingGrey","JambWelt"),[
@@ -218,6 +231,11 @@ def door_frame(part, side, flange):
         part("Ivory","SealStitch/Weave").bar(a,b,.00025,5)
     for i,margin in ((45,.014),(47,.014),(49,.014),(52,.014),(54,.014),(56,.014),(57,.022),(57,.013)):
         c = path[i]+margin*radial[i]+.001*out
+        if side < 0 and i == 57:
+            # Measure from the tangent onto the flat shelf, not from
+            # a tessellation knot within the bend.
+            along = unit(path[59]-path[58])
+            c = path[58] + .005*along + (margin-.0036)*unit(np.cross(along,X)) + .001*out
         part("FrameGrey","FrameRivets/Fasteners").revolve(c, -out, [
             (-.001,.00235),(.0002,.00235),(.0008,.0019),(.0013,.0008)],9)
 
