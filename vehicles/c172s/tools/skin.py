@@ -206,6 +206,10 @@ def build(output, inside=None):
     fair_lower_corner(assembly)
     skin_nose.bowl_normals(assembly)
     skin_bowl.install(assembly)
+    import skin_roll
+    skin_roll.ceiling(assembly.meshes)
+    import skin_bonnet
+    skin_bonnet.install(assembly)
     skin_rivets.tail_ports(assembly)
     skin_rivets.cap_rows(assembly)
     skin_fittings.lift_struts(assembly)

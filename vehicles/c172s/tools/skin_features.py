@@ -14,7 +14,7 @@ from skin_fittings import door_latch, refuelling_plate
 from skin_baggage import luggage_latch
 import skin_doors
 from skin_mesh import Cast, Fasteners, stud
-from skin_nose import bowl_seat, latch
+from skin_nose import bowl_seat
 from skin_rivets import lap
 from surfaces import Mesh, X, Y, Z, rounded, unit
 
@@ -258,34 +258,6 @@ def bowl_split(points):
                             z - .0043*weight*scale))
 
 
-def oil_crown(points):
-    """Fair the oil hinge into the deck at its 0457 and 0459 corners."""
-    x, y, z = points.T
-    # A flat run under the knuckles keeps their common pin straight.
-    normal = x - .267 + .301*(y-1.146)
-    outside = np.maximum(abs(normal)-.012, 0)/.068
-    beyond = np.maximum(abs(y-1.212)-.077, 0)/.072
-    w = np.clip(1 - outside**2 - beyond**2, 0, 1)**2 * (z > .2)
-    return points + np.outer(w, [.008, .0017, .0053])
-
-
-def oil_seat(points):
-    """Carry both banks of the hatch, flange and hinge on one deck chart.
-
-    0457 gives the transverse fall, 0459 the plan. The shear is constant
-    over the cut so the hinge pin remains straight. Roll back into the
-    untouched cheek below the door and leave the firewall ring fixed.
-    """
-    x, y, z = points.T
-    from skin_shoulder import ease
-    u, v = x - .32, y - 1.22
-    shift = np.column_stack((.06521-.1782*u+.1475*v, .02284-.27565*u-.16745*v,
-                             .000126+.07626*u-.04412*v))
-    w = ease((y-1.030)/.108)*ease((1.592-y)/.282)
-    w *= ease((x-.018)/.208)*ease((.545-x)/.148)*ease((z-.108)/.187)
-    return points + w[:, None]*shift
-
-
 def bonnet(meshes):
     """Loft the exterior-only crown from the upper firewall to the bowl roll.
 
@@ -311,18 +283,9 @@ def bonnet(meshes):
         rise = crown-np.interp(y,rows,datum)+u*u*(.012-.00386*(2*t-1))
         return np.maximum(1-u*u,0)**2 * rise
 
-    # Keep the full straight hinge line on a single tangent plane.
-    a,b = .255,1.214
-    h = lift(a,b)
-    dx = (lift(a+.001,b)-lift(a-.001,b))*500
-    dy = (lift(a,b+.001)-lift(a,b-.001))*500
-
     def form(p):
         x,y,z = p.T
-        plane = h + dx*(x-a) + dy*(y-b)
-        w = smooth((.075-abs(x-.275+.301*(y-1.148)))/.060)
-        w *= smooth((.136-abs(y-b))/.06)
-        dz = (w*plane+(1-w)*lift(x,y))*smooth((y-.968)/.048)*smooth((z-.162)/.063)
+        dz = lift(x,y)*smooth((y-.968)/.048)*smooth((z-.162)/.063)
         # The skyline in 0437 is above the transverse crown forward of the hatch.
         dz += .0086*smooth((.44-abs(x))/.30)*smooth((.24-abs(y-1.601))/.206)*smooth((z-.19)/.10)
         # Roll the last station over the spinner, leaving the inlet ledges still.
@@ -437,15 +400,7 @@ def install(assembly):
     supplemental_rows(frames, wall)
     features = survey()
     static_placard(hw, wall, features["P.placard.0"][0])
-    button_offsets = iter([
-        (0., -3.45), (-1., -1.3), (-1.8, .35),
-        (-1., 0.), (-2.2, 4.45), (-2., 1.6),
-    ])
     for key, (uv, kind, radius, xy) in features.items():
-        if kind == "button":
-            # Individual clearances from the hatch cut, measured in 0459.
-            offset = .001 * np.array(next(button_offsets))
-            oil_button(cowl, deck, np.asarray(uv)+offset, radius)
         if kind not in ("rivet", "screw", "tap"):
             continue
         side = -1 if key.startswith("P.") else 1
@@ -481,9 +436,6 @@ def install(assembly):
         grab_handle(cowl, side, *(wall.point(marks[f"grip.{i}"], side) for i in (1, 0)))
         refuelling_plate(hw, wall, side, marks)
         splices(seams, wall, side, marks)
-    paths = [name[9:] for name in meshes if name == "Airframe/NoseCowlingWhite"
-             or name.startswith(("Airframe/Doors/Oil/", "Airframe/CowlHardware/"))]
-    fair_section(meshes, paths, oil_crown)
     bonnet(meshes)
 
     def port_joint(points):
@@ -495,23 +447,6 @@ def install(assembly):
 
     hosts = [key[9:] for key in meshes if key.startswith("Airframe/")]
     fair_section(meshes,hosts,port_joint)
-    fair_section(meshes, paths, oil_seat)
-    # Fit the round plunger after the tooling chart has been mapped.
-    # Forming it in the jig distorts both the button and the annulus.
-    latch(assembly.group("Airframe/Doors/Oil", "nose_cowling"),
-          Cast(meshes["Airframe/Doors/Oil/OilDoor"], 2))
-
-    def throat(points):
-        # Port lip tangent in the installed frame. Keep the outer
-        # shoulder and the three screw seats out of the correction.
-        x,y,z = points.T
-        offset = np.interp(-x, [.242,.255,.266,.276,.287,.298,.307,.316,.324],
-                           [0,-.18,.52,.64,-.61,-.63,-2.90,-1.16,0], left=0, right=0)
-        w = ease((y-1.909)/.04)*ease((2.010-y)/.038)*ease((z-.104)/.028)
-        return np.column_stack((x,y,z+.001*w*offset))
-
-    fair_section(meshes, [k[9:] for k in meshes if k.startswith("Airframe/NoseBowl/")], throat)
-
     def belly(points):
         # The oleo-side silhouette in 0442 and the return in 0441
         # share a shallow crown. Run out before the filter and firewall.
