@@ -1,7 +1,7 @@
 """Door card hardware, in aircraft axes. All parts inherit the leaf hinge."""
 
 import numpy as np
-from surfaces import FINISHES, GRAIN_PITCH_M, RELIEF, X, Y, Z
+from surfaces import FINISHES, RELIEF, X, Y, Z
 from trim_section import section
 
 AXES = (Y, -X, Z)
@@ -42,7 +42,12 @@ def armrest(leaf, side, door):
             drop = 27*lead*np.clip((u-425)/72, 0., 1.)*np.clip((z-b)/(h-b), 0., 1.)
             ring.append((side*u, door.along(y)+reach, z-drop))
         rings.append(ring)
-    section(leaf("CardVinyl", "Armrest"), .001*np.array(rings))
+    rows = .001*np.array(rings)
+    section(leaf("CardVinyl", "Armrest"), rows)
+    # Pressed witness just below the rounded shoulder, easing out
+    # before the release dish. It moves with the moulding.
+    witness = .83*rows[1:12, 8] + .17*rows[1:12, 9]
+    leaf("PressLine", "ArmrestLine").sweep(witness, .00078, X, 5)
     # Black lever emerges through the back wall of the hollow.
     pin = side*.492*X + .001*door.along(110)*Y + .001*(door.crown-178)*Z
     leaf("WindowTaupe", "LatchCup").revolve(pin,-side*X,[
@@ -143,8 +148,8 @@ def fittings(leaf, side, door, rims):
 
 
 FINISHES.update({
-    "CardVinyl": ((.842,.809,.751),0.,.63),
+    "CardVinyl": ((.788,.758,.659),0.,.393),
+    "PressLine": ((.529,.490,.417),0.,.49),
     "ShoeWear": ((.349,.32,.289),0.,.75),
 })
-GRAIN_PITCH_M["CardVinyl"] = .00081
 RELIEF["ShoeWear"] = ("handled",.016)

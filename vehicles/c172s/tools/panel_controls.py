@@ -187,18 +187,14 @@ def flight_lead(assembly, slide, pitch, wheel_turn, *, swivel=0., gathered=False
     axis = np.array([-.231, .536, .015])
     joints = [pitch, ("roll", axis, Y, wheel_turn, False)]
     part = assembly.group("Cabin/Controls/Pilot", "cockpit_control", joints)
-    # Centre line from the locked shaft views 0394 and 0410. Coordinates
-    # are relative to the socket at the forward stop, in millimetres.
+    # Path between the sockets at the forward stop (0394). Drop
+    # below the breakers before turning back under the casting.
     path = axis + .001 * smooth_curve([
-        (0.0, 0.0, 0.0), (1.76, -11.11, -2.7),
-        (-10.42, -36.16, -13.47), (-27.76, -60.43, -24.97),
-        (-42.09, -85.64, -30.0), (-52.8, -103.88, -34.57),
-        (-57.85, -112.9, -46.4), (-55.15, -119.06, -63.64),
-        (-54.2, -122.0, -85.6), (-40.0, -128.0, -102.4),
-        (-23.0, -131.0, -90.0), (-11.0, -130.0, -74.0),
-        (-5.0, -125.0, -62.0), (-1.0, -115.8, -51.0),
-        (3.0, -113.8, -35.0), (1.79, -108.9, -17.97),
-        (0.0, -93.0, 0.0),
+        (0,0,0), (1,-11,-5), (-2,-23,-12), (-6,-45,-19),
+        (-17,-66,-29), (-28,-79,-42), (-32,-85,-58),
+        (-33.8,-94,-81), (-20,-100,-97), (-9,-102,-102),
+        (9,-104,-89), (13,-104,-65), (10,-103,-38),
+        (3,-104,-17), (0,-93,0),
     ], 628)
     if gathered:
         # Locked at the back stop, the loose turns lie fore and aft,
@@ -208,14 +204,6 @@ def flight_lead(assembly, slide, pitch, wheel_turn, *, swivel=0., gathered=False
             (2,-70,-52), (4,-85,-68), (6,-101,-79),
             (17,-114,-83), (28,-116,-75), (26,-115,-52),
             (18,-113,-33), (3,-106,-14), (0,-93,0)], 628)
-    elif not swivel:
-        # Keep the flying loop forward of the deep web at full left
-        # roll. Ease the turns between the stationary end ferrules.
-        t = np.linspace(0., 1., len(path))
-        path[:,1] += .030*np.sin(np.pi*t)**2
-        # Give the last bend another 2.4 mm where it passes the web.
-        lead = np.clip((1.-t)/.15, 0., 1.)
-        path[:,1] += .0024*np.sin(np.pi*lead)**2
     # Transport the winding frame through the bend. The open turns
     # expose the back of the same jacket. There is no second white cord.
     tangent = unit(np.gradient(path, axis=0))
@@ -225,10 +213,13 @@ def flight_lead(assembly, slide, pitch, wheel_turn, *, swivel=0., gathered=False
         guide = unit(guide - np.dot(guide, direction)*direction)
         u[j] = guide
     distance = np.r_[0., np.cumsum(np.linalg.norm(np.diff(path,axis=0),axis=1))]
-    theta = 2*np.pi*distance/.0053
+    free = not (swivel or gathered)
+    theta = 2*np.pi*distance/(.0062 if free else .0053)
     radial = u*np.cos(theta[:,None]) + np.cross(tangent,u)*np.sin(theta[:,None])
     # The first two turns neck down into the sliding grommet.
     radius = np.interp(distance, [0., .008, .016], [.00395, .0041, .00470])
+    if free:
+        radius += np.interp(distance, [0., .015, .062, .206, .245], [0.,0.,.0025,.0025,0.])
     wire = path + radius[:, None] * radial
     if swivel:
         # Rotate the entire winding about the two sockets, including its
@@ -268,24 +259,33 @@ def passenger_lead(slide):
     clip.revolve(socket, neck, [(-.002, .0095), (0., .0102), (.003, .009),
                                  (.0225, .0075), (.025, .0075)], 12)
     path = smooth_curve([
-        socket, (.26391, .44423, .022), (.24983, .44154, .00992),
-        (.23870, .45161, -.01006), (.23272, .47737, -.01902),
-        (.22909, .50123, -.01067), (.23113, .52132, .00532),
-        (.2387, .537, .015), (.2387, .545, .015)
-    ], 200)
+        socket, (.267, .445, .022), (.252, .442, .009),
+        (.239, .451, -.010), (.235, .464, -.017),
+        (.230, .483, -.0174), (.228, .503, -.008),
+        (.228, .519, .0035), (.234, .529, .012),
+        (.2387, .535, .015), (.2387, .543, .015)
+    ], 240)
     distance = np.r_[0., np.cumsum(np.linalg.norm(np.diff(path, axis=0), axis=1))]
-    stations = np.linspace(0., distance[-1], round(distance[-1]/.00485)*4 + 1)
-    coil = np.stack([np.interp(stations, distance, col) for col in path.T], axis=1)
+    # Turns close up at the panel. Sample the valley, crown and both shoulders
+    # of each bead and restore the curved normals across its crown.
+    pitch = np.interp(path[:, 1], [.46, .532], [.00422, .00308])
+    turns = np.r_[0., np.cumsum(np.diff(distance)/pitch[1:])]
+    phase = np.arange(0, turns[-1], .25)
+    coil = np.stack([np.interp(phase, turns, col) for col in path.T], axis=1)
     curve = np.vstack([coil, [.2387, .690, .015]])
-    radius = np.interp(curve[:, 1], [.469, .486, .506, .525, .537],
-                       [.0085, .00765, .0068, .0059, .0059])
-    radius += .00083 * np.cos(np.arange(len(curve))*np.pi/2) * np.clip((.534-curve[:, 1])/.012, 0, 1)
+    radius = np.interp(curve[:, 1], [.462, .489, .510, .535],
+                       [.0080, .0070, .0057, .00512])
+    wave = np.r_[2*np.pi*phase, 0.]
+    depth = np.clip((.536-curve[:, 1])/.008, 0., 1.)
+    radius -= .00052 * np.cos(wave) * depth
     mesh = slide("FlexNickel", "ColumnLoom")
-    mesh.sweep(curve, radius, X, 10)
-    rings = mesh.points[0].reshape(len(curve),10,3)
+    facets = 11
+    mesh.sweep(curve, radius, X, facets)
+    rings = mesh.points[0].reshape(len(curve), facets, 3)
     radial = unit(rings-curve[:,None,:])
-    around = np.cross(unit(np.gradient(curve,axis=0))[:,None,:],radial)
-    mesh.normals[0] = unit(np.cross(around,np.gradient(rings,axis=0))).reshape(-1,3)
+    tangent = unit(np.gradient(curve,axis=0))
+    slope = .85 * np.sin(wave) * depth
+    mesh.normals[0] = unit(radial-(slope[:,None]*tangent)[:,None,:]).reshape(-1,3)
 
 
 def yoke(assembly, fixed, side, column_travel, wheel_turn, *, parked_lead=False):
@@ -302,19 +302,19 @@ def yoke(assembly, fixed, side, column_travel, wheel_turn, *, parked_lead=False)
 
     column_y = .607 if side < 0 else .612
     root = np.array([x, column_y, .049])
-    # Pilot has a pressed, worn bearing plate. Only the other side
-    # has the long drawn socket visible in 0409.
+    # The pilot ferrule is nearly end-on in 0393 and 0420.
+    # Its tapered barrel and the rolled mouth are exposed in 0394.
     bearing = [
         (-.002,.0234), (.001,.0234), (.002,.0226), (.003,.0218),
         (.030,.0171), (.034,.0168), (.035,.0162), (.035,.0139),
         (.034,.0135), (-.002,.0135)] if side > 0 else [
-        (-.002,.0227), (.001,.023), (.003,.0225), (.005,.021),
-        (.007,.0177), (.009,.0164), (.010,.0159), (.010,.014),
-        (.009,.0137), (-.002,.0137)]
+        (-.002,.0227), (.001,.0229), (.002,.0227), (.004,.0214),
+        (.025,.0178), (.029,.0173), (.030,.0166), (.030,.0147),
+        (.029,.0142), (-.002,.0142)]
     fixed("DrawnMetal" if side > 0 else "SocketSteel",
           "ColumnSocket" if side > 0 else "PilotSocket").revolve(
         root, -Y, bearing, 28, True)
-    bush = root - (.031 if side > 0 else .006)*Y
+    bush = root - (.031 if side > 0 else .023)*Y
     fixed("Spiral", "ColumnBoot").revolve(bush, -Y, [
         (0.,.0138), (.004,.0145), (.005,.0140), (.005,.0128), (0.,.0128)], 20, True)
     # 0396, 0409 and 0411 locate the four fasteners of the passenger
@@ -764,6 +764,10 @@ def power_controls(assembly, fixed, fascia, power_travel, flap_step):
         phase = np.arange(7) * np.pi / 3 + (0. if finish == "Yoke" else .31)
         hexagon = np.outer(np.cos(phase), X) + np.outer(np.sin(phase), Z)
         hexagon[-1] = hexagon[0]
+        # The mixture packing has a smaller hex and the bore is slightly
+        # off centre between the flats. Keep the shaft and travel coaxial.
+        if finish != "Yoke":
+            hexagon = .911*hexagon - .062*X
         for j in range(6):
             rim = np.array([mount - y*Y + r*hexagon[j:j+2] for y,r in
                             [(0,.016),(.001,.0167),(.0055,.0167),(.007,.015),(.007,.0115),(0,.0115)]])
@@ -787,7 +791,7 @@ def power_controls(assembly, fixed, fascia, power_travel, flap_step):
             grip = center - .0548 * Y
         else:
             barrel.revolve(mount, -Y, [
-                (.006,.0125),(.014,.0124),(.016,.0118),(.019,.010),
+                (.006,.0117),(.014,.01155),(.016,.0110),(.019,.0096),
                 (.022,.007),(.0245,.007),(.0255,.0065),(.0256,.00355),(.006,.00355)
             ], 28, True)
             grip = center - .0702 * Y
@@ -1054,12 +1058,12 @@ def pedestal(assembly, fixed, fascia):
          "                   EXCEPT THOSE LISTED IN THE PILOTS\n"
          "                   OPERATING HANDBOOK. BAGGAGE AND\n"
          "                   REAR SEAT MUST NOT BE OCCUPIED.\n"
-         "SPIN RECOVERY - OPPOSITE RUDDER - FORWARD ELEVATOR -\n"
-         "                NEUTRALIZE CONTROLS.\n"
+         "SPIN RECOVERY - OPPOSITE RUDDER - FORWARD\n"
+         "                   ELEVATOR - NEUTRALIZE CONTROLS.\n"
          "FLIGHT INTO KNOWN ICING CONDITIONS PROHIBITED.\n"
          "THIS AIRPLANE IS CERTIFIED FOR THE FOLLOWING FLIGHT\n"
          "OPERATIONS AS OF DATE OF ORIGINAL AIRWORTHINESS CERTIFICATE\n"
-         "DAY - NIGHT - VFR - IFR", .023, -.3524, .104, .051),
+         "DAY - NIGHT - VFR - IFR", .023, -.3538, .104, .048),
         ("Shutoff", "FUEL SHUTOFF\nPULL OFF", .045, -.443, .034, .010),
     ):
         upper = name == "Jack"

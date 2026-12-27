@@ -141,14 +141,14 @@ def fittings(assembly, part):
     for z, face in ((-143, -479), (-28, -476), (-12, -475.8), (10, -476),
                     (17, -482), (20, -488), (173, -488)):
         section = [(-496, 590), (-495, 587), (-493, 586.5), (face - 3, 586.5),
-                   (face - 1, 587), (face, 589), (-486 if z >= 20 else -483, 608), (-484, 617),
+                   (face - 1, 587), (face, 589), (-489 if z >= 20 else -483, 608), (-487 if z >= 20 else -484, 617),
                    (-494, 617), (-496, 615)]
         sections.append([(x, y, z) for x, y in section])
     edge = part("Crackle", "LeftReturn")
     edge.loft(.001 * np.array(sections))
     # Vertical reveal behind the moulded air outlet. The rolled
     # inner edge overlaps the flat panel, just clear of the breaker bank.
-    edge.box((-.490, .594, .065), (.008, .016, .105), .0035, 3, bevel=.0015)
+    edge.box((-.492, .594, .065), (.008, .016, .105), .0035, 3, bevel=.0015)
     part("Panel", "PortReveal").box((-.486, .610, .067), (.013, .006, .110), .0008, 3)
     # The exposed screw through the short corner strap in 0393.
     edge.box((-.494, .580, .119), (.021, .014, .044), .003, 3)
@@ -156,7 +156,7 @@ def fittings(assembly, part):
     # The trailing edge of the fold turns under the sheet.
     # Keep the longitudinal web behind the sheet. A broad forward
     # flange hides the S of SPARE in the oblique view of 0394.
-    edge.box((-.488, .613, .015), (.014, .006, .316), .0015, 2)
+    edge.box((-.490, .613, .015), (.010, .006, .316), .0015, 2)
     part("Crackle", "LeftReturn").box((-.479, .611, -.087), (.029, .022, .115), .004)
     washer(part, -.48265, -.0121, radius=.0050, y=.5836)
     part("Crackle", "LeftReturn").box((-.476, .590, -.146), (.040, .038, .020), .008, 4, bevel=.005)
@@ -189,12 +189,12 @@ def fittings(assembly, part):
     # The top fastening sits on a short ear turned aft over the
     # outlet shoulder, well clear of the lower pair on the main fold.
     ear = np.array([[.495, .609, .140], [.490, .591, .134],
-                    [.484, .575, .124], [.484, .572, .107], [.492, .593, .094]])
+                    [.487, .577, .124], [.487, .575, .107], [.492, .593, .094]])
     # Solid return into the jamb behind the ear. The open channel
     # otherwise shows as two prongs against the light vacuum forming.
-    flange.loft([[(x, y, z) for y, z in [(.572, .108), (.575, .124),
+    flange.loft([[(x, y, z) for y, z in [(.575, .108), (.577, .124),
                   (.591, .134), (.611, .140), (.618, .093), (.595, .095)]]
-                 for x in (.496, .484)])
+                 for x in (.496, .487)])
     flange.sweep(ear, 1., X, section=rounded(.013, .005, .002, 2))
     retaining_screw(part, np.array([.4875, .569, .109]), radius=.003, seated=True)
     washer(part, .50127, -.00304, .0038,
@@ -655,7 +655,7 @@ def glovebox(assembly, part):
     # open inspection layer has no additional runtime motion.
     joints = [("glove_box", hinge, X, np.deg2rad(98.) + .087, False)]
     moving = assembly.group(path, "cockpit_control", joints)
-    angle = -.087
+    angle = -.069
     through = Y * np.cos(angle) + Z * np.sin(angle)
     up = np.cross(X, through)
     axes = (X, through, up)
@@ -666,7 +666,7 @@ def glovebox(assembly, part):
     part("Alloy", "HingePin").bar(hinge - .071 * X, hinge + .071 * X, .0011, 10)
     for j in range(7):
         a = hinge + (.020 * j - .070) * X
-        knuckle = moving("BluedSteel", "LidHinge") if j % 2 else part("BluedSteel", "BoxHinge")
+        knuckle = moving("SocketSteel", "LidHinge") if j % 2 else part("Brushed", "BoxHinge")
         # The bore's apothem must clear the 1.10 mm pin even between flats.
         knuckle.revolve(a, X, [(0., .00123), (0., .00236),
                                 (.0195, .00236), (.0195, .00123)], 10, True)

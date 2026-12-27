@@ -14,6 +14,14 @@ const RELIEF_LEATHER: i32 = 9;
 const RELIEF_TWEED: i32 = 10;
 const RELIEF_SHEARLING: i32 = 11;
 const RELIEF_CRACKLE: i32 = 12;
+// Exact f32 grain pitches reserved within the corresponding relief family.
+// The C172 author rejects other users of these pairs (surfaces.py).
+const POLISHED_SLEEVE_M: f32 = 0.006;
+const WHEEL_HIDE_M: f32 = 0.00104;
+const COAMING_HIDE_M: f32 = 0.00102;
+const FOLDED_VINYL_M: f32 = 0.00118;
+const BENCH_HIDE_M: f32 = 0.0038;
+
 // Pitch of leather's pores as a share of that of its dimples (assumed).
 const PORE_SHARE: f32 = 0.045;
 
@@ -335,7 +343,7 @@ fn relieved(finish: Finish, kind: i32, pitch: f32, local: vec3<f32>, local_norma
         out.albedo *= 1.0 + 0.05 * worn + 0.10 * pores;
         // Rear seat hide. In the deep channel below the lap belt,
         // the two cushions screen one another from diffuse light.
-        if (pitch > 0.0037 && pitch < 0.0039) {
+        if (pitch == BENCH_HIDE_M) {
             let tuck = 1.0 - smoothstep(-0.964, -0.888, local.y);
             let foot = 1.0 - smoothstep(-0.262, -0.191, local.z);
             out.albedo *= 1.0 - 0.57 * tuck * foot;
@@ -374,7 +382,7 @@ fn relieved(finish: Finish, kind: i32, pitch: f32, local: vec3<f32>, local_norma
     }
     // The wheel pad has a vertical draw in the hide. The handled
     // crown bleaches gradually across its full width, even at a distance.
-    let pad = kind == RELIEF_LEATHER && abs(pitch - 0.00104) < 0.000005;
+    let pad = kind == RELIEF_LEATHER && pitch == WHEEL_HIDE_M;
     if (pad) {
         let crown = select(0.274, 0.287, local.x < 0.0);
         let rub = value_noise(p * 0.26);
@@ -386,7 +394,8 @@ fn relieved(finish: Finish, kind: i32, pitch: f32, local: vec3<f32>, local_norma
     if (near <= 0.0) {
         return out;
     }
-    let grain = kind == RELIEF_LEATHER && pitch < 0.003;
+    let vinyl = kind == RELIEF_LEATHER && pitch == FOLDED_VINYL_M;
+    let grain = pad || vinyl || (kind == RELIEF_LEATHER && pitch == COAMING_HIDE_M);
     if (grain) {
         if (pad) {
             // Compression across the leather draw interrupts the tall
@@ -402,7 +411,7 @@ fn relieved(finish: Finish, kind: i32, pitch: f32, local: vec3<f32>, local_norma
             out.albedo *= 1.0 + 0.31 * near * (ridge - 0.5);
             return pebble(out, q * vec3<f32>(0.85, 0.81, 0.67), facing, 0.125 * near, false);
         }
-        return pebble(out, p, facing, near, pitch > 0.00112 && pitch < 0.00122);
+        return pebble(out, p, facing, near, vinyl);
     }
     let enamel = kind == RELIEF_CRACKLE && pitch <= 0.001;
     let strength = select(relief_strength(kind), vec2<f32>(0.196, 0.061), enamel);

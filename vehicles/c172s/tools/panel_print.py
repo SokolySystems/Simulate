@@ -159,7 +159,7 @@ def lettering(path, label, width, height):
         "Dimmer0": (21., 3.46, 4.21), "GoAround": (17.2, 3.83, 4.58),
         "Speed": (64., 3.29, 0.),
         "TrimDown": (15.03, 3.25, 4.61), "TrimUp": (13.9, 3.34, 4.1),
-        "Category": (102., 2.73, 3.93), "Utility": (100., 3.12, 5.17),
+        "Category": (102., 2.73, 3.93), "Utility": (98.5, 3.17, 4.80),
         "Shutoff": (32.8, 4.16, 5.27),
         "Jack": (9.98, 3.1, 4.49),
     }.get(name)
@@ -280,8 +280,15 @@ def edges(path, text, points, supports=None):
         name = "Guard" + name[-1]
     for row, (line, span) in enumerate(zip(lines, spans, strict=True)):
         y = (row - (len(lines) - 1) / 2) * pitch / height
+        inset = shift
+        if name == "Utility":
+            # The two headings share the icing line's indent. The last
+            # paragraph reaches farther left (0395 and oblique 0406).
+            y = (3.9, 9., 14., 19., 24.8, 28.9, 33., 38., 42.7, 46.25)[row] / height - .5
+            if row in (0, 4, 6, 7, 8):
+                inset = (8.7 if row < 7 else 4.) - (width - span * scale) * .5
         for ch, x, step in word_fit(path.split("/")[-1], line, span, tracking, scale):
-            offset = [.5 + (x + shift) / width, .5 + y]
+            offset = [.5 + (x + inset) / width, .5 + y]
             if name == "Shutoff":
                 offset[0] -= .5 * (max(spans) - span) * scale / width
             letter = (outline(ch, weight) - [0, 10]) * [step / width, cap / (20 * height)]

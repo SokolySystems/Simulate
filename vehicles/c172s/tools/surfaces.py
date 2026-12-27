@@ -24,30 +24,41 @@ GRAIN_PITCH_M = {
     "Liner": 0.00057,
     "WindowTaupe": 0.0008,
 }
+# Exact relief/pitch selectors shared with relief.wgsl. Compare at the
+# precision of the USD float attribute to catch aliases on export.
+POLISHED_SLEEVE_M = .006
+WHEEL_HIDE_M = .00104
+COAMING_HIDE_M = .00102
+FOLDED_VINYL_M = .00118
+BENCH_HIDE_M = .0038
+SPECIAL_FINISHES = {
+    ("handled", POLISHED_SLEEVE_M): ("CastSleeve", "TurnedCollar", "BrightCollar",
+                                     "BrightSteel", "WhiteChrome"),
+    ("leather", WHEEL_HIDE_M): ("HubLeather",),
+    ("leather", COAMING_HIDE_M): ("RollHide",),
+    ("leather", FOLDED_VINYL_M): ("Vinyl", "CardVinyl"),
+    ("leather", BENCH_HIDE_M): ("Leather",),
+}
+RESERVED_PITCHES = {(kind, np.float32(pitch)): names
+                    for (kind, pitch), names in SPECIAL_FINISHES.items()}
+
 # Finishes with a relief of their own in `relief.wgsl`, and the pitch of its pattern in metres.
 RELIEF = {
     "PearlHide": ("leather", .005),
-    "Leather": ("leather", 0.0075),
+    **{name: key for key, names in SPECIAL_FINISHES.items() for name in names},
     "Webbing": ("webbing", 0.0020),
     "Strap": ("webbing", 0.0020),
     "StrapWarp": ("webbing", 0.0020),
     "Textile": ("tweed", 0.0026),
     "Carpet": ("fleece", .0024),
     "Binding": ("tweed", .00105),
+    "SocketSteel": ("handled", .012),
     "BootResin": ("handled", .021),
     "WheelEnamel": ("handled", .0065),
     "Runner": ("handled", .019),
-    "Vinyl": ("leather", .00118),
-    "HubLeather": ("leather", .00104),
-    "RollHide": ("leather", .00102),
     "Panel": ("crackle", .00116),
     "BlackGlass": ("handled", .035),
     "DarkLCD": ("handled", .028),
-    "CastSleeve": ("handled", .006),
-    "TurnedCollar": ("handled", .006),
-    "BrightCollar": ("handled", .006),
-    "BrightSteel": ("handled", .006),
-    "WhiteChrome": ("handled", .006),
     "SelectorInk": ("crackle", .00092),
     # The printed atlas uses crackle for ink over the substrate colour.
     # At the flap gate the host finish is fine brushed anodizing.
@@ -85,7 +96,8 @@ FINISHES = {
     "LinkGrey": ((.339, .322, .304), .21, .55),
     "Cadmium": ((.791, .658, .309), .21, .42),
     "Insulation": ((.48, .32, .13), 0., .85),
-    "CoveredSheet": ((.875, .862, .802), 0., .245),
+    "CoveredSheet": ((.849, .807, .702), 0., .279),
+    "AgedSheet": ((.745, .645, .462), 0., .283),
     "WindowVinyl": ((.178, .205, .249), 0., .255),
     "BrowFelt": ((.001, .0014, .002), 0., .96),
     "BootResin": ((.056, .019, .021), .36, .18),
@@ -99,7 +111,7 @@ FINISHES = {
     "Sleeve": ((.58, .532, .431), .0, .58),
     "Binding": ((.150, .125, .104), 0., .80),
     "ValvePearl": ((.55, .476, .444), .37, .185),
-    "Slub": ((.58, .489, .37), 0., .90),
+    "Slub": ((.67, .61, .52), 0., .90),
     "Runner": ((.46, .441, .404), .63, .39),
     "FurBinding": ((.255, .219, .186), 0., .88),
     "InlayYarn": ((0.104, 0.075, 0.063), 0.0, 0.90),
@@ -127,7 +139,7 @@ FINISHES = {
     "DrawnMetal": ((.67,.662,.642), .74, .237),
     "Spiral": ((.021,.023,.029), .12, .24),
     "CoilVinyl": ((.048,.049,.053), .06, .291),
-    "FlexNickel": ((.445,.437,.423), .44, .315),
+    "FlexNickel": ((.281,.278,.276), .25, .391),
     "FramePaint": ((.059, .061, .070), .12, .32),
     "BluedSteel": ((0.050, 0.048, 0.055), 0.83, 0.18),
     "Alloy": ((0.306, 0.322, 0.354), 0.51, 0.39),
@@ -163,7 +175,7 @@ FINISHES = {
     "Vinyl": ((0.034, 0.037, 0.046), 0.0, .423),
     "RollHide": ((.094, .096, .099), .015, .355),
     "HubLeather": ((.026, .027, .031), .018, .453),
-    "SocketSteel": ((.101, .088, .079), .16, .56),
+    "SocketSteel": ((.259, .251, .241), .46, .408),
     "WheelEnamel": ((.012, .0115, .012), .055, .155),
     "SwitchHead": ((.025, .025, .026), .045, .245),
     "CastSleeve": ((.76, .77, .79), .55, .215),
@@ -492,7 +504,7 @@ class Mesh:
             if buried != -1:
                 self.cap(loops[-1])
 
-    def brow(self, loops, *, hard_sides=False):
+    def brow(self, loops, *, hard_sides=False, parallel_back=False):
         """Bridge paired edges along the ends of an arched band, avoiding fan overlaps."""
         n = len(loops[0])
         if hard_sides:
@@ -501,7 +513,13 @@ class Mesh:
             for start, stop in ((0, n // 2 - 1), (n // 2 - 1, n // 2), (n // 2, n - 1), (n - 1, n)):
                 strip = np.asarray(loops)[:, np.arange(start, stop + 1) % n]
                 ids = np.arange(strip.shape[0] * strip.shape[1]).reshape(strip.shape[:2])
-                self.add(strip, triangles(ids[:-1, :-1], ids[:-1, 1:], ids[1:, 1:], ids[1:, :-1]))
+                # For a thin folded sheet the back follows the same diagonal
+                # as the face. Opposed diagonals can cross on warped quads.
+                back = parallel_back and start == n // 2
+                if back:
+                    ids = ids[:, ::-1]
+                faces = triangles(ids[:-1, :-1], ids[:-1, 1:], ids[1:, 1:], ids[1:, :-1])
+                self.add(strip, faces[:, ::-1] if back else faces)
         else:
             self.loft(loops, caps=False)
         left = np.arange(n // 2 - 1)
@@ -707,8 +725,6 @@ CABIN_COLOURS = {
     ("Tread", "HeelRibs"): (.183, .172, .156),
     **{("PaintedIvory", name): (.965, .963, .96) for name in
        ("ServiceLabel", "ServiceLine0", "ServiceLine1", "ServiceLine2", "ServiceLine3")},
-    ("BluedSteel", "LidHinge"): (.206, .194, .186),
-    ("BluedSteel", "BoxHinge"): (.199, .19, .182),
     ("Crackle", "Lid"): (.064, .065, .068),
     ("Crackle", "BoxRebate"): (.057, .055, .056),
     ("DoorTrim", "Glovebox"): (.584, .482, .358),
@@ -856,6 +872,9 @@ class Assembly:
                 )
             if material in RELIEF:
                 kind, pitch = RELIEF[material]
+                owners = RESERVED_PITCHES.get((kind, np.float32(pitch)))
+                if owners and material not in owners:
+                    raise ValueError(f"{material} uses {kind} pitch reserved for {owners}")
                 prim.CreateAttribute("sim:relief", Sdf.ValueTypeNames.Token).Set(kind)
                 prim.CreateAttribute("sim:grainPitchM", Sdf.ValueTypeNames.Float).Set(pitch)
             if role == "instrument_needle":

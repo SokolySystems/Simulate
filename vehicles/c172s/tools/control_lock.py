@@ -12,10 +12,13 @@ def guard(assembly):
     # switch bank. The straight end passes through the shaft at its lock hole.
     # The exposed diagonal passes forward of the lead, then returns aft
     # to the saddle. A planar bend intersects the turns in the locked pose.
-    pin = [(-222, 621, 251), (-232, 621, 236.8), (-246, 626, 221),
-           (-264, 631, 196), (-289, 623, 157), (-297, 620, 147),
-           (-307, 619, 144), (-337, 624, 144), (-372, 631, 140)]
-    part("LockRod").sweep(.001 * catmull_rom(pin, samples_per_seg=5), .00245, Y, 12)
+    # 0394 shows the free end below the column. The crook turns over
+    # the exposed top of the column to the left of its mouth in 0393.
+    pin = [(-240, 636, 203), (-232, 621, 236.8), (-233, 625, 254),
+           (-244, 626, 253), (-249, 626, 240), (-247, 625, 220),
+           (-264, 631, 196), (-289, 623, 157), (-302, 619, 144),
+           (-337, 624, 144), (-372, 631, 140)]
+    part("LockRod").sweep(.001 * catmull_rom(pin, samples_per_seg=4), .00245, Y, 12)
     # Printed sheet reconstructed in its own orthogonal frame. The upper
     # and lower stripe ends constrain both the width and the rake. Datum
     # at the inner fastener, in survey mm, with the pin behind the guard.
