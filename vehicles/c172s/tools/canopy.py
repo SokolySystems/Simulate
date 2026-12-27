@@ -98,24 +98,21 @@ def copilot_outlet(part):
 def outlet(part, center, facing):
     """Recessed directional eyeball air vent in a tapered molded surround."""
     axis = unit(facing)
-    part("IvoryBoss").revolve(center, axis, [
-        (-.024, .049), (-.013, .043), (-.004, .037), (.002, .033),
-        (.003, .0295), (-.003, .027)], 44, True)
     # Turned satin-black retaining bezel with stepped inner groove.
     part("AnodizedBlack").revolve(
         center,
         axis,
         [
-            (-0.002, 0.0295),
+            (-0.008, 0.0295),
             (0.003, 0.0298),
             (0.0065, 0.0285),
             (0.0075, 0.0260),
             (0.0072, 0.0235),
             (0.0052, 0.0222),
             (0.0010, 0.0218),
-            (-0.002, 0.0230),
+            (-0.008, 0.0230),
         ],
-        44,
+        104,
         True,
     )
     # 0398 shows the silver dished valve in the lower outlet. The upper
