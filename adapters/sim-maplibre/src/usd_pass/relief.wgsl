@@ -388,8 +388,21 @@ fn relieved(finish: Finish, kind: i32, pitch: f32, local: vec3<f32>, local_norma
     }
     let grain = kind == RELIEF_LEATHER && pitch < 0.003;
     if (grain) {
-        let hide = select(p, p * vec3<f32>(1.05, 0.96, 0.24), pad);
-        return pebble(out, hide, facing, select(near, 0.46 * near, pad), pitch > 0.00112 && pitch < 0.00122);
+        if (pad) {
+            // Compression across the leather draw interrupts the tall
+            // folds. Retain a fine pore at the crown, under the scuff.
+            let warp = value_noise(p * 0.095) - 0.5;
+            let q = p + vec3<f32>(warp * 2.7, 0.0, warp * 4.2);
+            let draw_fold = value_noise(q * vec3<f32>(0.83, 0.51, 0.13));
+            let cross_fold = value_noise(q * vec3<f32>(0.15, 0.46, 0.57) + vec3<f32>(18.0));
+            let ridge = 0.59 * draw_fold + 0.41 * cross_fold;
+            let slope = vec3<f32>(draw_fold - 0.5, warp * 0.5, (cross_fold - 0.5) * 0.58);
+            let bend = (draw.enu_from_part * vec4<f32>(slope, 0.0)).xyz;
+            out.normal = normalize(out.normal + 0.17 * near * bend);
+            out.albedo *= 1.0 + 0.31 * near * (ridge - 0.5);
+            return pebble(out, q * vec3<f32>(0.85, 0.81, 0.67), facing, 0.125 * near, false);
+        }
+        return pebble(out, p, facing, near, pitch > 0.00112 && pitch < 0.00122);
     }
     let enamel = kind == RELIEF_CRACKLE && pitch <= 0.001;
     let strength = select(relief_strength(kind), vec2<f32>(0.196, 0.061), enamel);

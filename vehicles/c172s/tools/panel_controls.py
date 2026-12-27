@@ -211,7 +211,11 @@ def flight_lead(assembly, slide, pitch, wheel_turn, *, swivel=0., gathered=False
     elif not swivel:
         # Keep the flying loop forward of the deep web at full left
         # roll. Ease the turns between the stationary end ferrules.
-        path[:,1] += .030*np.sin(np.linspace(0., np.pi, len(path)))**2
+        t = np.linspace(0., 1., len(path))
+        path[:,1] += .030*np.sin(np.pi*t)**2
+        # Give the last bend another 2.4 mm where it passes the web.
+        lead = np.clip((1.-t)/.15, 0., 1.)
+        path[:,1] += .0024*np.sin(np.pi*lead)**2
     # Transport the winding frame through the bend. The open turns
     # expose the back of the same jacket. There is no second white cord.
     tangent = unit(np.gradient(path, axis=0))
@@ -390,7 +394,7 @@ def wheel_pad(group, wheel, center, side):
         wheel.revolve(center + .012 * Y, Y, [(0, .018), (.014, .019), (.022, .015)], 24)
     else:
         shield += np.outer(height, .002 * Z)
-        shield[:, 0] -= .0036
+        shield[:, 0] -= .0036 + .0034*np.clip(-u/.023, 0., 1.)
     shield = hub_sections(wheel, hub, shield, side)
     group("HubLeather").loft(shield)
     pad_pressing(group, hub + (.00044 if side < 0 else .00347)*Y)
@@ -614,7 +618,10 @@ def grip_section(center, hand, side, station, dimensions):
         if hand > 0:
             cap += .001*(0, 0, 2, 5, 5, 5, 5, 4, 2, 0)[station]*X
         if hand > 0:
-            width -= (5, 3, 2, 1, 0, 0, 0, 0, 0, 0)[station]
+            # The casting thickens toward the hub and drops at
+            # the lower fillet without lowering the outer elbow.
+            cap -= .001*(3., 3., 1.8, .6, 0., 0., 0., 0., 0., 0.)[station]*Z
+            width -= (2, 1, 1, 1, 0, 0, 0, 0, 0, 0)[station]
         else:
             width += (7, 5, 3, 1, 0, 0, 0, 0, 0, 0)[station]
     if side < 0 and turn > 0:
@@ -631,7 +638,7 @@ def grip_section(center, hand, side, station, dimensions):
         tangent = unit((1 - turn) * tangent + turn * along)
         across = (1 - turn) * across - turn * plane
         across = unit(across - np.dot(across, tangent) * tangent)
-        cap += turn * np.array([-.000218, .000581, -.000808])
+        cap += turn * np.array([-.000218, .000581, -.003508])
         width -= 9.5 * np.sin(1.8 * turn)
         depth -= 4.5 * np.sin(1.9 * turn)
     if side > 0 and hand < 0:
@@ -751,8 +758,18 @@ def power_controls(assembly, fixed, fascia, power_travel, flap_step):
         # The origins and the whole 62 mm slide are shared with the old
         # mechanism. Leave some bright shaft between grip and barrel at full in.
         mount = np.array([x, .596, height])
-        nut = fixed("DrawnMetal" if finish == "Yoke" else "BrightCollar", "Collars")
-        nut.revolve(mount, -Y, [(0,.016),(.001,.0167),(.0055,.0167),(.007,.015)], 6)
+        nut = fixed("TurnedCollar" if finish == "Yoke" else "BrightCollar", "Collars")
+        # Separate flats and rolled shoulders of the hex. Averaging
+        # across adjacent flats gave the nut a circular highlight.
+        phase = np.arange(7) * np.pi / 3 + (0. if finish == "Yoke" else .31)
+        hexagon = np.outer(np.cos(phase), X) + np.outer(np.sin(phase), Z)
+        hexagon[-1] = hexagon[0]
+        for j in range(6):
+            rim = np.array([mount - y*Y + r*hexagon[j:j+2] for y,r in
+                            [(0,.016),(.001,.0167),(.0055,.0167),(.007,.015),(.007,.0115),(0,.0115)]])
+            nut.add(rim, [(0,1,2),(1,3,2),(2,3,4),(3,5,4),
+                          (4,5,6),(5,7,6),(6,7,8),(7,9,8),
+                          (8,9,10),(9,11,10),(10,11,0),(11,1,0)])
         barrel = fixed("TurnedNickel" if finish == "Yoke" else "BrightCollar", "Barrel")
         if finish == "Yoke":
             # 0407 shows one narrow band of teeth behind a smooth end
@@ -778,7 +795,7 @@ def power_controls(assembly, fixed, fascia, power_travel, flap_step):
         if finish != "Yoke":
             barrel.revolve(mount, -Y, [(.0254, .0051), (.0259, .0047),
                                        (.0261, .0043), (.0259, .0032)], 32, True)
-        group("PolishedRod" if finish == "Yoke" else "WhiteChrome", "Chrome").bar(grip, mount, radius, 32)
+        group("WhiteChrome", "Chrome").bar(grip, mount, radius, 32)
         # Burnished tracks cut lengthwise by the packing. Keep the marks
         # on the sliding shafts so they disappear into the bush at full in.
         for a, start, length in ((.45, .029, .019), (2.4, .033, .013), (3.5, .028, .011)):
@@ -930,10 +947,15 @@ def microphone(assembly, fixed, fascia):
     for side in (-1, 1):
         bracket.box(p + side * .012 * right - .032 * up, (.004, .026, .027),
                     .002, 3, basis, bevel=.001)
+    # Rake the case back under the grille. The front edge of a level
+    # case buried the lowest five slots at the pilot's viewing angle.
+    def seat(z, v):
+        return np.clip((z-.040)/.017, 0., 1.) * (.515*v + .00135)
+
     # Thin front face, deep rounded back and narrow heel.
     body = fixed("BlackGloss", "Microphone")
     body.loft([
-        p + z * up + np.outer(u + .0027*np.clip(u/.012, 0, 1)*(z > 0), right) + np.outer(v, inward)
+        p + np.outer(z + seat(z, v), up) + np.outer(u + .0027*np.clip(u/.012, 0, 1)*(z > 0), right) + np.outer(v, inward)
         for z, w, d in ((-.060, .014, .013), (-.057, .016, .018), (-.008, .023, .021),
                         (.027, .029, .024), (.052, .034, .025), (.057, .032, .024))
         for u, v in [rounded(w, d, .004, 4).T]
@@ -950,12 +972,18 @@ def microphone(assembly, fixed, fascia):
         body.bar(q - .006 * right, q + .006 * right, .00053, 6)
     # D-section chrome cap with parallel slots all the way to the lip.
     t = np.linspace(0, np.pi, 17)
-    rim = top + np.outer(.014 * np.cos(t), right) + np.outer(.019 * np.sin(t) - .010, inward + .28 * up)
-    fixed("SatinNickel", "MicCap").loft([rim, rim + .0009 * up])
-    for y in np.linspace(-.009, .0075, 12):
-        w = .0134 * np.sqrt(1 - ((y + .010) / .019)**2)
-        q = top + y * inward + (.00091 + .28 * y) * up
-        fixed("HardRubber", "MicSlots").bar(q - w * right, q + w * right, .00039, 6)
+    # Triangulated leading corners and apex. The slots follow the
+    # tilted cap over the front bevel of the handset, clear of its shell.
+    def crown(t):
+        return (top - .00074*X - .0032*up + .0007*inward
+                + (.0225*t-.0115)*inward + .0115*t*up)
+
+    rim = np.array([crown(np.sin(a)) + .014*np.cos(a)*right for a in t])
+    fixed("SatinNickel", "MicCap").loft([rim-.0012*up, rim+.0009*up])
+    for t in np.linspace(.04, .95, 13):
+        w = .0134 * np.sqrt(1 - t*t)
+        q = crown(t) + .001*up
+        fixed("HardRubber", "MicSlots").bar(q - w*right, q + w*right, .00039, 6)
     # Handset nameplate on the sloping face beside the trim wheel.
     plate = p + .041 * up - .01265 * inward
     fixed("HardRubber", "MicPlate").box(plate, (.018, .00045, .008), .0008, 2, basis)
@@ -1021,16 +1049,17 @@ def pedestal(assembly, fixed, fascia):
          "CATEGORY ARE CONTAINED IN THE PILOTS OPERATING HANDBOOK AND FAA\n"
          "APPROVED AIRPLANE FLIGHT MANUAL.\n"
          "NORMAL CATEGORY - NO ACROBATIC MANEUVERS INCLUDING SPINS APPROVED.",
-         .023, -.3094, .104, .028),
+         .023, -.3131, .104, .028),
         ("Utility", "UTILITY CATEGORY - NO ACROBATIC MANEUVERS APPROVED\n"
-         "EXCEPT THOSE LISTED IN THE PILOTS OPERATING HANDBOOK.\n"
-         "BAGGAGE COMPARTMENT AND REAR SEAT MUST NOT BE OCCUPIED.\n"
+         "                   EXCEPT THOSE LISTED IN THE PILOTS\n"
+         "                   OPERATING HANDBOOK. BAGGAGE AND\n"
+         "                   REAR SEAT MUST NOT BE OCCUPIED.\n"
          "SPIN RECOVERY - OPPOSITE RUDDER - FORWARD ELEVATOR -\n"
-         "NEUTRALIZE CONTROLS.\n"
+         "                NEUTRALIZE CONTROLS.\n"
          "FLIGHT INTO KNOWN ICING CONDITIONS PROHIBITED.\n"
          "THIS AIRPLANE IS CERTIFIED FOR THE FOLLOWING FLIGHT\n"
          "OPERATIONS AS OF DATE OF ORIGINAL AIRWORTHINESS CERTIFICATE\n"
-         "DAY - NIGHT - VFR - IFR", .023, -.3489, .104, .051),
+         "DAY - NIGHT - VFR - IFR", .023, -.3524, .104, .051),
         ("Shutoff", "FUEL SHUTOFF\nPULL OFF", .045, -.443, .034, .010),
     ):
         upper = name == "Jack"

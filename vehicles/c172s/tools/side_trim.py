@@ -48,13 +48,18 @@ def return_fold(x, y, crease, cove, flat):
     land = [290, 325, 361, 408, 500, 545, 568, 595, 604, 615]
     reach = np.interp(y, land, [0, 20, 39, 38, 26, 19, 10, 0, 0, 0])
     high = min(crease-2, np.interp(y, land, [128, 140, 146, 156, 177, 186, 191, 193, 189, 182]))
-    base = np.interp(y, land, [38, 17, 21, 26, 57, 86, 116, 161, 158, 154])
+    base = np.interp(y, land, [38, 15, 17, 21, 35, 71, 102, 153, 158, 154])
+    if flat > 0:
+        # Under the two studs the trough flattens toward the jamb.
+        # Its nose turns forward beneath the single outlet return.
+        base = np.interp(y, land, [38, 17, 21, 31, 58, 76, 98, 132, 150, 154])
+        reach += np.interp(y, [547, 568, 589, 605, 618], [0, 1, 5, 2, 0])
     base = min(high-14, max(cove+22, base))
     # Ease both tangents into the same wall at the nose of the pressing.
     # Extending the shoulder of the vent dish into this fade produced a fork.
-    wall = x-3
+    wall = x-3 - 4.8 * np.interp(y, [300, 410, 563, 604], [0, 1, 1, 0])
     # Fade the lower tangent of the vent recess along with the pressing.
-    top = wall-10*flat*np.interp(y, [530, 565, 595], [1., .63, 0.])
+    top = x-3-10*flat*np.interp(y, [530, 565, 595], [1., .63, 0.])
     lip = top - reach*.78
     return [(wall+(top-wall)*t - f*reach*.78, base+t*(high-base))
             for t, f in ((0.,0.), (.12,.05), (.37,.49), (.68,.91))] + [
@@ -98,15 +103,16 @@ def kick_wall(part, side, door):
         cove = 66 + np.interp(y, [233, 470, 565, 715, 810, 1045], [-30, -67, -86, -126, -157, -179])
         lower = np.interp(y, [233, 350, 610, 740, 870, 1005, 1045], [465, 477, 483, 476, 451, 414, 397])
         if side > 0:
-            cove -= 6*np.clip((y-320)/145, 0, 1)*np.clip((685-y)/108, 0, 1)
+            cove -= np.interp(y, [355, 465, 510, 600, 660, 710, 790], [0, 8, 13, 19, 15, 9, 0])
         face = [(lower, heel), (x-5, cove-22), (x-2, cove-7), (x+1, cove),
                 (x-1, cove+5), (x-2, cove+18), (x-3, crease-34)]
         if side > 0:
             face[2:5] = [(x-3, cove-6), (x+3, cove), (x-1, cove+3)]
         # The inside field rolls in towards the nozzle. Its centre sits
         # back inside the dark bore. Do not pass a wall across the dish.
-        if side > 0:
-            face[-1:] = return_fold(x, y, crease, cove, flat)
+        # Both flanks are pressed from the same continuous vinyl.
+        # Round the undercut back to the wall before the lower cove.
+        face[-1:] = return_fold(x, y, crease, cove, flat if side > 0 else 0.)
         # Keep the dish courses below the bead at their original pitch.
         # The upper return narrows towards the forward screw, then opens
         # toward the post where the rubber turns up around the corner.
@@ -121,7 +127,7 @@ def kick_wall(part, side, door):
                 heights[-6:] = np.linspace(heights[-7], top, 7)[1:]
         else:
             # Cluster courses on the visible lower quadrant.
-            start = crease-10
+            start = max(crease-10, face[-1][1]+.6)
             shoulder = np.clip(cz-57, start+.37*(top-start), start+.72*(top-start))
             heights = np.r_[np.linspace(start, shoulder, 7, endpoint=False),
                             np.linspace(shoulder, top, 31)]
@@ -155,16 +161,33 @@ def kick_wall(part, side, door):
             blend = t*t*(3-2*t)
             if side > 0:
                 blend = max(blend, np.clip((cz-z-40)/20, 0., 1.))
+                # Keep the field between the cup and the panel flat.
+                # Blend out the tilted valve axis within the cup radius.
+                w = np.clip((y-cy-21)/31, 0., 1.)
+                blend = max(blend, w*w*(3.-2.*w))
+            else:
+                # Fade the lip into the field directly below the outlet.
+                field -= 3.*np.clip(1.-(z-start)/12., 0., 1.)
             face.append(((axis+depth)*(1-blend) + field*blend, z))
         if side > 0:
             # The wall goes behind the padded end flange at panel height.
-            seat = np.interp(y, [591, 610, 630, 646, 685, 715], [0, .09, .40, 1, 1, 0])
+            seat = np.interp(y, [590, 605, 624, 646, 664, 685, 715], [0, .14, .40, .74, 1, .99, 0])
             face = [(u + seat*max(0, 507-u)*np.interp(z, [12, 83, 276, 312], [0, 1, 1, 0]), z)
                     for u, z in face]
+        else:
+            # The lower quadrant of the port valve turns into the jamb
+            # ahead of the dark panel return. Keep the bore and lip fixed.
+            seat = np.interp(y, [606, 628, 644, 668, 700], [0, 5.5, 8., 4., 0.])
+            jamb = np.interp(y, [639, 648, 672, 688, 715], [0, 1, 1, .99, 0])
+            for i, (u, z) in enumerate(face):
+                u += seat*np.interp(z, [178, 211, 232, 249, 262], [0, 1, 1, .5, 0])
+                # Tuck the vinyl behind the flange for its full height.
+                margin = jamb*np.interp(z, [173, 203, 274, 308], [0, 1, 1, 0])
+                face[i] = (u + margin*max(0, 494-u), z)
         back = [(max(x+8,face[-1][0]+4), top),
                 (max(x+8, max(p[0] for p in face)+5), (top+crease)/2),
                 (x+7, crease-11), (x+6, cove), (lower+6, heel)]
-        if side > 0 and seat:
+        if seat:
             back = [(max(u, max(a for a,b in face)+3), h) if j < 3 else (u,h)
                     for j,(u,h) in enumerate(back)]
         # The first land follows the raked leading edge of the moving
@@ -208,20 +231,6 @@ def cup(part, p, n):
 
 def kick_return(part, side, door):
     """Triangular turned-in flange under the two bright studs in 0393 and 0398."""
-    if side < 0:
-        rows = []
-        for y, depth, high, low in ((249, 9, 73, -40), (254, 19, 78, -54),
-                                    (269, 32, 79, -56), (327, 38, 83, -50),
-                                    (380, 38, 90, -40), (421, 34, 96, -17),
-                                    (467, 27, 102, 19), (520, 18, 111, 68),
-                                    (561, 12, 118, 96), (595, 5, 122, 109)):
-            x = 500-depth
-            high += 64
-            low += 64
-            rows.append([(-u, max(y, door.wall_land(z)+3+(y-249)*.44), z) for u,z in (
-                (505, high), (x+8, high), (x+3, high-1), (x, high-6),
-                (x+depth*.30, low+min(5, .25*(high-low))), (x+depth*.42, low), (505, low))])
-        section(part("DoorTrim", "KickPanel"), .001*np.array(rows))
     if side > 0:
         # The two snap fasteners in 0398 stand proud of the sloping ledge.
         for y, z in ((.416, .159), (.388, .154)):
@@ -278,7 +287,7 @@ def kick_plate(part, side):
         foot = np.interp(y, [350, 575, 700, 845, 1005], [446, 435, 417, 400, 329])
         top = np.interp(y, [350, 565, 614, 660, 930, 1005],
                         [-230, -211, -205, -169, -117, -144] if side < 0 else
-                        [-219, -203, -176, -166, -148, -142])
+                        [-219, -203, -184, -183, -164, -155])
         if side < 0:
             # Roll behind the second clear sleeve, then into the pedal well.
             foot = np.interp(y, [350, 690, 845, 942, 1005], [444, 435, 426, 421, 400])
@@ -299,6 +308,8 @@ def kick_plate(part, side):
         # On the port side the retaining cup seats below the rolled lip.
         if side < 0 and y == 617:
             x, z = 457, -221
+        if side > 0 and y in (692, 940):
+            z -= 22
         retaining_screw(part, .001*np.array([side*x, y, z+64]), -side*X, .003)
 
 
@@ -490,7 +501,7 @@ def quarter_panel(part, side):
     for y, foot, rim in ((station(90)-.010, .361, .294), (station(90), .385, .294),
                          (-1.019, .435, .255), (-.907, .451, .248),
                          (station(73), .460, .249), (-.685, .456, .254),
-                         (-.603, .455, .254)):
+                         (-.603, .455, .254), (-.551, .455, .254)):
         x = half_width(y)
         low = carpet(y) + .004
         wall.append([(side*u, y, v) for u, v in (
@@ -500,11 +511,11 @@ def quarter_panel(part, side):
     section(part("QuarterVinyl","Liner"), wall)
     # Continuous rolled leading edge over the foot of the fixed pillar.
     part("QuarterVinyl","ElbowReturn").box(
-        [side*.476, -.619, -.045], (.027,.023,.475), .009, 2, AXES,.003)
+        [side*.476, -.563, -.045], (.027,.023,.475), .009, 2, AXES,.003)
     lip = []
-    for y in np.linspace(-1.052, -.612, 16):
+    for y in np.linspace(-1.052, -.566, 16):
         u, v = rounded(.009, .006, .0028, 2).T
-        z = -.005 - .128*((y+.606)/.46)**2
+        z = .009 - .142*((y+.564)/.50)**2
         lip.append([side*(half_width(y)-.0035), y, z]+np.outer(u, X)-np.outer(v, Z))
     part("QuarterShadow", "PocketFold").loft(lip)
     loops, shelf = [], []
@@ -523,8 +534,11 @@ def quarter_panel(part, side):
         part("Alloy").revolve(p, Z, [(-.004, .010), (.003, .010), (.005, .008)], 12)
         part("Brushed").bar(p+.005*Z, p+.0056*Z, .006, 10)
 
-    pin = np.array([side*(half_width(-.902)-.010), -.902, .124])
-    part("Brushed","Fasteners").bar(pin, pin-side*.002*X, .0048, 10)
+    # The two small bright heads are in the card itself. The two
+    # larger cups above the shelf follow its inclined surface.
+    for y, z in ((-.7595, .142), (-.8857, .1273)):
+        pin = np.array([side*(half_width(y)-.008), y, z])
+        part("Brushed", "Fasteners").bar(pin, pin-side*.004*X, .0044, 10)
 
 
 FINISHES.update({

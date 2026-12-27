@@ -39,20 +39,38 @@ def truck(part, c, side, inner):
     c = c - (.011 if inner else .003)*Y
     if inner and side > 0:
         c += .006*Y - .006*X - .002*Z
-    part("Scuffed", "Shoes").box(c+.003*Y, (.029, .050, .018), .003, 1, bevel=.0015)
+    # The channel flares into a short, folded toe. The two inner
+    # runners have different clearances beside the bottle bracket.
+    shoe = part("Scuffed", "Shoes")
+    reach = .024 if inner and side > 0 else .028
+    foot = c + (.002 if inner else .003)*Y
+    sections = []
+    for y, w, h in ((-.025,.024,.014),(-.021,.029,.018),
+                    (.011,.029,.018),(reach-.003,.032,.022),(reach,.027,.018)):
+        # The pressed lip is broader on the side away from the latch.
+        # The pin and the slot underneath stay centred on the runner.
+        flare = np.clip((y+.022)/.032, 0., 1.)
+        extra = flare * (.011 if inner and side > 0 else .022 if not inner else 0.)
+        u, v = rounded(w+extra, h, .002, 1).T
+        sections.append(foot + y*Y + np.outer(u+side*extra*.5, X) - np.outer(v, Z))
+    shoe.loft(sections)
     top = c + .156*Z - .055*Y + side*(.029 if inner else .024)*X
     if inner and side > 0:
         top += .016*X
-    part("FramePaint", "Legs").sweep([c, top], 1., X, section=rounded(.023, .032, .002, 2))
+    base = c if inner else c+.011*side*X
+    part("FramePaint", "Legs").sweep([base, top], 1., X, section=rounded(.023, .032, .002, 2))
     for sign in (-1, 1):
         cheek = c + .012*sign*X
         path = [(-21,-7),(18,-7),(20,3),(11,17),(-10,23),(-21,10)]
+        if inner:
+            # The folded vertical end covers the full front of the slide.
+            path = [(-21,-7),(22,-7),(23,13),(15,23),(-10,23),(-21,10)]
         part("FramePaint", "FootEars").loft([
             [cheek + .001*(x*X+y*Y+z*Z) for y,z in path] for x in (-1.5,1.5)])
         pin = cheek + sign*.001*X - (.012 if inner else .001)*Y + .005*Z
         part("Brushed", "FootBolts").revolve(pin, sign*X, [(0,.0045),(.004,.0045)], 7, seated=True)
-    edge = c + .010*side*X + .014*Y
-    part("Alloy", "LegWear").bar(edge, edge+.25*(top-c), .00055, 5)
+    edge = base + .010*side*X + .014*Y
+    part("Alloy", "LegWear").bar(edge, edge+.25*(top-base), .00055, 5)
 
 
 def crank(part, rod, angle):
@@ -63,7 +81,7 @@ def crank(part, rod, angle):
     # In 0418 the first straight moves inboard, then the grip returns
     # towards the seat centre. Hold short tangents either side of the bend.
     points = [(0, 0), (62, -8), (80, -11), (87, -11), (96, -6),
-              (146, 31), (157, 37), (165, 38)]
+              (146, 32), (157, 36), (165, 37)]
     arm = smooth_curve([pivot+.001*(u*forward-v*X) for u,v in points], 24)
     part("FramePaint", "Crank").sweep(arm, 1., up, section=rounded(.014, .0165, .003, 2))
     part("BluedSteel").bar(pivot-.014*X, pivot+.037*X, .010)
@@ -72,7 +90,7 @@ def crank(part, rod, angle):
     # The grip turns freely on its fore-and-aft stub at the second bend.
     tip = arm[-1]
     part("Retainer", "Grip").revolve(tip, forward, [
-        (-.005, .008), (-.002, .011), (.017, .011), (.020, .010)], 16)
+        (-.001, .008), (.002, .010), (.017, .010), (.020, .0096)], 16)
     part("Alloy", "GripCap").revolve(tip, forward, [
         (.019, .0101), (.021, .0101), (.022, .009), (.021, .008)], 16)
 
@@ -82,17 +100,19 @@ def release(part, rod):
     part("Alloy").bar(rod-.145*X, rod+.145*X, .004)
     for sign in (-1, 1):
         part("Retainer").bar(rod+sign*.128*X, rod+sign*.061*X, .005)
-    handle = rod + np.sign(rod[0])*.025*X - .008*Y + .049*Z
+    handle = rod + np.sign(rod[0])*.026*X - .008*Y + .045*Z
     axis = unit(X + .03*Y + .08*Z)
     part("FramePaint", "Spool").revolve(handle, axis, [
-        (-.043,.015), (-.040,.016), (-.027,.010), (-.020,.009),
-        (.020,.009), (.027,.010), (.040,.016), (.043,.015)], 18)
+        (-.043,.015), (-.042,.016), (-.041,.0163), (-.039,.016),
+        (-.038,.0148), (-.028,.0103), (-.020,.009), (.020,.009),
+        (.028,.0103), (.038,.0148), (.039,.016), (.041,.0163),
+        (.042,.016), (.043,.015)], 18)
     part("Brushed", "ReelBand").bar(handle-.005*axis, handle+.005*axis, .0107, 16)
     part("Brushed", "ReelBand").box(handle-.004*Y+.046*Z, (.011,.003,.096), .001, 2,
                                      (X, unit(Y+.31*Z), unit(Z-.31*Y)))
     part("Brushed").bar(handle-.033*X, rod-.094*X-.030*Y+.050*Z, .002, 8)
     # The retaining strap turns back under the rod behind the grip.
-    foot = rod - .044*X
+    foot = rod - .065*X
     part("BluedSteel").sweep([rod+.064*X, foot-.005*Z, foot+.004*Z,
                               handle-.006*Z], .0028, Y, 8)
     part("BluedSteel").bar(rod+.055*X, handle+.029*X, .0025, 8)

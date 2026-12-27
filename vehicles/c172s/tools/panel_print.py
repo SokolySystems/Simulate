@@ -159,7 +159,7 @@ def lettering(path, label, width, height):
         "Dimmer0": (21., 3.46, 4.21), "GoAround": (17.2, 3.83, 4.58),
         "Speed": (64., 3.29, 0.),
         "TrimDown": (15.03, 3.25, 4.61), "TrimUp": (13.9, 3.34, 4.1),
-        "Category": (102., 2.73, 3.93), "Utility": (100., 3.23, 5.39),
+        "Category": (102., 2.73, 3.93), "Utility": (100., 3.12, 5.17),
         "Shutoff": (32.8, 4.16, 5.27),
         "Jack": (9.98, 3.1, 4.49),
     }.get(name)
