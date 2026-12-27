@@ -71,7 +71,7 @@ fn shearling(finish: Finish, local: vec3<f32>, n: vec3<f32>, pixel: f32) -> Fini
     var out = finish;
     let view = normalize(-(draw.enu_from_part * vec4<f32>(local, 1.0)).xyz);
     let mu = dot(view, finish.normal);
-    let rim = 1.0 - mu * mu;
+    let rim = 1.0 / (1.0 + 12.0 * mu * mu);
     let p = 1000.0 * local;
     let bed = pile_layer(p, 9.3, pixel);
     let locks = pile_layer(p + 2.1 * bed, 3.65, pixel);
@@ -80,25 +80,20 @@ fn shearling(finish: Finish, local: vec3<f32>, n: vec3<f32>, pixel: f32) -> Fini
     let tips = q + 0.37 * cross(n, curl);
     let lint = pile_layer(tips, 0.73, pixel);
     let strands = pile_layer(tips, 0.36, pixel);
-    let ends = pile_layer(tips, 0.125, pixel);
+    let ends = pile_layer(tips, 0.18, pixel);
     let lean = 0.32 * bed + 0.24 * locks + 0.20 * curl;
     let slope = lean + 0.09 * lint + 0.07 * strands + 0.05 * ends;
     let tangent = slope - dot(slope, n) * n;
     let tilt = (draw.enu_from_part * vec4<f32>(tangent, 0.0)).xyz;
-    out.normal = normalize(finish.normal + 0.51 * tilt);
-    let fibres = 0.43 * locks + 0.52 * curl + 0.46 * lint + 0.37 * strands + 0.58 * ends;
+    out.normal = normalize(finish.normal + tilt);
+    let fibres = 0.43 * locks + 0.52 * curl + 0.46 * lint + 0.35 * strands + 0.29 * ends;
     let loft = dot(fibres, vec3<f32>(0.57, -0.59, 0.57));
     let fall = dot(bed, vec3<f32>(0.63, 0.54, -0.56));
-    // Projected fibre density controls the chance that an incident ray
-    // reaches the visible tuft. Keep the tip reflection independent of it.
-    let depth = 0.95 * loft + 0.45 * fall;
-    out.beam_access = 1.0 / (1.0 + 0.74 * exp(-1.8 * depth));
-    // A changing distribution of fibre ends, with a broad diffuse
-    // component under the small bright tips. Keep the dye uniform.
-    let spread = 1.0 + 0.30 * tanh(4.0 * bed.x);
-    let tip = loft * spread + 0.15 * fall;
-    let sheen = 1.0 / (1.0 + exp(7.9 * (0.221 - tip)));
-    out.albedo *= (0.67 + 0.54 * rim) * (0.736 + 0.14 * rim + (1.30 - 0.94 * rim) * sheen);
+    // Two light paths through the same fibres. A grazing view sees more
+    // tips. Extinction along the beam is stronger than for diffuse fill.
+    let thickness = 1.78 * loft * exp(1.35 * bed.y) + 0.82 * fall;
+    out.beam_access = 1.31 / (1.0 + 1.34 * exp(-1.23 * thickness));
+    out.albedo *= (1.54 + 0.94 * rim) / (1.0 + 0.56 * exp(-0.62 * thickness));
     out.roughness = 0.96 - 0.09 / (1.0 + 6.0 * pixel * pixel);
     return out;
 }

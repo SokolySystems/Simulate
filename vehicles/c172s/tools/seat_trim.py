@@ -1204,15 +1204,15 @@ def seat_pair(assembly, front, pilot_advance=0., passenger_advance=0.,
 
 
 # Same fibre on the pan, back and turned edges. The shader varies only
-# the light return with lay and compression. Compare across the front
-# headrest seams in 0399 and 0400. The rear hides are separate stock.
+# the light return with lay and compression. Neutral references are the
+# jamb and headrest in 0399 and the exposed tracks in 0418 and 0419.
 HIDE = (.308, .292, .276)
 WARP = ((.236, .226, .216), 0., .66)
-WOOL = ((.447, .435, .415), 0., .92)
+WOOL = ((.334, .323, .301), 0., .92)
 FINISHES.update({
     # Light returning from between two facing hides including the first bounce.
     "SeatFold": (tuple(c*(.37+.63*c) for c in HIDE), 0., .65),
-    "PearlHide": (tuple(.64*c for c in HIDE), 0., .40),
+    "PearlHide": (HIDE, 0., .44),
     "Strap": ((.306, .285, .266), 0., .76),
     "FaceWarp": WARP,
     "ReverseWarp": WARP,
