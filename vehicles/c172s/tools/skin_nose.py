@@ -361,6 +361,31 @@ def inlet(part, side):
     weights = np.column_stack([np.exp(-((arc-i)/w)**2) for i,w in poles])
     for row in rings:
         row += weights @ (.001*np.array(delta))
+    if side < 0:
+        # Port duct ceiling, constrained by 0437, 0438 and 0439.
+        # The last course also carries the start of the black baffle.
+        # Roll the inner tangent forward while preserving the side split,
+        # all three screw seats and the lower quadrant.
+        poles = [2, 6, 9, 12, 15, 18, 21, 25]
+        rise = np.interp(arc, poles, [0,5.4,8.50,11.13,18.1,19.8,10.1,0])
+        reach = np.interp(arc, poles, [0,7.2,21,31,25,12,1,0])
+        # Lift the outside of the roll with its throat. Without this
+        # shoulder the first two courses cross the return at the elbow.
+        back = np.interp(arc, [7,9,11,13,15,17,18,20,22,24],
+                          [0,1,3.5,7.2,11.6,14,14.3,11,5.5,0])
+        for row,gauge in zip(rings,[1,.76,.50,.27,.095,0,0]):
+            row[:,2] += .001*gauge*back
+        for j,row in enumerate(rings[1:]):
+            row[:,1] += .001*reach*[.013,.065,.22,.48,.76,1][j]
+            row[:,2] += .001*rise*[.25,.54,.78,.94,1,1.03][j]
+        # The two close, oblique views constrain both height and depth.
+        # Shorten the return over the inner half without moving the face.
+        crown = [5,7,9,11,13,15,17,19,22]
+        tuck = np.interp(arc,crown,[0,.05,.16,.33,.51,.51,.31,.18,0])
+        drop = np.interp(arc,crown,[0,-.55,-.69,.18,1.32,.94,-1.26,-.82,0])
+        for row,weight in zip(rings[1:],[.12,.33,.67,.92,1,1]):
+            row[:,1] += tuck*(rings[1][:,1]-row[:,1])
+            row[:,2] -= .001*weight*drop
     grid(part("WhitePaint"), rings, side < 0, True)
     # Continue the split below the three screws along the inner return.
     # Including the diagonals keeps the bead on both triangles of each fold.
@@ -976,6 +1001,16 @@ def accessories(assembly):
             if span < .172:
                 seat_heel(section, span, s)
             rings.append(section)
+        # Fair successive airfoils and the shear across the rolled heel.
+        # Keep the socket seat inside the original circular envelope.
+        for _ in range(5):
+            for j in range(1,8):
+                q = rings[j]
+                radial = (np.roll(q,1,0)+np.roll(q,-1,0))*.5
+                left,right = rings[j-1],rings[j+1]
+                f = (q[0,0]-left[0,0])/(right[0,0]-left[0,0])
+                spanwise = (1-f)*left+f*right
+                q[:,1:] += (.34*(spanwise-q)+.095*(radial-q))[:,1:]
         for start, end, finish in [(0, 14, blade), (14, 15, white), (15, 16, blade), (16, 22, white)]:
             # Hermite spans preserve the socket, colour breaks, chord
             # and tip stations. Include the same intermediate airfoils
@@ -984,7 +1019,7 @@ def accessories(assembly):
             for j in range(start,end):
                 a,b = rings[j:j+2]
                 loft.append(a)
-                if not 6 <= j < 14:
+                if not 1 <= j < 14:
                     continue
                 length = b[0,0]-a[0,0]
                 u,v = rings[j-1],rings[j+2]

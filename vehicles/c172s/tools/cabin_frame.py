@@ -62,18 +62,24 @@ def window(leaf, path, side):
     top = np.clip((path[:,2:3]-.51)/.085, 0., 1.)
     top *= np.clip((.184-path[:,1:2])/.072, 0., 1.)
     head = top*np.clip((path[:,1:2]+.454)/.100, 0., 1.)
-    edge = .009+.003*toe
+    # The head bead folds back onto the glass. Its front radius
+    # begins before the jamb curve, the heel rolls out at the stile.
+    crown = np.clip((path[:, 2:3]-.525)/.082, 0., 1.)
+    crown = crown*crown*(3.-2.*crown)*np.clip((.188-path[:,1:2])/.069,0.,1.)
+    edge = .009+.003*toe-.0029*crown
     band(leaf("GlazingRubber","DoorSeal"), path, radial, out,
-         [(-.005,-.002),(edge-.001,-.001),(edge,-.009),(.003,-.013),(-.006,-.012)])
-    lip = aperture(path,side)
+         [(-.005,-.002),(edge-.001+.0008*crown,-.001),(edge,-.009+.005*crown),
+          (.003-.0045*crown,-.013),(-.006-.003*crown,-.012)])
+    lip = aperture(path,side) - .0081*crown*radial
     inside = unit(np.cross(out,np.roll(lip,-1,axis=0)-np.roll(lip,1,axis=0)))
     if np.sum(inside*(lip.mean(0)-lip)) < 0:
         inside = -inside
     folds = []
     # The fixed dust bead is the first roll at the head. Continue
     # the second, wider one into the three flutes on the side.
-    profile = ((-22.45,12),(-21,14),(-19,16),(-16,17),(-13,17),
-               (-10,16),(-7,14),(-4,12),(-2,11))
+    profile = ((-16,12),(-14,14),(-12,15),(-10,15.5),(-9,15),
+               (-7,13),(-5,12),(-3,11),(-1,10))
+    head = np.maximum(head, crown)
     for centre in (-.016-.0032*top,-.0095-.0016*top,-.003):
         for a in np.linspace(.0,np.pi,3,endpoint=False):
             d = centre-.00325*np.cos(a)
@@ -82,7 +88,7 @@ def window(leaf, path, side):
             folds.append(lip+(d+head*(.001*width-d))*inside
                          -(t+head*(.001*depth-t))*out)
     folds += [lip-.010*out,lip, path-.002*out,
-              path-.018*radial-.004*out, lip-(.021+.003*toe)*inside-.008*out]
+              path-.018*radial-.004*out, lip-(.021+.003*toe-.006*crown)*inside-.008*out]
     closed(leaf("WindowTaupe","WindowRubber"),np.stack(folds,axis=1),(10,11,12,13))
     # Moving rear stile between the last flute and the jamb. Its back
     # edge travels with the glass and clears the stationary lip.
@@ -322,6 +328,9 @@ def entry(part, fixings, side, flange):
         # Push the upper bead onto the edge of the seal where the
         # strip tapers down to the front screw. Overlap the backing.
         gauge += .00105*j
+        # Compress the head of the stop against the fixed flange.
+        bead += np.outer(np.clip((y-end-.056)/.08,0.,1.), .001*Z)
+        gauge -= .0004*j
     part("EdgeRubber" if side < 0 else "PipingGrey","JambSeal").sweep(bead,gauge,out,10)
     # Run the dust strip continuously around the elbow, moving it
     # towards the skin to clear the rear stile during initial travel.

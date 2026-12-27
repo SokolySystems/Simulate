@@ -164,7 +164,7 @@ def ribbed(a, b, count):
     yield b, 0
 
 
-def rolled_edge(part, rows, side):
+def rolled_edge(part, rows, side, width=.00255):
     """Narrow rolled lock along the back of a moving surface, in the hinge frame."""
     top = np.asarray(rows)[:,-1]
     low = np.asarray(rows)[:,0]
@@ -174,8 +174,8 @@ def rolled_edge(part, rows, side):
     # grazing sight line. Tuck both edges inside the parent sheet.
     mid = top*.86 + low*.14
     part("Enamel", "FoldLip").loft(np.stack([
-        mid+.00024*Y, mid-.00082*Y, mid-.00185*Y-.00038*Z,
-        low-.00015*Z-.00255*Y,
+        mid+.00024*Y, mid-(width-.00173)*Y, mid-(width-.0007)*Y-.00038*Z,
+        low-.00015*Z-width*Y,
         low-.00015*Z+.00024*Y],axis=1)[::side])
 
 

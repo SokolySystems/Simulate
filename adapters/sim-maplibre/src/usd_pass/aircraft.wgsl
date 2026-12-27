@@ -269,8 +269,12 @@ fn shade(in: VertexOut, front: bool, printed: Surface, eye: vec3<f32>) -> vec3<f
     let metallic = finish.metallic;
     let roughness = finish.roughness;
     let albedo = finish.albedo;
-    let n_dot_l = max(dot(n, l), 0.0);
-    let n_dot_v = max(dot(n, v), 0.001);
+    var n_dot_l = max(dot(n, l), 0.0);
+    var n_dot_v = max(dot(n, v), 0.001);
+    if (draw.detail.x == -f32(RELIEF_SHEARLING)) {
+        n_dot_l = min(1.0, finish.beam_access * pile_cosine(dot(n, l)));
+        n_dot_v = clamp(finish.beam_access * pile_cosine(dot(n, v)), 0.001, 1.0);
+    }
     let f0 = mix(vec3<f32>(0.04), albedo, metallic);
     let f = fresnel(f0, dot(h, v));
     let spec = f * ggx(max(dot(n, h), 0.0), roughness) * 0.25 / max(n_dot_v * max(n_dot_l, 0.001), 0.05);
@@ -353,7 +357,11 @@ fn window_light(in: VertexOut, n: vec3<f32>, mirrored: vec3<f32>, outdoors: vec3
     let beam = beam_on(in.window.w) * BEAM_SCATTER * length(l.xy) / PI;
     let lining = lining_irradiance(ground_lit) / PI + beam * LINING_TINT;
     // The trace took the vertex normal; a dented or grained one turns to or from the window.
-    let turned = clamp(1.0 + dot(n - normalize(in.normal), toward), 0.4, 1.6);
+    var turn = dot(n - normalize(in.normal), toward);
+    if (draw.detail.x == -f32(RELIEF_SHEARLING)) {
+        turn = pile_cosine(dot(n, toward)) - pile_cosine(dot(normalize(in.normal), toward));
+    }
+    let turned = clamp(1.0 + turn, 0.4, 1.6);
     var out: CabinLight;
     // To the eye inside, the lamps are as bright whatever the daylight and its exposure.
     let seated = draw.params.y;

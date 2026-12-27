@@ -99,25 +99,19 @@ def domes(assembly):
         radial = x*np.cos(theta[:,None])+y*np.sin(theta[:,None])
         flush = np.linalg.norm(points[:,8:16].mean(1,keepdims=True)-base,
                                axis=2,keepdims=True) < .00055
-        # Chipped lands show irregular enamel around the unpainted
-        # centre. The metal head is seated independently of that ring.
-        worn = radius > .0044
-        phase = base[:,:,:1]*750 + base[:,:,1:2]*413
-        wave = 1+.078*np.sin(5*theta[:,None]+phase)+.052*np.cos(7*theta[:,None]-phase)
-        outward = np.where(worn, wave, 1.)*radial
-        # Tuck even the widest chip within the buried shoulder.
-        points[:,:8] = base+radius*np.where(worn,1.19,1.04)*radial[:,::2]
-        rise = np.where(worn,.00081,np.where(flush,.00033,.0008))
-        points[:,8:24] = base+rise*up+radius*.952*outward
-        # The heads on the bag surround have a lower dome in 0466.
-        luggage = name.endswith("/BaggageHeads")
-        height = .0014 if luggage else .00196
-        tangent = .83 if luggage else 1.78
-        points[:,24:] = base+np.where(worn,.00113,np.where(flush,.00038,height))*up
-        slope = np.where(worn,.64,np.where(flush,.27,tangent))
-        normals[:,:8] = unit(up+3.9*radial[:,::2])
+        # Most paint is intact, including the cover surround. No
+        # separate punched centre, shank or contrasting rim is exposed.
+        luggage = name.endswith(("/BaggageHeads", "/CheekAndQuarter"))
+        points[:,:8] = base+radius*1.04*radial[:,::2]
+        rise = np.where(flush,.00033,.00067 if luggage else .00079)
+        points[:,8:24] = base+rise*up+radius*.96*radial
+        height = .00118 if luggage else .00174
+        points[:,24:] = base+np.where(flush,.00038,height)*up
+        slope = np.where(flush,.27,.242 if luggage else 1.21)
+        normals[:,:8] = unit(up+1.75*radial[:,::2])
         normals[:,8:24] = unit(up+slope*radial)
         mesh.faces = [(faces+np.arange(len(points))[:,None,None]*25).reshape(-1,3)]
+    painted_heads(assembly)
 
 
 def post_lap(assembly):
@@ -176,3 +170,61 @@ def spring_line(assembly):
                 normals[:,0] -= normals[:,axis]*(shift(x+.001)-shift(x-.001))/.002
                 points[:,axis] += shift(x)
             normals[:] = unit(normals)
+
+
+def stripe_colours(points):
+    """Pair the two paint recipes at the head centres in sheet coordinates."""
+    import json
+    import sys
+    from pathlib import Path
+    from skin_mesh import inside
+
+    root = Path(__file__).resolve().parents[1]
+    tools = str(root.parent / "tools")
+    if tools not in sys.path:
+        sys.path.insert(0, tools)
+    import c172_livery as paint
+
+    coats = np.zeros((len(points),2),int)
+    for j,tail in enumerate(("n642sp","n172sp")):
+        path = root/"usd"/(tail+"_livery.json")
+        spec = json.loads(path.read_text())
+        survey = paint.station_stripes(str(path))
+        photo = spec['photo']
+        transform = paint.fit(photo["anchors_px_to_model_m"],photo.get("side","port"))[0]
+        for index, band in enumerate(spec["stripes"],1):
+            for side,key in ((-1,"port"),(1,"starboard")):
+                if key not in band.get("sides",["port","starboard"]):
+                    continue
+                measured = survey.get(band["name"])
+                shape = measured[key] if measured else band.get(key,band)
+                a,b = paint.outline(shape,transform)
+                if not measured:
+                    if band.get("smooth",True):
+                        a,b = paint.smooth_edges(a,b)
+                    a,b = paint.station_ribbons(a,b,False)
+                mask = (points[:,0]*side > .12) & inside(points[:,1:],np.vstack((a,b[::-1])))
+                coats[mask,j] = index
+    return coats
+
+
+def painted_heads(assembly):
+    """Use the same fasteners on both aircraft. Group by the pair of paints."""
+    from surfaces import Mesh
+    keys = ["Frames","BaggageHeads","CheekAndQuarter","Bulkheads","Cone","QuarterLight"]
+    root = "Airframe/Rivets/"
+    parent = assembly.group(root[:-1],"cabin_exterior")
+    meshes = [assembly.meshes[root+key] for key in keys]
+    centers = [m.points[0].reshape(-1,25,3)[:,24] for m in meshes]
+    colours = stripe_colours(np.vstack(centers))
+    for key,mesh,codes in zip(keys,meshes,np.split(colours,np.cumsum(list(map(len,centers)))[:-1])):
+        points = mesh.points[0].reshape(-1,25,3)
+        normals = mesh.normals[0].reshape(-1,25,3)
+        face = mesh.faces[0][:40]
+        plain = Mesh()
+        for i,j in np.unique(codes,axis=0):
+            pick = (codes==[i,j]).all(1)
+            part = plain if i==j==0 else parent("Rivet",f"Coat_{i}_{j}")
+            triangles = face+np.arange(pick.sum())[:,None,None]*25
+            part.add(points[pick],triangles,normals[pick])
+        assembly.meshes[root+key] = plain

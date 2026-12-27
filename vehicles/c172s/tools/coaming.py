@@ -390,11 +390,35 @@ def shelf(part, edge, up, normal):
     """Span the demister shelf and turn under the felt at the live glass foot."""
     glass = 1000*to_survey(edge - .009*normal - .002*up)
     ribs = []
-    for tip in curve(glass[14:-14], 2):
-        x = tip[0]
+    # Fan outer ribs from the measured rolled lip to the live sill.
+    # On a wide screen these stations run almost parallel to the
+    # centreline. Projecting by X folds the outer ribs onto each other.
+    course = curve(glass[14:-14], 2)
+    arc = np.r_[0., np.cumsum(np.linalg.norm(np.diff(course, axis=0), axis=1))]
+    mid = np.argmin(abs(course[:, 0]))
+    x_land = course[:, 0].copy()
+    for end, sign in ((0, -1), (-1, 1)):
+        side = slice(None, mid) if end == 0 else slice(mid, None)
+        reach = sign * RETAINER[end][0]
+        span = sign * course[end, 0]
+        excess = max(0., span - reach)
+        t = np.abs((arc[side]-arc[mid])/(arc[end]-arc[mid]))
+        if excess > 1.:
+            x_land[side] += (sign*reach*t-x_land[side])*t**2
+    for tip, x in zip(course, x_land):
         lip = retainer(x)
         rear = deck_back(x)
         top = [[x, y, deck_top(lip,y,rear)] for y in np.linspace(rear,lip[1],12)]
+        # Roll the shoulder over the end of the instrument closeout.
+        extra = tip[0] - x
+        reach = abs(RETAINER[0 if x < 0 else -1][0])
+        wrap = np.clip((abs(x)/reach-.785)/.205, 0., 1.)**2
+        offset = wrap * extra
+        for j, t in enumerate(np.linspace(0., 1., len(top))):
+            sag = wrap*(.45*(1.-t)**2 + .245*np.sin(np.pi*t))
+            top[j] = top[j] + .39*offset*X + np.sign(x)*offset*(
+                .46*(t-1.)*Y + (.13-sag)*Z)
+        lip = top[-1]
         top.extend([lip+(tip-lip)*t for t in (.14,.45,.80,1.)])
         ribs.append(np.vstack((np.array(top)[::-1],np.array(top)-8*Z)))
     part("Shroud").brow(.001*np.array(ribs),hard_sides=True)
@@ -415,7 +439,11 @@ def ledge(part, side, edge):
         top = z + np.interp(y, [408, 525, 605, 665, 690], [40, 47, 51, 46, 29])
         # Turn from the photographed inner bead to the stationary rebate.
         edge_height = 1000*to_survey([0., y*.001, z*.001])[2]
-        path.append((y, inside, top, abs(x)-10, max(top-3, edge_height+19)))
+        # Terminate just under the seal. The wider rim otherwise
+        # passes through the deck on the last few sill stations.
+        inset = np.clip((y-rail[-1,1]*1000+48)/48, 0., 1.)
+        fall = min(22., max(0., abs(x)-inside-29)*.8) * inset
+        path.append((y, inside, top-fall*.68, abs(x)-10, max(top-3, edge_height+19)-fall))
     # The inside moulding curves up before reaching the post. Start
     # the arc 9 mm forward of the corner station with a short overlap
     # under the post. Roll the binding onto the inboard face.
@@ -428,7 +456,12 @@ def ledge(part, side, edge):
         if side > 0 and j == 3:
             x += 6
         path[j] = y, x, z, out, max(z-3, high)
-    path.extend([(700, 481, 320, 493, 322), (712, 476, 320, 486, 325)])
+    y, x, z, out, high = path[-1]
+    # Continue around the rebate under the deck instead of doubling
+    # back to a fixed outboard station behind the corner.
+    spread = np.clip((out-x-12)/22, 0., 1.)
+    path.extend([(y+12, x-4, z-14+5*spread, out-3, high-12+3*spread),
+                 (y+24, x-9, z-14+spread, out-10, high-9-4*spread)])
     rings = []
     edging = []
     for y, x, z, out, high in path:
