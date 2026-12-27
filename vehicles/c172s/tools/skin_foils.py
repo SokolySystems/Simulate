@@ -651,6 +651,17 @@ def horizontal_tail(assembly):
         centre = np.mean(rows[-4][[0, -1]], axis=0)
         well = assembly.group("Airframe/TailServices", "cabin_exterior")
         well("Oxide", "TipSocket").bar(centre+.018*Y, centre+.019*Y, .021, 18)
+        # Return down the fixed outboard jamb. The dark end grain
+        # continues forward from the outer pocket along the balance.
+        # 0474 sees the inside of this rib even with the elevator down.
+        a = rows[18]
+        rib = well("WellShadow", "BalanceReturn")
+        for j in range(3):
+            u,v = a[-1-j],a[-2-j]
+            b,c = a[j],a[j+1]
+            edge = np.array([b,c,v,u])
+            edge[:,0] += s*.0003
+            rib.loft([edge-.0005*s*X,edge] if s>0 else [edge,edge-.0005*s*X])
         stabilizer_lip(assembly, s)
         elevator(assembly, s, hand)
     trim_tab(assembly)

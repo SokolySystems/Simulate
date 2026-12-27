@@ -5,6 +5,7 @@ from pathlib import Path
 
 import numpy as np
 from skin_shoulder import ease
+from skin_roll import COURSES
 from surfaces import unit
 
 
@@ -127,7 +128,7 @@ def install(assembly):
                 # The first loop is shared with the roll. The other loops
                 # are the two induction apertures and the filter.
                 rim = len(mesh.points[0])//7
-                lips = p[rim:rim+sum(len(r)//7 for r in mesh.points[1:3])]
+                lips = p[rim:rim+sum(len(r)//COURSES for r in mesh.points[1:3])]
                 dist = np.linalg.norm(p[:, None]-lips, axis=2).min(1)
                 blend = ease(dist/.028)
                 blend[:rim] = 1.
@@ -148,7 +149,7 @@ def fair_filter(outer, frame):
     """Bend the cheek up to the filter on a continuous tangent field."""
     p,n = outer.points[-1],outer.normals[-1]
     rim = len(outer.points[0])//7
-    first = rim + sum(len(row)//7 for row in outer.points[1:3])
+    first = rim + sum(len(row)//COURSES for row in outer.points[1:3])
     last = first + len(frame.points[0])//2
     # Use the actual cut and boundary to carry the broad lower roll.
     x,_,z = p.T

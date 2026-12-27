@@ -453,6 +453,10 @@ def moving(x,flap,bead):
             face[:5,2] -= drop*np.array([1,.91,.47,.065,0])
     # 0454 and 0455. The fold projects aft as well as down.
     # Run the camber out before the spar and keep the track relief fixed.
+    if flap:
+        # Lift the skins together. The separate turned return supplies the aft reach.
+        for face in (lo,hi):
+            face[:4,2] += .0027*np.array([1,.98,.63,.14])
     droop = .0072 if flap else .0044
     for face, sign in ((hi, 1), (lo, -1)):
         face[:4,2] -= droop * np.array([1., .948, .55, .10])
@@ -502,9 +506,8 @@ def cove(mesh, rows, flap, reverse, lining):
                      top[1]-[0,0,.005],bottom+[0,0,.005],*hem,row[0]])
     ribs = np.array(ribs)
     for j in range(ribs.shape[1]-1):
-        # The short inside turn is in shade. Leave the deeper wall
-        # white where the straight lip shows behind the gap in 0478.
-        target = lining if flap and j == 6 else mesh
+        # 0478 shows a continuous recess through the depth of the fold.
+        target = lining if (4 <= j <= 6 if flap else 1 <= j <= 4) else mesh
         grid(target,ribs[:,j:j+2],reverse)
     # The end rib shares the diagonal from the upper fold to the lower cut.
     for rib,flip in ((ribs[0],reverse),(ribs[-1],not reverse)):

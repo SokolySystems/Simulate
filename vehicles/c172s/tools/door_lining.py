@@ -85,7 +85,7 @@ def pocket(leaf, side, door):
     scuff = []
     for y,h in ((-479,1),(-440,9),(-182,13),(72,15),(176,12),(246,5),(258,1)):
         scuff.append([(side*x,door.along(y),door.bottom+z) for x,z in
-                      [(481,21),(482,21+h),(487,22+h),(486,19)]])
+                      [(476,21),(477,21+h),(482,22+h),(481,19)]])
     section(leaf("ShoeWear","Skid"),.001*np.array(scuff))
 
 
@@ -143,7 +143,7 @@ def fittings(leaf, side, door, rims):
 
 
 FINISHES.update({
-    "CardVinyl": ((.585,.559,.507),0.,.63),
+    "CardVinyl": ((.842,.809,.751),0.,.63),
     "ShoeWear": ((.349,.32,.289),0.,.75),
 })
 GRAIN_PITCH_M["CardVinyl"] = .00081

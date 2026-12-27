@@ -2,9 +2,9 @@ run,host,x1_mm,y1_mm,x2_mm,y2_mm,source
 port lap,BalanceHorn,-1646,-16,-1638,-14,0474
 port lap,BalanceHorn,-1638,-14,-1583,-14,0474
 port lap,BalanceHorn,-1583,-14,-1575,-16,0474
-port lap,BalanceHorn,-1575,-16,-1565,-15,0474
+port lap,BalanceHorn,-1575,-16,-1558.2,-15,0474
 port fold,Surface,-1496,-17,-1350,-17,0474
-starboard lap,BalanceHorn,1651,-25,1566,-25,0451 0475
-starboard panel,Surface,1559,-24,1513,-23,0451 0475
+starboard lap,BalanceHorn,1651,-25,1559.2,-25,0451 0475
+starboard panel,Surface,1552.2,-24,1513,-23,0451 0475
 port tip,BalanceHorn,-1646,175,-1646,-309,0449 0474
 starboard tip,BalanceHorn,1651,175,1651,-313,0451 0475

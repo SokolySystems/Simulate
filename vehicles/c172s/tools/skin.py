@@ -43,7 +43,10 @@ FINISHES.update(
         "ZincPrimer": ((.204,.161,.102),.09,.78),
         "WellPrimer": ((.246,.226,.197),.055,.82),
         "DullAlloy": ((.288,.252,.203),.31,.63),
-        "WellShadow": ((.014,.011,.009),.03,.92),
+        "WellShadow": ((.0038,.0031,.0028),.015,.94),
+        "RecessSteel": ((.14,.13,.116),.16,.68),
+        "ReturnPrimer": ((.032,.027,.021),.04,.87),
+        "HeelSheet": ((.526,.538,.553),.09,.61),
         "OldZinc": ((.144,.123,.102),.36,.62),
         "StrawOxide": ((.108, .077, .064), .33, .52),
         "BlueOxide": ((.086, .086, .096), .39, .47),
@@ -90,7 +93,7 @@ FINE = ("BeamGlass", "BeaconLight", "TailLight",
         "ForkDust", "ForkChips", "EdgeRub", "AxleStain", "KnuckleStain",
         "CableFairlead", "CableWire", "CableSleeve", "Shank",
         "HoseBand", "RustRidge", "TailFerrule", "LensFlutes",
-        "FoldSeam", "FoldLip", "WebReturn", "BracketRivets", "HingeNut", "HingeRace", "BronzeRace", "SocketHem", "SocketHeel", "SocketFloor",
+        "FoldSeam", "FoldLip", "WebReturn", "InnerWebReturn", "InnerHeel", "BracketRivets", "HingeNut", "HingeRace", "BronzeRace", "SocketHem", "SocketHeel", "SocketFloor",
         "RivetDishes", "SumpTrace", "PinTrace", "FillerWear", "FilletWashers",
         "StaticPlate", "ExposedHeads", "HingeLeaf", "StepTread", "StepWorn",
         "PressingsRib", "StaticLegend", "StaticPlacard", "Fasteners", "Pressings",
@@ -203,6 +206,10 @@ def build(output, inside=None):
     fair_lower_corner(assembly)
     skin_nose.bowl_normals(assembly)
     skin_bowl.install(assembly)
+    import skin_roll
+    skin_roll.ceiling(assembly.meshes)
+    import skin_bonnet
+    skin_bonnet.install(assembly)
     skin_rivets.tail_ports(assembly)
     skin_rivets.cap_rows(assembly)
     skin_fittings.lift_struts(assembly)
@@ -211,14 +218,16 @@ def build(output, inside=None):
     from wing_joint import carry_tangent
     carry_tangent(assembly.meshes)
     skin_join.sew(assembly)
+    skin_finish.spring_line(assembly)
     skin_nose_gear.install(assembly)
     skin_rivets.surveyed_tail(assembly)
     skin_fittings.install_receiver(assembly)
     skin_fittings.rudder_drive(assembly)
+    skin_features.dorsal_nose(assembly.meshes)
     skin_post.install(assembly)
     skin_finish.sheet(assembly)
     skin_finish.post_lap(assembly)
-    skin_finish.spring_line(assembly)
+    skin_finish.trailing_bow(assembly)
     for mesh in assembly.meshes.values():
         compact(mesh)
         crease_normals(mesh)
@@ -280,7 +289,8 @@ def build(output, inside=None):
         if (leaf in ("CabinGlass", "GuideRivets", "BalanceWeight") or luggage_detail
                 or leaf in ("EntryReturn", "EntryFold", "EntryFlange", "EntryBead", "HingePads")
                 or name in ("Airframe/Jambs/LuggageReturn", "Airframe/Jambs/BaggageBay")
-                or "/Rivets/" in name or "/WindowSurrounds/" in name or leaf in FINE
+                or "/Rivets/" in name or "/WindowSurrounds/" in name
+                or (leaf in FINE and leaf not in ("SocketFloor","SocketHem"))
                 or name in ("Airframe/WingServices/Brushed", "Airframe/TailServices/Forging",
                             "Airframe/ExteriorHardware/Brushed", "Airframe/WingLights/Chrome")
                 or leaf.endswith(("Bolts", "Screws", "Seam"))):

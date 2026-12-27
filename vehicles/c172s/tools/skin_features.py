@@ -258,17 +258,6 @@ def bowl_split(points):
                             z - .0043*weight*scale))
 
 
-def oil_crown(points):
-    """Fair the oil hinge into the deck at its 0457 and 0459 corners."""
-    x, y, z = points.T
-    # A flat run under the knuckles keeps their common pin straight.
-    normal = x - .267 + .301*(y-1.146)
-    outside = np.maximum(abs(normal)-.012, 0)/.068
-    beyond = np.maximum(abs(y-1.212)-.077, 0)/.072
-    w = np.clip(1 - outside**2 - beyond**2, 0, 1)**2 * (z > .2)
-    return points + np.outer(w, [.008, .0017, .0053])
-
-
 def bonnet(meshes):
     """Loft the exterior-only crown from the upper firewall to the bowl roll.
 
@@ -294,18 +283,11 @@ def bonnet(meshes):
         rise = crown-np.interp(y,rows,datum)+u*u*(.012-.00386*(2*t-1))
         return np.maximum(1-u*u,0)**2 * rise
 
-    # Keep the full straight hinge line on a single tangent plane.
-    a,b = .255,1.214
-    h = lift(a,b)
-    dx = (lift(a+.001,b)-lift(a-.001,b))*500
-    dy = (lift(a,b+.001)-lift(a,b-.001))*500
-
     def form(p):
         x,y,z = p.T
-        plane = h + dx*(x-a) + dy*(y-b)
-        w = smooth((.075-abs(x-.275+.301*(y-1.148)))/.060)
-        w *= smooth((.136-abs(y-b))/.06)
-        dz = (w*plane+(1-w)*lift(x,y))*smooth((y-.968)/.048)*smooth((z-.162)/.063)
+        dz = lift(x,y)*smooth((y-.968)/.048)*smooth((z-.162)/.063)
+        # The skyline in 0437 is above the transverse crown forward of the hatch.
+        dz += .0086*smooth((.44-abs(x))/.30)*smooth((.24-abs(y-1.601))/.206)*smooth((z-.19)/.10)
         # Roll the last station over the spinner, leaving the inlet ledges still.
         dy_roll = .009*smooth((y-1.895)/.089)*smooth((z-.138)/.067)
         dy_roll *= np.maximum(1-(x/.207)**2,0)**2
@@ -329,6 +311,22 @@ def fair_section(meshes, paths, section):
             jac = np.stack([(section(points + d) - new)*1e6 for d in np.eye(3)*1e-6], 1)
             normals[:] = unit(np.linalg.solve(jac, normals[..., None])[..., 0])
             points[:] = new
+
+
+def dorsal_nose(meshes):
+    """Fair the leading tangent in 0473 and 0448, holding the post and root."""
+    def ease(u):
+        t = np.clip(u, 0, 1)
+        return t*t*(3-2*t)
+
+    def form(points):
+        x, y, z = points.T
+        lead = ease((y+4.52+.847*(z-1.))/.17)
+        shift = (.019+.008*ease((1.226-z)/.185))*lead*ease((z-.785)/.225)*ease((1.4-z)/.37)
+        return np.column_stack((x, y-shift, z))
+
+    fair_section(meshes, ["Fin", "TailServices/DorsalSeam", "TailServices/DorsalJoint",
+                          "TailServices/FilletBolts", "TailServices/FinBolts", "Rivets/Tail"], form)
 
 
 def inlet_shoulders(meshes):
@@ -403,8 +401,6 @@ def install(assembly):
     features = survey()
     static_placard(hw, wall, features["P.placard.0"][0])
     for key, (uv, kind, radius, xy) in features.items():
-        if kind == "button":
-            oil_button(cowl, deck, uv, radius)
         if kind not in ("rivet", "screw", "tap"):
             continue
         side = -1 if key.startswith("P.") else 1
@@ -440,9 +436,6 @@ def install(assembly):
         grab_handle(cowl, side, *(wall.point(marks[f"grip.{i}"], side) for i in (1, 0)))
         refuelling_plate(hw, wall, side, marks)
         splices(seams, wall, side, marks)
-    paths = [name[9:] for name in meshes if name == "Airframe/NoseCowlingWhite"
-             or name.startswith(("Airframe/Doors/Oil/", "Airframe/CowlHardware/"))]
-    fair_section(meshes, paths, oil_crown)
     bonnet(meshes)
 
     def port_joint(points):
@@ -454,3 +447,13 @@ def install(assembly):
 
     hosts = [key[9:] for key in meshes if key.startswith("Airframe/")]
     fair_section(meshes,hosts,port_joint)
+    def belly(points):
+        # The oleo-side silhouette in 0442 and the return in 0441
+        # share a shallow crown. Run out before the filter and firewall.
+        x, y, z = points.T
+        fore = ease((y - 1.157) / .292) * ease((1.677 - y) / .189)
+        side = ease((.195 - np.abs(x)) / .122) * ease((-.48 - z) / .068)
+        return points + np.outer(.024 * fore * side, Z)
+
+    fair_section(meshes, ["NoseCowlingStripe", "CowlHardware/Heat",
+                          "CowlHardware/HardRubber", "CowlHardware/Enamel"], belly)

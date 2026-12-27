@@ -389,7 +389,9 @@ def fair_lower_corner(assembly):
         def ease(u):
             t = np.clip(u, 0, 1)
             return t*t*(3-2*t)
-        return .006*ease((-y-1.62)/.20)*ease((y+2.135)/.28)*ease((-z-.110)/.09)*ease((z+.340)/.10)
+        aft = .006*ease((-y-1.62)/.20)*ease((y+2.135)/.28)*ease((-z-.110)/.09)*ease((z+.340)/.10)
+        forward = .004*ease((-y-1.25)/.119)*ease((y+1.55)/.091)*ease((-z-.16)/.078)*ease((z+.282+.065*(y+1.55))/.026)
+        return aft + forward
 
     for path, mesh in assembly.meshes.items():
         if not path.startswith("Airframe/"):

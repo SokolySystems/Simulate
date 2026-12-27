@@ -77,14 +77,15 @@ def _tailplane(x, y, z, part="tail"):
     """Transfer fixed sheet, elevator and hinge hardware from their common jig."""
     a = abs(x)
     run = y+4.85
-    fixed = part in ("Airframe/Stabilizer", "Airframe/TailServices/StabilizerLap", "Airframe/TailServices/TipSocket")
+    fixed = part in ("Airframe/Stabilizer", "Airframe/TailServices/StabilizerLap", "Airframe/TailServices/TipSocket",
+                     "Airframe/TailServices/BalanceReturn")
     if fixed:
         return run-4.762, z+.586
     bearing = part.rsplit("/", 1)[-1] in (
         "Elevator", "Bushing", "Clevis", "TorqueTube", "RootRing", "RootSeat",
         "RootBush", "RootSleeve", "BearingShield", "RootLink", "RootPivot",
         "RootBolts", "RootLug", "RootCollar", "PocketHanger", "Bond",
-        "WebReturn", "BracketRivets", "SparWell", "WellLiner", "SparBolts", "HangerBolts", "HingeNut", "HingeRace", "BronzeRace", "KnuckleStain",
+        "WebReturn", "InnerWebReturn", "InnerHeel", "BracketRivets", "SparWell", "WellLiner", "SparBolts", "HangerBolts", "HingeNut", "HingeRace", "BronzeRace", "KnuckleStain",
         "SocketHeel", "HeelBolts", "PinEnd", "BrakeSteel", "Brushed", "Fasteners")
     horn = .024*_blend(a,1.32,1.54)*_blend(run,.035,.14)
     aft = _blend(run,-.06,-.235)
@@ -293,6 +294,12 @@ def map_point(part, point):
     if "Elevator" not in part:
         dx = _mix(dx, .017*_blend(a,.2,.33)*_blend(a,1.727,1.54),
                   _blend(y+4.85,-.10,-.23))
+    # 0474. Bring both banks of the L-shaped balance slot inboard,
+    # behind the rivet row. Keep the pin and the pressed tip at station.
+    # Use the same span correction on the fixed and rotating parts.
+    if "HornButtons" not in part:
+        corner = _blend(a,1.514,1.538)*_blend(a,1.565,1.545)
+        dx -= .0068*corner*_blend(y+4.85,-.152,-.015)*_blend(y+4.85,.365,.225)
     bx += np.where(tail,np.sign(x)*dx,0.)
     if part in ("Airframe/TailCone", "cone", "Airframe/Rivets/Cone"):
         bx *= 1 - .15*_blend(-by,4.41,4.65)

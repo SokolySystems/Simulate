@@ -154,22 +154,52 @@ def spring_line(assembly):
 
     The broad face in 0435 controls the inboard section. Across the
     narrower face in 0437 the projected step mainly constrains height.
-    The boarding step is rigid and the outer cuff is the fixed datum.
+    The boarding step stays rigid. The axle stays at its surveyed seat.
     """
-    knots = [.44, .55, .65, .79, .86, .98, 1.03]
+    # Work in the loaded frame, before unload_springs applies the
+    # inverse of the simulator's constant-length suspension chord.
+    # Each column describes one measured YZ section, in millimetres.
+    ref = np.array([
+        [462,-471,-502,226,130], [505,-471,-519,175,84],
+        [574,-472,-544,159,69], [686,-456,-589,147,64],
+        [811,-425,-645,134,61], [939,-413,-709,113,58],
+        [1022,-400,-763,108,58], [1080,-388,-804,87,52],
+    ], dtype=float)
+    stations = [460,580,690,810,940,1025,1080]
+    section = np.array([
+        [0,1.7,5.8,5.7,5.3,-.8,0], [0,20.4,19,18.3,2.7,1.8,0],
+        [0,.3,.1,-9,3,3.5,0], [0,3.3,8.3,13.2,14.4,8.8,0],
+    ])
+
+    def loaded(q, shell):
+        x = abs(q[:,0])*1000
+        p = q.copy()
+        for axis,mm in enumerate(([0,-11,-15,2,2,4,0],[0,12,20,24,24,6,0]),1):
+            p[:,axis] += .001*np.interp(x,[440,550,650,790,860,980,1030],mm)
+            center = np.interp(x,ref[:,0],ref[:,axis])
+            size = np.interp(x,ref[:,0],ref[:,axis+2])
+            delta = np.interp(x,stations,section[axis-1])
+            if shell:
+                delta += (p[:,axis]*1000-center)/size*np.interp(x,stations,section[axis+1])
+            p[:,axis] += .001*delta
+        return p
+
+    # Keep both sides of the overlap, the fasteners and the marking
+    # on the same section as the spring. Otherwise the thickened
+    # upper face swallows the pressure stencil and the inboard heads.
+    attached = ("AxleCuff", "CuffLap", "CuffBolts", "CuffRivets", "Inflation")
+    seats = {"Airframe/" + part + hand for part in attached for hand in ("Left", "Right")}
     for name, mesh in assembly.meshes.items():
-        if not ("MainGearLeg" in name or name.endswith(("/BoardingTread", "/InflationLeft"))):
+        if "MainGearLeg" not in name and name not in seats and not name.endswith("/BoardingTread"):
             continue
         center = np.asarray(assembly.origins.get(name, np.zeros(3)))
-        for points, normals in zip(mesh.points, mesh.normals):
-            x = points[:,0] + center[0]
-            for axis, mm in ((1, [0, -11, -15, 2, 2, 4, 0]),
-                             (2, [0, 12, 20, 24, 24, 6, 0])):
-                def shift(a):
-                    return .001*np.interp(abs(a), knots, mm)
-                normals[:,0] -= normals[:,axis]*(shift(x+.001)-shift(x-.001))/.002
-                points[:,axis] += shift(x)
-            normals[:] = unit(normals)
+        shell = name in seats or name.endswith(("MainGearLegLeft", "MainGearLegRight"))
+        for points,normals in zip(mesh.points,mesh.normals):
+            q = points+center
+            p = loaded(q,shell)
+            jac = np.stack([(loaded(q+d,shell)-p)*1e6 for d in np.eye(3)*1e-6],1)
+            normals[:] = unit(np.linalg.solve(jac,normals[...,None])[...,0])
+            points[:] = p-center
 
 
 def stripe_colours(points):
@@ -228,3 +258,27 @@ def painted_heads(assembly):
             triangles = face+np.arange(pick.sum())[:,None,None]*25
             part.add(points[pick],triangles,normals[pick])
         assembly.meshes[root+key] = plain
+
+
+def trailing_bow(assembly):
+    """Roll the aft fold back to the two sight lines in 0448 and 0452."""
+    from skin_shoulder import ease
+    from skin_post import POST
+
+    def bow(points):
+        _, y, z = (points+POST).T
+        # Blend to zero along the flexible wick to hold its surveyed tip.
+        aft = ease((-y-5.18)/.206)*ease((y+5.716)/.129)
+        return .0118*ease((z-.556)/.36)*ease((1.713-z)/.51)*aft
+
+    for key,mesh in assembly.meshes.items():
+        if not key.startswith("ControlSurfaces/Rudder/"):
+            continue
+        for points,normals in zip(mesh.points,mesh.normals):
+            shift = bow(points)
+            if not np.any(shift):
+                continue
+            grad = np.column_stack([(bow(points+d)-shift)*1e6 for d in np.eye(3)*1e-6])
+            if len(points) == len(normals):
+                normals[:] = unit(normals + grad*(normals[:,1]/(1-grad[:,1]))[:,None])
+            points[:,1] -= shift

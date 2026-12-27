@@ -95,6 +95,10 @@ def install(assembly):
             for row,pts,ok in routes(s,face):
                 if row.kind=='rivet':
                     for q in pts[ok]:
+                        # 0431 and 0478 show the spar pattern alone here.
+                        # Stop nominal rib runs before the surveyed doublets.
+                        if s < 0 and face < 0 and -1.06 < q[0] < -.78 and -.56 < q[1] < -.45:
+                            continue
                         key = tuple(np.round(q/.006))
                         if key in used:
                             continue

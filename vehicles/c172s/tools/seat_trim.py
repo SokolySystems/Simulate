@@ -96,7 +96,10 @@ def leather(u, v, across, half, base):
         # sweeping forward again as it reaches the side cushion.
         u += ease*(.013*np.exp(-((u-.171)/.064)**2) - .006*piping)
         v += .007*ease*np.exp(-((u+.143)/.072)**2)
-        pad += .008*np.exp(-((u-.259)/.083)**2-((v+.043)/.086)**2)
+        pad += .035*np.exp(-((u-.259)/.083)**2-((v+.043)/.086)**2)
+        # Roll the inner thigh down towards the forward apron.
+        pad -= .012*np.exp(-((u-.082)/.067)**2-((v-.213)/.060)**2)
+        u -= .007*np.exp(-((u-.080)/.065)**2-((v-.213)/.067)**2)
     else:
         pad = .004 + .054*crown + .019*ends + .027*broad - .036*v
         pad += .018*np.exp(-((v+.130)/.096)**2) + .016*np.exp(-((x-.276)/.085)**2)
@@ -140,7 +143,13 @@ def leather(u, v, across, half, base):
         pad += .004*flank*np.exp(-((v-.126)/.140)**2)
         depth += .0038*np.exp(-((x-inner)/.004)**2)*np.exp(-((v-.146)/.120)**2)
         pad -= .005*centre*np.exp(-((v-.175)/.047)**2)
-        v += weld*(.013*np.exp(-((u-.154)/.066)**2) - .004*centre)
+        v += weld*(.001*np.exp(-((u-.154)/.066)**2) - .004*centre)
+        # The inset pleat approaches the transverse join on a curve.
+        u -= .009*np.exp(-((u-.194)/.048)**2-((v+.107)/.095)**2)
+        # Round the top edge towards the headrest piping.
+        v += .005*near*np.exp(-((u-.144)/.078)**2-((v-.212)/.045)**2)
+        # Let the lower seam follow the contact with the lap belt.
+        u -= .010*np.exp(-((u-.095)/.047)**2-((v+.194)/.066)**2)
     # Both inserts run about 10 mm to port in 0400. The back pattern
     # is cut looking aft. Ease the seam back into the fixed outer piping.
     u = u + (-.010 if base else .010)*np.exp(-(x/.22)**4)
@@ -207,6 +216,45 @@ def raise_pile(points, faces, centre, back):
         lift *= np.clip((abs(points[:, 0])-.004)/.013, 0., 1.)
     raised = points + normal*lift[:, None]
     return raised, unit(normal + .37*weighted_normals(raised, faces))
+
+
+def fringe(mesh, points, normals, selvage, centre, back):
+    """Closed tapered bunches rooted on the rolled selvage, in seat space."""
+    # Select by length around the actual displaced course, so the end
+    # of a straight run has the same density as a compressed corner.
+    root = selvage
+    a, b = points[root], points[np.roll(root, -1)]
+    weight = np.linalg.norm(b-a, axis=1)
+    weight *= (a[:, 2] > centre[2]-.15 if back else a[:, 1] > centre[1]+.085)
+    weight *= abs(a[:, 0]) > .002
+    if not back:
+        weight *= 1.0 + 6.8*np.exp(-((abs(a[:, 0])-.016)/.045)**2)
+    count = 41 if back else 160
+    rng = np.random.default_rng((42 if back else 101) + int(centre[0] > 0))
+    r, s, t, w = rng.random((4, count))
+    cdf = np.cumsum(weight)
+    x = (np.arange(count)+.08+.84*r)*cdf[-1]/count
+    i = np.searchsorted(cdf, x)
+    tangent = unit(b[i]-a[i])
+    f = (1.-(cdf[i]-x)/weight[i])[:, None]
+    normal = unit((1.-f)*normals[root[i]] + f*normals[np.roll(root,-1)[i]])
+    base = a[i] + f*(b[i]-a[i]) - .00028*normal
+    if not back:
+        # Lean the last curls down beyond the turned edge, including
+        # the compressed gap between the covers.
+        normal = unit(normal - 1.95*Z)
+    u = unit(np.cross(normal, tangent))
+    v = np.cross(normal, u)
+    tip = base + (.0010+.00172*t[:, None])*normal + .0024*(s[:, None]-.5)*v
+    radius = (.000117+.000111*w[:, None])
+    axis = unit(tip-base)
+    v = np.cross(axis, u)
+    radial = [np.cos(q)*u + np.sin(q)*v for q in (0., 2*np.pi/3, 4*np.pi/3)]
+    roots = [base + radius*d for d in radial]
+    shade = np.stack([*(unit(d-.12*axis) for d in radial), axis], axis=1)
+    vertices = np.stack([*roots, tip], axis=1).reshape(-1,3)
+    faces = np.array([[0,2,1],[0,1,3],[1,2,3],[2,0,3]]) + 4*np.arange(count)[:,None,None]
+    mesh.add(vertices, faces.reshape(-1,3), shade.reshape(-1,3))
 
 
 def cushion(mesh, centre, width, length, depth, back=False, fleece=False, frame=BACK, crease=None):
@@ -356,7 +404,7 @@ def cushion(mesh, centre, width, length, depth, back=False, fleece=False, frame=
         points[-2] -= np.outer(.012 * outboard**3, n)
     underside = points[-1]
     if fleece:
-        roll_hem(points, faces, ring, n, back)
+        selvage = roll_hem(points, faces, ring, n, back)
     if fleece and back:
         back_return(points, faces, ring, n)
     elif fleece:
@@ -386,6 +434,8 @@ def cushion(mesh, centre, width, length, depth, back=False, fleece=False, frame=
         outline = triangles(r, l, l+size, r+size)
         tape = np.vstack([vertices[used]+d*n for d in (.0006, -.0004)])
         crease.add(tape, np.vstack((top, top[:, ::-1]+size, outline)))
+    if fleece:
+        fringe(mesh, vertices, normals, selvage, centre, back)
     mesh.add(vertices, indices, normals)
     if not (fleece and back):
         mesh.cap(underside[::-1])
@@ -515,7 +565,7 @@ def round_apron(layer, centre):
         gather = .0028 + .012*np.exp(-((x+.163)/.040)**2) + .010*np.exp(-((x+.263)/.054)**2)
         z += front*gather*np.clip((-x-.033)/.105,0.,1.)
         z -= .0047*front*np.exp(-((x+.018)/.010)**2)
-        z += .0076*front*np.exp(-((x+.006)/.010)**2)
+        z += .0097*front*np.exp(-((x+.006)/.011)**2)
         z -= .0025*front*np.exp(-((x+.045)/.017)**2)
     else:
         z += front*(.005*np.exp(-((x-.045)/.019)**2) - .0059*np.exp(-((x-.018)/.014)**2))
@@ -528,14 +578,13 @@ def roll_hem(points, faces, ring, normal, back):
     edge = np.roll(path, -1, axis=0) - path
     length = np.linalg.norm(edge, axis=1)
     # Subdivide the free edge only. The turned lip still shares the original
-    # underside, and there are no separate strands to catch unshadowed light.
+    # underside. Root individual loose ends on the intermediate course.
     if back:
         exposed = path[:, 2] > -.225
     else:
-        # The inner selvage is pressed flat. End the fine silhouette
-        # triangles before the cloth disappears between the pads.
-        exposed = (path[:, 1] > path[:, 1].mean() + .084) & (abs(path[:, 0]) > .017)
-    count = np.where(exposed, np.ceil(length / (.00235 if back else .00138)).astype(int), 1)
+        # Continue the turned edge around the inner corners into the split.
+        exposed = (path[:, 1] > path[:, 1].mean() + .084) & (abs(path[:, 0]) > .006)
+    count = np.where(exposed, np.ceil(length / (.00242 if back else .00146)).astype(int), 1)
     start = np.cumsum(count) - count
     i = np.repeat(np.arange(len(ring)), count)
     index = np.arange(len(i))
@@ -558,6 +607,10 @@ def roll_hem(points, faces, ring, normal, back):
         free *= free*(3. - 2.*free)
         lift *= free
         fall = (.00287 + .00091*curl + .00055*np.sin(wave(.009))) * free
+        # The compressed edge turns just under the two meeting covers.
+        # Keep a shallow wave even where the aprons touch.
+        close = 1. - free
+        fall += close * (.00078 + .00032*curl + .00022*np.sin(wave(.006)))
         fringe -= fall[:, None] * normal
     else:
         # Carry the roll behind the last row of the side panel.
@@ -565,7 +618,7 @@ def roll_hem(points, faces, ring, normal, back):
     # Short loose ends, rooted on the same course. Lean each tip
     # along the binding so no independent strand floats off the roll.
     seed = np.mod(np.sin(index*73.54+path[0, 0]*13.62)*41735.6, 1.)
-    tips = exposed[i] * .00155 * seed**3
+    tips = exposed[i] * (.00155 if back else .00106) * seed**3
     if not back:
         tips *= free
     fringe += (lift+.53*tips)[:, None] * outer
@@ -584,6 +637,7 @@ def roll_hem(points, faces, ring, normal, back):
         join = np.stack((corner, np.roll(row, -1), row), axis=1)
         faces.extend((side[:, ::wind], join[:, ::wind]))
     points.append(fringe)
+    return mid
 
 
 def back_return(points, faces, ring, normal):
@@ -664,7 +718,7 @@ def headrest(part, back, height, frame=BACK, lift=0.):
         else:
             centre -= .008 * tilt * Z
             # Compression against the near shoulder flattens the underside.
-            centre = centre + np.outer(.0078*np.clip(-s/.84, 0., 1.)**2, up)
+            centre = centre + np.outer(.013*np.clip(-s/.84, 0., 1.)**2, up)
             # The near rear headrest rounds into the padded shoulder,
             # dropping the inboard end towards the outer seam.
             centre += (-.006*Z - .007*Y)*np.exp(-((along-.085)/.066)**2)
@@ -764,7 +818,7 @@ def shoulder(part, side, station, guide, latch, offset):
     t = np.linspace(0., 1., len(span))
     span[:, 1] -= side*.60*max(0., offset+.013)*np.minimum(t, .84*(1.-t))
     # Both free spans bow forward together below the slot.
-    span[:, 1] += (.005 if side > 0 else .006)*np.sin(np.pi*t)
+    span[:, 1] += (.014 if side > 0 else .015)*np.sin(np.pi*t)
     curve = np.vstack((start+.010*Z, start-.004*Z, span[:-1], contact))
     twist = np.r_[.30, .30, .30, .012, .035, np.linspace(.03, 0., 5), np.linspace(0., .58, len(contact))]
     if side > 0:
@@ -1152,18 +1206,18 @@ def seat_pair(assembly, front, pilot_advance=0., passenger_advance=0.,
 # Same fibre on the pan, back and turned edges. The shader varies only
 # the light return with lay and compression. Neutral references are the
 # jamb and headrest in 0399 and the exposed tracks in 0418 and 0419.
-HIDE = (.352, .339, .321)
-WARP = ((.438, .407, .387), 0., .66)
+HIDE = (.308, .292, .276)
+WARP = ((.236, .226, .216), 0., .66)
 WOOL = ((.334, .323, .301), 0., .92)
 FINISHES.update({
     # Light returning from between two facing hides including the first bounce.
     "SeatFold": (tuple(c*(.37+.63*c) for c in HIDE), 0., .65),
     "PearlHide": (HIDE, 0., .44),
-    "Strap": ((.332, .302, .282), 0., .76),
+    "Strap": ((.306, .285, .266), 0., .76),
     "FaceWarp": WARP,
     "ReverseWarp": WARP,
-    "RearBelt": ((.682, .638, .591), 0., .65),
-    "LapWeb": ((.084, .078, .080), 0., .86),
+    "RearBelt": ((.568, .531, .493), 0., .65),
+    "LapWeb": ((.134, .126, .127), 0., .86),
     "Sheepskin": WOOL,
     "SeatPile": WOOL,
 })

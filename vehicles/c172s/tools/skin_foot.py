@@ -128,12 +128,15 @@ def fittings(assembly, moving, fixed):
         # The overlap on the grey filler runs from the hinge to the tab.
         rows = []
         for t in np.linspace(0,1,23):
-            y = -4.855-.355*t
-            z = .183+.086*t
+            # 0450 sees the filler taper to a lap at the cable socket.
+            # The aft width and straight lower fold are clear in 0448.
+            y = -4.810-.400*t
+            z = .175+.094*t
+            width = np.interp(t,[0,.13,.34,1],[.08,.52,.94,1])
             band = [chart.point(np.array([y-.282*(h-z)*t,h])-POST[1:],side,.00085)
-                    for h in (z,z+.022,z+.046,z+.063)]
+                    for h in z+width*np.array([0,.022,.046,.063])]
             rows.append(band)
-        grid(moving("FinAlloy","FootStrip"),rows,side<0)
+        grid(moving("HeelSheet","FootStrip"),rows,side<0)
         for t in np.linspace(.062,.936,6):
             point = chart.point(np.array([-4.855-.355*t,.235+.086*t])-POST[1:],side,.0008)
             metal.bar(point,point+.001*normal,.003,9,tip=.002)

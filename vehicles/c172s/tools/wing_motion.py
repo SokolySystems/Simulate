@@ -41,7 +41,7 @@ def sections(part,name,samples,side,origin):
     # Separate folded edge from the skin. Its visible return catches light
     # from above and a recessed crease runs continuously along its top.
     from skin_foils import rolled_edge
-    rolled_edge(part, rows, side, .00655 if flap else .00255)
+    rolled_edge(part, rows, side, .01255 if flap else .00255)
     # 0454 and 0455. A short, dark reveal where the die fades into
     # the folded land. Follow the local crown even on a tapered panel.
     for i in range(1,len(entries)-1):
@@ -91,7 +91,7 @@ def flap_wells(part,mesh,rows,slots,entries,side):
     """Nose cutouts. The roller tracks enter below, the drive above the bend."""
     from skin_mesh import patch,grid
     reverse = side<0
-    lids = part("Enamel","WellLids")
+    lids = part("HeelSheet","WellLids")
     width = wd.fixtures["flap_track"]["rim_half_mm"]*.001
     grid(mesh,rows[:,[-1,0]],reverse)
     for i in slots:
@@ -232,8 +232,13 @@ def tongue(hw,x):
     # Coordinates relative to the roller datum. Bend beneath the nose
     # into the two track cheeks, leaving the pressed lips free to move.
     def pt(y,z,u=0.):
-        return foil.jig(ref + np.array([side*(u-1.),y-3.,z+17*min(1.,max(0.,-z/36.))])*.001)
-    arm = hw("PaintLap","GuideBlade")
+        # The 0478 guide is deeper at the nose. The heel turns toward
+        # the inboard wall of the slot without displacing the roller.
+        reach = min(1.,max(0.,-z/36.))
+        toe = reach*min(1.,max(0.,(98-y)/41.))
+        return foil.jig(ref + np.array([side*(u-1.-1.35*reach),
+                                        y-3.-.75*toe,z+17*reach-2.35*toe])*.001)
+    arm = hw("Enamel","GuideBlade")
     # Lower flange, angled cheek and return up to the guide channel.
     def plate(mesh,points,w):
         from skin_mesh import grid,patch
@@ -245,9 +250,9 @@ def tongue(hw,x):
     # distinct in the reverse view. Both are part of the stationary guide.
     stop = 98.45 if abs(x)<1.5 else 101.
     plate(arm,[(57,-47,-.7),(stop,-42.5,-.7),(stop,-41,-.7),(57,-45.5,-.7)],11.6)
-    plate(hw("Forging","GuideCheek"),[(57.5,-46,4.9),(98,-41.5,4.9),
+    plate(hw("BayPaint","GuideCheek"),[(57.5,-46,4.9),(98,-41.5,4.9),
                                       (96,8,4.9),(69,8,4.9)],1.45)
-    flange = hw("Rivet","GuideFlange")
+    flange = hw("HeelSheet","GuideFlange")
     plate(flange,[(57.2,-48,2),(98,-43.6,5),(98,-42.35,5),(57.2,-46.75,2)],4.)
     plate(flange,[(57.2,-47.35,-6.1),(98,-43,-6.1),
                   (98,-37,-6.1),(65,-43,-6.1)],1.)
