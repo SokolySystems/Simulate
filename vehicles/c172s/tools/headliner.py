@@ -12,7 +12,7 @@ FRONT = station(42)
 BACK = station(76)
 FORWARD_HEIGHT = CEILING
 AFT_HEIGHT = carpet(BACK) + 43*.0254
-NOSE = HEADER[1] - .031
+NOSE = HEADER[1] - .020
 TAIL = -1.146
 
 
@@ -57,9 +57,10 @@ def field(x, y):
     # The 0403 ramp turns around the port corner without a bead
     # between the two tangencies. The two radii also appear in 0404.
     pan = rectangle(a-.2713, y+.16695, .2834, .6161, .0695)
-    # The port forward tangent is slightly aft of the opposite one.
     # Preserve both side walls and the broad radius around the front.
-    pull = .0105*inside(x,.04)*inside(-y-.072,.03)
+    # The top of the draw is nearly square across the two seats.
+    # The inner tangent falls away gently towards the grilles.
+    pull = (.0105-.011*inside(.260-a,.045))*inside(x,.04)*inside(-y-.072,.03)
     step = rectangle(a-.272, y+.216+pull, .214, .447, .046)
     # Retain the wider aft channel. Let both transverse runs use
     # the full radius until they turn aft alongside the console.
@@ -77,6 +78,10 @@ def field(x, y):
     ramp = .0124*inside(step,.0086) - .0075*bell(step-.004,.012)
     ramp += .013*inside(roll+.040,.027) + .017*inside(roll-.006,.012)
     ramp -= .008*bell(roll-.022,.024)
+    # The inner roll dies out at the rounded corner of the port
+    # field. Narrow the shoulder of the die across the straight.
+    crest = bell(a-.262,.066)*inside(x,.024)
+    ramp += .0015*crest*(inside(step+.002,.006)-bell(step-.003,.009))
     draw = channel + forward*(ramp-channel)
     # Do not continue either tool return across the outlet shoulder.
     # Fade the side draws before the plinth and retain a smooth crown.
@@ -143,7 +148,7 @@ def sheet(x, y):
     # Each shoulder rolls progressively downwards. End the press at
     # the straight strip before turning the lip onto the A trim.
     top = HEADER[2]+.004 + .002*bell(x,.240)
-    crown += inside(NOSE-.039-y,.027)*(top-crown)
+    crown += inside(NOSE-.050-y,.027)*(top-crown)
     # Tighten the roll above the pivot so the side-facing visor clears
     # the full shoulder, including its padded tip.
     width = .150 - .084*inside(-.035-y,.048) + .020*inside(y+.602,.083)
@@ -520,11 +525,11 @@ def build(assembly):
 FINISHES.update({
     # Broad flash return on the drawn vinyl at the strip (0404–05).
     # Keep the die and the diffuse colour independent of the sheen.
-    "ConsoleIvory": ((.499,.481,.511),0.,.39),
-    "LinerCloth": ((.383,.376,.403),0.,.355),
+    "ConsoleIvory": ((.274,.268,.285),0.,.39),
+    "LinerCloth": ((.338,.334,.357),0.,.355),
     "GrilleBacking": ((.124,.113,.116),.04,.78),
-    "GrilleBraid": ((.112,.106,.108),.09,.72),
+    "GrilleBraid": ((.065,.062,.063),.09,.72),
     "ReflectorGlass": ((.92,.94,.98),.28,.225),
-    "BlackBezel": ((.042,.044,.049),.31,.26),
+    "BlackBezel": ((.050,.052,.058),.31,.26),
 })
 RELIEF["LinerCloth"] = ("tweed",.000235)

@@ -3,7 +3,7 @@
 import numpy as np
 
 from canopy import section
-from cabin_stations import HEADER, to_model
+from cabin_stations import HEADER, to_model, to_survey
 from surfaces import X, Y, Z, rounded, unit
 
 
@@ -40,7 +40,7 @@ def cover_edges(side):
     # lowered visor. The right-hand cover is narrower against the hinge
     # stile. Use independent tangents but a common land at the header.
     if side < 0:
-        front = bezier([(534.5,409,308), (460,374,457), (485,322,583), (483,306,653)],21)
+        front = bezier([(511,404,299), (482,385,457), (485,322,583), (483,306,653)],21)
         rear = bezier([(505,302,294), (488,249,453), (473,250,578), (468,229,616)],21)
         # Taper the two cheeks onto the revised glazing rake. Leave the
         # screw land, door hinge foot and the top elbow at their datums.
@@ -242,8 +242,8 @@ def header(part, rims):
         (lip-.001*Y+.001*Z, edge, edge-.003*Y, lip-.004*Y+.001*Z), axis=1))
     section(part("GlazingRubber", "HeaderFelt"), np.stack(
         (edge-.004*Z, edge+.002*Y-.003*Z, edge+.002*Y, edge-.003*Y), axis=1))
-    profile = HEADER[1:] + np.array([(-24,8), (-21,2), (-20,.5), (-17,-1),
-                                    (3,-1.8), (6.5,-.8), (6.5,7), (-4,10), (-22,10)])*.001
+    profile = HEADER[1:] + np.array([(-29.6,8), (-25,2), (-24,.5), (-20,-1),
+                                    (3,-1.8), (6.5,-.8), (6.5,7), (-4,10), (-25,10)])*.001
     for a,b in ((-.432,-.2673), (-.2669,.2669), (.2673,.432)):
         # Turn the ends down into the post instead of leaving a
         # square shoulder behind the dark track.
@@ -253,13 +253,15 @@ def header(part, rims):
             tuck = .0024 if abs(x) > .431 else 0.
             # The flange widens into the screw lands at the ends.
             flange = profile.copy()
+            if x < -.4:
+                flange[:4,0] -= .0035
             if abs(x) > .4:
-                flange[[0,1,2,3,8],0] -= [.011,.009,.009,.005,.010]
+                flange[[0,1,2,3,8],0] -= [.006,.004,.004,.003,.005]
             run.append(np.column_stack((np.full(len(profile), x), flange+[tuck,tuck])))
         section(part("PaintedIvory", "HeaderStrip"), run)
     for side in (-1,1):
         part("WindowTaupe", "StripJoint").box((side*.2671,HEADER[1]-.014,HEADER[2]+.003),(.0005,.018,.007))
-        screw(part, np.array([side*.415, HEADER[1]-.020, HEADER[2]-.001]), -Z, .0023)
+        screw(part, np.array([side*.424, HEADER[1]-.020, HEADER[2]-.001]), -Z, .0023)
 
 
 def bracket(part, side):
@@ -309,7 +311,7 @@ def blade(part, acrylic, side, deployed):
     # 23.5 mm link between their centres are common to every setting.
     if side < 0:
         spec = (-6.14, -91.89, 54.03, -99.51, -2.34, 108.09) if deployed is True else (
-            7.06, -0.99, 27.57, -2.97, -0.99, 16.92)
+            7.06, -0.99, 27.57, -2.97, -0.39, 16.92)
     elif deployed == "folded":
         spec = (9.20, -64.87, 52.63, -0.76, -4.80, 137.85)
     elif deployed == "door":
@@ -448,14 +450,48 @@ FINISHES.update({
     # One neutral smoke filter. The opacity feeds the renderer's pane
     # absorption curve, not a second filter at the exit face.
     "CabinSmoke": ((.050,.045,.043), 0., .55, .824),
-    "HingeResin": ((.057,.054,.053),.15,.31),
-    "SatinRail": ((.195,.122,.145),.33,.30),
+    "HingeResin": ((.076,.072,.071),.15,.31),
+    "SatinRail": ((.163,.105,.123),.33,.30),
     "CutAcrylic": ((.037,.043,.044),.05,.20),
     "VisorTab": ((.042,.039,.037),0.,.61),
     "VisorFelt": ((.84,.827,.796),0.,.92),
     "VentCentre": ((.087,.065,.059), .09, .61),
-    "VentBakelite": ((.070,.048,.046),.14,.34),
+    "VentBakelite": ((.130,.102,.091),.14,.34),
     "VentCollar": ((.068,.052,.051),.31,.43),
     "TrackEdge": ((.193,.173,.166),.47,.34),
     "TrackSatin": ((.080,.075,.074),.16,.44),
 })
+
+
+def ledge(part, side, edge):
+    """Form the vinyl return between the kick panel and the live glazing land."""
+    rail = edge[-16:][::-1] if side > 0 else edge[:16]
+    # The binding is located on the inner panel. Keep its rolled edge
+    # independent of the fall of the outer surface into the glass rebate.
+    path = [(296, 502, 301, 529, 300), (320, 501, 306, 532, 304),
+            (360, 502, 315, 536, 307)]
+    for x, y, z in 1000*to_survey(rail):
+        inner = np.interp(y, [394, 460, 525, 605, 641, 665, 708],
+                          [503, 503, 504, 505, 503, 498, 482])
+        height = np.interp(y, [394, 411, 426, 460, 525, 605, 641, 665, 708],
+                           [329, 319, 316, 316, 321, 335, 340, 326, 318])
+        path.append((y, inner, height, abs(x)-5, z-1.8))
+    rings, edging, gasket = [], [], []
+    for y, x, z, out, high in path:
+        roll = np.clip((y-424)/102, 0., 1.)
+        a, b = x + 2 - 4*roll, z - 2 - 7*roll
+        if 390 < y < 650:
+            edging.append([(side*(a+u), y, b+v) for u,v in
+                           ((1,-1), (-1,.5), (1.4,2))])
+        bottom = min(z-35, high-15)
+        lip = [(x+7, bottom), (a, b), (a+2, (b+z)*.5), (x+5, z-.6), (x+8, z),
+               (out-6, high+2), (out, high), (out, bottom)]
+        rings.append([(side*u, y, h) for u,h in lip][::side])
+        if y > 390:
+            gasket.append([(side*(out+u), y, high+v) for u,v in
+                           ((-8,-3),(-7,2.6),(-2,2.8),(2,1.3),(2,-4))][::side])
+    section(part("DoorTrim", "ForwardLedge"), .001*np.array(rings))
+    bead = .001*np.array([(side*(x+9), y, z+.5) for y,x,z,_,_ in path if y < 660])
+    part("GlazingRubber", "SillBead").sweep(bead, .0017, Z, 8)
+    section(part("GlazingRubber", "SillGasket"), .001*np.array(gasket))
+    section(part("RailPaint", "SillBinding"), .001*np.array(edging))

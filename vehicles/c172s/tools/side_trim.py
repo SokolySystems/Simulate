@@ -306,7 +306,9 @@ def map_pocket(part):
     # firewall. The hem above the rear corner pulls away from the stud.
     anchors[:,2] += [9, 9, 8, 5, 7, 10, 11, 11]
     anchors[:,1] += [0, 0, 0, 0, 4, 6, 8, 9]
-    anchors[:,5] += [17, 11, 4, 0, 0, 0, 0, 0]
+    # Let the loaded cloth sag between the four fixed studs.
+    anchors[:,2] -= [0, 3, 7, 5, 3, 0, 0, 0]
+    anchors[:,5] += [17, 10, -4, -10, -10, -2, 0, 0]
     courses = catmull_rom(anchors, 4)
     for j, row in enumerate(courses):
         top, base = row[:3], row[3:]
@@ -516,7 +518,7 @@ def quarter_panel(part, side):
 FINISHES.update({
     "MapHide": ((.287,.329,.408),0.,.47),
     "MapBinding": ((.028,.026,.032),0.,.58),
-    "QuarterVinyl": ((.565,.547,.508),0.,.64),
+    "QuarterVinyl": ((.304,.291,.274),0.,.64),
     "QuarterShadow": ((.222,.211,.193),0.,.65),
     "InsertCloth": ((.593,.529,.482),0.,.91),
     "InsertHoles": ((.262,.219,.215),0.,.83),

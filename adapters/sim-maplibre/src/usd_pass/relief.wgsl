@@ -112,7 +112,7 @@ fn shearling(finish: Finish, local: vec3<f32>, n: vec3<f32>, pixel: f32) -> Fini
     let b = pile_locks(spin * curl / 2.08);
     let c = pile_locks(transpose(grain) * curl / 1.03 + vec3<f32>(11.3, 2.4, 13.1));
     let lock = transpose(spin) * b;
-    var slope = 0.25 * broad * crown + 0.32 * mid * lock + 0.34 * fine * (grain * c);
+    var slope = 0.14 * broad * crown + 0.17 * mid * lock + 0.16 * fine * (grain * c);
     // The lock diverts the ends of the nap. Slice at 0.24 and
     // 0.55 mm pitches and filter each independently before minification.
     let tips = near * (1.0 - smoothstep(0.17, 0.46, pixel));
@@ -120,35 +120,31 @@ fn shearling(finish: Finish, local: vec3<f32>, n: vec3<f32>, pixel: f32) -> Fini
         let ends = curl + 0.08 * cross(n, lock);
         let fibres = transpose(grain) * pile_locks(grain * ends / 0.55);
         let wisps = spin * pile_locks(transpose(spin) * ends / 0.24);
-        slope += tips * (0.43 * fibres + 0.37 * (1.0 - smoothstep(0.07, 0.21, pixel)) * wisps);
+        slope += tips * (0.20 * fibres + 0.18 * (1.0 - smoothstep(0.07, 0.21, pixel)) * wisps);
     }
-    // A ray through the curls can escape at a tip or scatter again
-    // in the mat below. Use short, overlapping extinction lengths
-    // independent of the displaced locks. Filter toward the bulk
-    // return as the footprint covers many strands.
-    let ends = curl + 0.22 * cross(n, lock);
-    let mat = (value_noise(ends / 3.65) + value_noise(spin * ends / 2.1) - 1.0) * mid;
-    let lint = (value_noise(grain * ends / 0.96) - 0.5) * fine;
-    let lint_tip = (value_noise(spin * ends / 0.36) - 0.5) * tips;
-    // Compression closes the largest holes first. The fine ends
-    // still scatter light where the cover folds under the roll.
-    let rolled = 1.0 - smoothstep(-379.0, -340.0, mm.z);
-    let close = rolled * (1.0 - smoothstep(50.0, 130.0, abs(mm.x)));
-    let depth = mix(mat + 0.78 * lint + 0.6 * lint_tip,
-                    0.19 * mat + 0.89 * lint + 1.42 * lint_tip, close);
-    let escape = smoothstep(-0.78, 0.78, depth * (1.0 - 0.33 * close - 0.22 * rim));
-    // Diffuse skylight enters from all azimuths. A single beam
-    // leaves the interstices in much deeper shadow. Redistribute
-    // toward exposed tips without adding light to shaded surfaces.
-    // Under the thigh roll, the turned nap and the opposite
-    // apron obstruct the path through the pile. The inner selvage
-    // is pressed flat. Open tips still see the full hemisphere.
+    // Model a continuous variation in the distance travelled through
+    // the nap. Twist three dissimilar wavelengths about the local curl.
+    // The beam samples the full height variation. The sky sees a
+    // smaller variation after averaging over incident directions.
+    let swirl = vec3<f32>(value_noise(curl / 4.2), value_noise(grain * curl / 4.7),
+                          value_noise(spin * curl / 3.9)) - vec3<f32>(0.5);
+    let flow = spin * (curl + 0.20 * cross(n, lock) + 3.15 * swirl);
+    let arc = grain * flow;
+    let phase = 0.80 * flow + 1.36 * sin(arc * 0.69) + 2.74 * swirl.zxy;
+    let body = dot(sin(phase), vec3<f32>(0.134, 0.132, 0.128));
+    let twist = dot(cos(arc * 1.81 + sin(flow.yzx)), vec3<f32>(0.097, 0.095, 0.098));
+    let lint = value_noise(arc / 1.24) + value_noise(flow / 0.86) - 1.0;
+    let flyaway = value_noise(arc / 0.55) + value_noise(flow / 0.41) - 1.0;
     let skirt = 1.0 - smoothstep(-329.0, -235.0, mm.z);
-    let packed = (0.14 * skirt + 0.49 * close) * (1.0 - rim * 0.78);
-    out.beam_access = (1.0 - packed) * mix(0.42, 1.54, escape);
-    out.albedo *= 1.0 - 0.19 * packed;
-    out.albedo *= mix(0.925, 1.035, escape);
-    out.roughness -= 0.12 * escape * near;
+    let rolled = 1.0 - smoothstep(-379.0, -340.0, mm.z);
+    let pinch = rolled * (1.0 - smoothstep(50.0, 130.0, abs(mm.x)));
+    let loft = mid * (body + twist) + (0.36 + 0.16 * pinch) * fine * lint
+             + (0.46 + 0.45 * pinch) * tips * flyaway;
+    let height = loft * inverseSqrt(1.0 + 2.8 * loft * loft);
+    let packed = (0.19 * skirt + 0.14 * pinch) * (1.0 - rim * 0.78);
+    out.beam_access = (1.0 - packed) * (0.93 + 0.99 * height + (1.04 + 0.60 * pinch) * height * height);
+    out.albedo *= (1.0 - 0.19 * packed) * (0.98 + 0.53 * height + 0.40 * height * height);
+    out.roughness -= 0.06 * near;
     let tangent = slope - dot(slope, n) * n;
     let nap = tangent * inverseSqrt(1.0 + 1.25 * dot(tangent, tangent));
     let tilt = (draw.enu_from_part * vec4<f32>(nap, 0.0)).xyz;
@@ -429,7 +425,7 @@ fn relieved(finish: Finish, kind: i32, pitch: f32, local: vec3<f32>, local_norma
     }
     if (kind == RELIEF_SHEARLING) {
         let area = length(cross(dx, dy));
-        return shearling(finish, local, facing, max(0.35 * pixel, sqrt(area)) * pitch * 1000.0);
+        return shearling(finish, local, facing, max(0.88 * pixel, sqrt(area)) * pitch * 1000.0);
     }
     let near = 1.0 - smoothstep(0.22, 0.75, pixel);
     if (near <= 0.0) {

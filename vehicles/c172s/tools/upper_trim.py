@@ -9,9 +9,9 @@ from windscreen_trim import bezier
 
 def lap_joint(part, datum):
     """Park the buckle and its slide on each end of the same continuous web."""
-    arch = bezier([(.165,-.861,-.218),(.144,-.850,-.208),
-                   (.084,-.849,-.196),(.006,-.849,-.190)], 11)
-    end = bezier([arch[-1],(-.065,-.847,-.190),(-.164,-.844,-.202),
+    arch = bezier([(.165,-.861,-.218),(.144,-.857,-.207),
+                   (.084,-.859,-.195),(.006,-.860,-.189)], 11)
+    end = bezier([arch[-1],(-.065,-.862,-.190),(-.164,-.856,-.202),
                   (-.183,-.843,-.212)], 12)
     path = datum + np.vstack((arch, end[1:]))
     part("LapWeb","Webbing").sweep(path, 1., Y, section=rounded(.044,.0012,.00045,2))

@@ -66,11 +66,17 @@ def window(leaf, path, side):
     # begins before the jamb curve, the heel rolls out at the stile.
     crown = np.clip((path[:, 2:3]-.525)/.082, 0., 1.)
     crown = crown*crown*(3.-2.*crown)*np.clip((.188-path[:,1:2])/.069,0.,1.)
-    edge = .009+.003*toe-.0029*crown
+    # Continue the three flutes into one soft arch before the front bend.
+    elbow = np.exp(-((path[:,1:2]-.201)/.053)**2-((path[:,2:3]-.593)/.050)**2)
+    bead = np.maximum(crown, elbow)
+    relief = .0015*elbow
+    # Narrow the glass bead at the hinge. The backing stays on the
+    # flange. A full-width seal here overlaps the radius of the pane.
+    edge = .009+.003*toe-.0029*crown-.0021*elbow
     band(leaf("GlazingRubber","DoorSeal"), path, radial, out,
          [(-.005,-.002),(edge-.001+.0008*crown,-.001),(edge,-.009+.005*crown),
           (.003-.0045*crown,-.013),(-.006-.003*crown,-.012)])
-    lip = aperture(path,side) - .0081*crown*radial
+    lip = aperture(path,side) - (.0081*bead)*radial
     inside = unit(np.cross(out,np.roll(lip,-1,axis=0)-np.roll(lip,1,axis=0)))
     if np.sum(inside*(lip.mean(0)-lip)) < 0:
         inside = -inside
@@ -79,16 +85,16 @@ def window(leaf, path, side):
     # the second, wider one into the three flutes on the side.
     profile = ((-16,12),(-14,14),(-12,15),(-10,15.5),(-9,15),
                (-7,13),(-5,12),(-3,11),(-1,10))
-    head = np.maximum(head, crown)
+    head = np.maximum(head, bead)
     for centre in (-.016-.0032*top,-.0095-.0016*top,-.003):
         for a in np.linspace(.0,np.pi,3,endpoint=False):
             d = centre-.00325*np.cos(a)
             t = .012+.0041*np.sin(a)
             width,depth = profile[len(folds)]
             folds.append(lip+(d+head*(.001*width-d))*inside
-                         -(t+head*(.001*depth-t))*out)
-    folds += [lip-.010*out,lip, path-.002*out,
-              path-.018*radial-.004*out, lip-(.021+.003*toe-.006*crown)*inside-.008*out]
+                         -(t+head*(.001*depth-t)-relief*min(1., len(folds)/4))*out)
+    folds += [lip-(.010-relief)*out,lip, path-.002*out,
+              path-.018*radial-.004*out, lip-(.021+.003*toe-.006*bead)*inside-.008*out]
     closed(leaf("WindowTaupe","WindowRubber"),np.stack(folds,axis=1),(10,11,12,13))
     # Moving rear stile between the last flute and the jamb. Its back
     # edge travels with the glass and clears the stationary lip.
@@ -737,13 +743,13 @@ def build(assembly,rims):
 
 # Local trim recipes, linear colour, metal fraction and roughness.
 FINISHES.update({
-    "GuideIvory": ((.727,.713,.667),0.,.43),
-    "JambGrey": ((.564,.554,.541), .01,.65),
-    "PipingGrey": ((.381,.360,.352), 0.,.82),
-    "JambEnamel": ((.432,.383,.349), .02,.49),
+    "GuideIvory": ((.792,.778,.732),0.,.43),
+    "JambGrey": ((.325,.318,.310), .01,.65),
+    "PipingGrey": ((.308,.291,.284), 0.,.82),
+    "JambEnamel": ((.772,.725,.684), .02,.49),
     "EdgeRubber": ((.199,.174,.163), 0.,.52),
     "Primer": ((.55,.416,.164), .04,.61),
-    "StrikeSteel": ((.179,.168,.159), .55,.39),
+    "StrikeSteel": ((.315,.296,.280), .55,.36),
     "Keeper": ((.243,.188,.114), .29,.51),
 })
 GRAIN_PITCH_M.update({"PipingGrey":.00024,"JambGrey":.00019,"JambEnamel":.00049,"EdgeRubber":.00033})
