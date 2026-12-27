@@ -121,7 +121,7 @@ _FIXED = {
               "LatchThroat", "QuarterApron", "RearPost", "StrikeFixings"},
     "WindowReveals/Windscreen": {"FootSeal", "HeaderReturn", "HeaderFelt",
                                   "PostFlange", "PostSeal", "PostCrown", "RootSeal"},
-    "Lining": {"Sills", "SillsMetal", "Threshold", "SillRiser", "HingeStile", "HingeBead",
+    "Lining": {"Sills", "Welt", "WeltStitch", "Threshold", "SillRiser", "HingeStile", "HingeBead",
                "WindowTaupe", "JambToe", "SillFixings"},
     "Baggage": {"Jamb", "Binding"},
 }

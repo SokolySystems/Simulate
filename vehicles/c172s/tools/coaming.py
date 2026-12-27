@@ -285,7 +285,9 @@ def nozzle(part):
         return mid, axis, np.cross(axis, Z), np.hypot(a-u, b-v)
 
     def point(p):
-        return .001*(p + [-.7, 8.7, -6.])
+        p = np.array(p)
+        p[...,2] += 2.1*np.clip((357-p[...,2])/16,0.,1.)
+        return .001*(p + [-.7, 8.7, -4.8])
 
     for material, levels, rise, depth in (
             ("Carrier", [r[0] for r in rows], 0., 5.),
@@ -296,17 +298,21 @@ def nozzle(part):
             if rise:
                 width = 32 * np.sqrt(1. - ((z-375.5)/22.8)**2)
                 mid -= 1.4*axis
+            else:
+                trim = np.interp(z, [338,345,358,368,391,405], [3.,7.,1.,1.,3.,0.])
+                width -= trim
+                mid -= .5*trim*axis
             u, v = rounded(width, depth, 1.3, 2).T
             ring = mid + np.outer(u, axis) + np.outer(rise-v, normal)
             loops.append(point(ring))
         part(material).loft(loops)
     for z in (374, 384, 394):
         mid, axis, normal, width = frame(z)
-        path = [point(mid + u*axis + (8-.0013*u*u)*normal + (1.8+.036*u)*Z)
-                for u in (-33, -31, -15, 0, 12, 23, 25)]
-        part("Nylon").sweep(path, [.5, 1, 1, 1, 1, 1, .5], Z,
+        path = [point(mid + u*axis + (8-.0013*u*u-v)*normal + (1.8+.036*u)*Z)
+                for u,v in ((-33,1),(-31,0),(-15,0),(0,0),(12,0),(19,.1),(22,1),(23,2.4))]
+        part("Nylon").sweep(path, [.5, 1, 1, 1, 1, 1, .87, .5], Z,
                              section=rounded(.0075, .008, .003, 3))
-    for z, u in ((342, 2), (387, 28), (399, 25)):
+    for z, u in ((342, 1), (387, 24), (399, 23)):
         mid, axis, normal, width = frame(z)
         retaining_screw(part, point(mid + u*axis + 2.5*normal), normal, .0018)
 

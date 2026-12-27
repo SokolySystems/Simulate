@@ -88,6 +88,8 @@ def outline(char, weight):
 def lettering(path, label, width, height):
     """Set extents in mm from the printed cap boxes in 0394, 0407–10."""
     name = path.split("/")[-1]
+    if "/Legends/" in path and "/Avionics/" in path:
+        return min(width-.4, len(label)*height*.48), .61*height, 0.
     if name in ("WING", "FLAPS"):
         return 2.18, 2.92, 3.75
     if path.startswith("Cabin/ControlLock/Line"):

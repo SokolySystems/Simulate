@@ -104,11 +104,19 @@ def pocket(part, side):
     if side < 0:
         document_sleeves(part)
         # A folded gusset carries the hem down to the two corner studs.
-        gusset = PEDAL + np.array([[-.434,.330,-.326], [-.428,.341,-.363],
-                                   [-.428,.343,-.412], [-.431,.361,-.526]])
+        gusset = PEDAL + np.array([[-.434,.331,-.325], [-.430,.337,-.360],
+                                   [-.430,.350,-.431], [-.431,.364,-.514]])
         part("Pocket", "SlipSeams").sweep(gusset, 1., X,
-                    section=rounded(.005, .022, .002, 2))
-        part("Thread", "WeltSeam").sweep(gusset+.00255*X+.006*Y, .00029, X, 4)
+                    section=rounded(.005, .005, .002, 2))
+        part("Thread", "WeltSeam").sweep(gusset+.00255*X+.001*Y, .00029, X, 4)
+        # Broad return between the bead and the pleat. Soften the
+        # change of normal to the end face of the document holder.
+        folds = []
+        for pt, span in zip(gusset, (.012, .021, .025, .015)):
+            folds.append([pt + u*X + v*span*Y for u, v in (
+                (.001, .12), (.0006, -.19), (-.002, -.65), (-.006, -1.),
+                (-.011, -1.), (-.012, .12))])
+        part("Pocket", "SlipSeams").loft(folds)
         # The pale bead is visible between the gusset and the threshold.
         part("DoorTrim", "PocketReturn").sweep(PEDAL + np.array([
             [-.452, .311, -.355], [-.446, .311, -.412], [-.436, .322, -.492],
@@ -456,8 +464,8 @@ def linkage(part):
         base = FIRE + [x, .950, -.147]
         part("LinkGrey").box(base+.004*Z, (.088, .012, .006), .002, 2)
     part("LinkGrey").bar(FIRE + (-.426, .941, -.143), FIRE + (-.013, .941, -.143), .003)
-    for path in ([(-.374, .904, -.22), (-.381, .874, -.183), (-.393, .834, -.122),
-                  (-.401, .795, -.051)], [(-.415, .898, -.222), (-.422, .861, -.184),
+    for path in ([(-.381, .904, -.22), (-.390, .874, -.183), (-.401, .834, -.122),
+                  (-.407, .795, -.051)], [(-.415, .898, -.222), (-.422, .861, -.184),
                                         (-.436, .822, -.170), (-.476, .784, -.183)]):
         path = smooth_curve(PEDAL + path, 41)
         part("HardRubber", "Ducts").sweep(path, .0213, X, 14)
@@ -574,11 +582,14 @@ def quilting(part):
 def heel_board(part, seat):
     """Ribbed heel apron, twin stem slots and the stitched leather gaiters."""
     plate = part("Scuffed", "ToeBoard")
-    plate.box((seat, .845, FLOOR+.0155), (.270, .090, .006), .006, 3, bevel=.001)
-    for dy in np.linspace(.807, .885, 21):
+    # Shorter ribbed landing on the pilot side. Its inboard end
+    # stays registered to the slots on the two brake stems.
+    rear = .822 if seat < 0 else .800
+    plate.box((seat, (.890+rear)/2, FLOOR+.0155), (.270, .890-rear, .006), .006, 3, bevel=.001)
+    for dy in np.linspace(rear+.007, .885, 15 if seat < 0 else 21):
         part("Tread", "ToeRibs").bar((seat-.13, dy, FLOOR+.018), (seat+.13, dy, FLOOR+.018), .0008, 6)
     for dx in (-.124, 0, .124):
-        retaining_screw(part, np.array([seat+dx, .804, FLOOR+.018]), Z, .0025, seated=True)
+        retaining_screw(part, np.array([seat+dx, rear+.004, FLOOR+.018]), Z, .0025, seated=True)
     for side, shaft in ((-1, .92818), (1, .96818)):
         x, cy, cz = tread_centre(int(seat > 0), side)
         _, base, pin = to_survey([0., shaft, FLOOR-.038])
@@ -601,23 +612,19 @@ def thresholds(part, fixings, side, rim):
     z = rim[:, 2].min()
     a, b = rim[:, 1].min(), rim[:, 1].max()
     mid = (a+b)/2
-    part("DoorTrim", "Sills").box((side*.489, mid, z), (.039, b-a, .014), .006, 3)
-    part("Retainer", "SillsMetal").box((side*.492, mid, z+.007), (.025, b-a, .002))
-    def profile(floor):
-        return [(.473,z),(.462,z-.004),(.451,floor+.002),(.449,floor+.004),
-               (.453,floor+.007),(.461,z),(.473,z+.004)]
-    section(part("Runner", "Threshold"), [[(side*x,y,h) for x,h in profile(installed_carpet(y))] for y in (a,b)])
-    # 0418 shows dark drillings in the sloped sill, with no proud
-    # washers. Centre the recess mouths on the exposed bevel.
-    for y in np.arange(-.0503, b-.009, .0328):
-        drop = z - installed_carpet(y) - .007
-        normal = unit(-side*drop*X + .008*Z)
-        p = np.array([side*.457, y, z-.5*drop])
-        fixings("AnodizedBlack", "Bores").bar(p-.0004*normal, p+.00021*normal, .0018, 9)
-    part("Binding", "Welt").bar([side*.449,a,FLOOR+.005],[side*.449,b,FLOOR+.005],.003,12)
+    part("DoorTrim", "Sills").box((side*.494, mid, z), (.037, b-a, .014), .003, 2)
+    part("SillAlloy", "Threshold").box((side*.495, mid, z+.006), (.036, b-a, .0024))
+    # A single drilled flange, beyond the bound edge of the carpet.
+    for y in np.arange(-.1074, b-.009, .0364):
+        bore = np.array([side*.4972, y, z+.007])
+        fixings("Alloy", "Bevels").revolve(bore, Z,
+            [(.00023,.00325),(.00062,.00265),(.00045,.00225)], 9, seated=True)
+        fixings("AnodizedBlack", "Bores").bar(bore, bore+.00050*Z, .00232, 9)
+    part("Binding", "Welt").bar([side*.475,a,z+.005],[side*.475,b,z+.005],.0038,12)
+    part("DoorTrim", "WeltStitch").bar([side*.478,a,z+.007],[side*.478,b,z+.007],.00085,7)
     section(part("Carpet", "SillRiser"), [[(side*x,y,h) for x,h in (
-        (.508,z-.002),(.474,z-.003),(.451,installed_carpet(y)),(.440,installed_carpet(y)-.004),
-        (.469,installed_carpet(y)-.006),(.512,z-.009))] for y in (a-.025,b)])
+        (.482,z-.005),(.477,z+.006),(.467,z-.001),(.438,installed_carpet(y)+.005),
+        (.423,installed_carpet(y)-.002),(.44,installed_carpet(y)-.009))] for y in (a,b)])
 
 
 def carpet_edges(part):

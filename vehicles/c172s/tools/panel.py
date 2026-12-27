@@ -270,28 +270,45 @@ def deck_fittings(part):
 
     # 0414 and 0416. The paired demister slots have two black studs and a
     # narrow rolled edge. The deck falls away rapidly beneath their ends.
-    for side, x0, y0 in ((1, .251, .855), (-1, -.243, .853)):
-        def slot(u, v, dz):
-            return on_deck(x0 + u, y0 + v - side * .238 * u, dz)
+    demister(part, 1)
+    demister(part, -1)
 
-        loops = []
-        half = .062 if side == 1 else .058
-        for u in np.linspace(-half, half, 22):
-            width = .022 * np.sqrt(1 - (max(0., abs(u) - half + .009) / .0091)**2)
-            v, h = rounded(width, .003, .001, 3).T
-            loops.append([slot(u, b, z) for b, z in zip(v, h)])
-        part("HardRubber", "Demisters").loft(loops)
-        part("BluedSteel").sweep([slot(u, .002, .002) for u in np.linspace(-.047, .047, 14)],
-                                   .0016, Z, 8)
-        posts = (-.035, .037) if side == 1 else (-.0395, .040)
-        # A raised wire bail bridges the buttons above the slot.
-        ends = [slot(u, -.007, .010) for u in posts]
-        part("BluedSteel").bar(*ends, .0018, 10)
-        for u in posts:
-            part("AnodizedBlack").revolve(slot(u, -.007, 0.), Z,
-                [(0., .0055), (.008, .0055), (.011, .004), (.012, .002)], 14)
-        for u in (-.048, .0435) if side > 0 else (-.0415, .0425):
-            retaining_screw(part, slot(u, -.0099 if u > 0 else -.0055, .0014), Z, .0018, seated=True)
+
+def demister(part, side):
+    """Crowned demister pressing with a raised bail and two button ends."""
+    def land(u, v, dz):
+        if side > 0:
+            x, y = .251 + u, .855 + v - .238*u
+            return np.array([x, y, .001*coaming.height(1000*x, 1000*y)+dz])
+        # The port aperture bridges the falling plenum. Locate the
+        # embossing from the fixed bead without touching the glass.
+        x = -.242 + u
+        lip = .001*coaming.retainer(1000*x)
+        return lip - coaming.DECK + (v-.015)*Y + (dz-.0007+.14*v)*Z
+
+    loops = []
+    half = .062 if side > 0 else .073
+    for u in np.linspace(-half, half, 22):
+        width = .022 * np.sqrt(1 - (max(0., abs(u) - half + .009) / .0091)**2)
+        depth = .003 if side > 0 else .024
+        v, h = rounded(width, depth, .001, 3).T
+        loops.append([land(u, b, z-.5*depth+.0015) for b, z in zip(v, h)])
+    part("HardRubber", "Demisters").loft(loops)
+    span = .047 if side > 0 else .061
+    part("BluedSteel").sweep([land(u, .002, .002) for u in np.linspace(-span, span, 14)],
+                              .0016, Z, 8)
+    posts = (-.035, .037) if side > 0 else (-.045, .031)
+    offset = -.007 if side > 0 else .001
+    ends = [land(u, offset, .010) for u in posts]
+    part("BluedSteel").bar(*ends, .0018, 10)
+    for u in posts:
+        profile = [(0., .0055), (.008, .0055), (.011, .004), (.012, .002)]
+        if side < 0:
+            profile = [(0.,.007),(.003,.0075),(.006,.0065),(.009,.0065),
+                       (.012,.006),(.014,.004),(.0148,.002)]
+        part("AnodizedBlack", "DemisterStuds").revolve(land(u,offset,0.), Z, profile, 16)
+    for u in (-.048, .0435) if side > 0 else (-.052, .051):
+        retaining_screw(part, land(u, -.0099 if u > 0 else -.0055, .0014), Z, .0018, seated=True)
 
 
 def mount_instrument(assembly, part, path, center, face, case):
