@@ -29,11 +29,15 @@ def tire(mesh, radius, width, bead):
         # 0430, millimetres from the centre plane and axle. The inner
         # two worn channels have flat bottoms. The narrow outer cuts
         # break into the shoulder, just inside the rubbed casing.
-        from skin_wear import casing
+        from skin_wear import casing, tread
         contour = casing(False)
         profile = [(-.002*x/width, .001*r) for x, r in contour]
     closed = profile + [(0, radius)] + [(-x, r) for x, r in reversed(profile)]
-    mesh.revolve(np.zeros(3), X, [(x * width / 2, r) for x, r in closed], 92 if radius == MAIN_RADIUS else 64, True)
+    section = [(x * width / 2, r) for x, r in closed]
+    if radius == MAIN_RADIUS:
+        tread(mesh, section, False)
+    else:
+        mesh.revolve(np.zeros(3), X, section, 64, True)
 
 
 def wheel(assembly, name, role, side):

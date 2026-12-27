@@ -35,6 +35,7 @@ FINISHES.update(
     {
         "Enamel": ((0.873, 0.883, 0.895), 0.018, 0.245),
         "MouldRubber": ((.024,.025,.027),.01,.74),
+        "BladeInk": ((.005,.006,.008),.025,.32),
         "WheelDust": ((.053,.049,.045),.0,.91),
         "JointOil": ((.049,.037,.028),.23,.54),
         "WornCoat": ((.304,.283,.247),.09,.78),
@@ -229,6 +230,7 @@ def build(output, inside=None):
     skin_features.dorsal_nose(assembly.meshes)
     skin_post.install(assembly)
     skin_finish.sheet(assembly)
+    skin_access.overlap_tabs(assembly)
     skin_finish.post_lap(assembly)
     skin_finish.trailing_bow(assembly)
     for mesh in assembly.meshes.values():

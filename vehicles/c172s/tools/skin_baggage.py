@@ -16,9 +16,11 @@ from surfaces import X, Y, Z, unit
 SHUT = np.array([[1188,278],[1611,268],[1601,-289],[1193,-318]],float)
 # 15.25 inches wide, 22 inches forward and 21 inches aft, at the web.
 CLEAR = np.array([[1204,253],[1591.35,253],[1591.35,-280.4],[1204,-305.8]])
-# Bisect the 2.2 mm forward reveal. Rake follows its 5 in 596 taper.
-PIN = np.array([-.5054,-1.1901,.036])
-PIN_AXIS = unit(np.array([-.039,5/596,1.]))
+# The two cranked straps of IPC 52-30-00 Fig 1B swing on a concealed
+# axis. At the 36 mm waterline it sits 20 mm inboard and 35 mm forward
+# of the reveal. Both margins and both facing ribs constrain the rake.
+PIN_AXIS = unit(np.array([-.1175,-.0997,1.]))
+PIN = np.array([-.48559,-1.15465,.036]) - .0765*PIN_AXIS
 
 
 def fillet(q, before, after, radius):
@@ -204,22 +206,46 @@ def jambs(flank):
     return cut,edge,throat
 
 
-def hinges(leaf,fixed):
-    """Two coaxial hinges with the pin and outer knuckles on the fixed jamb."""
-    normal = unit(np.cross(Y,PIN_AXIS))
-    along = np.cross(PIN_AXIS,normal)
-    axes = normal,along,PIN_AXIS
-    for z in (.096,-.096):
-        p = PIN+z*PIN_AXIS
-        fixed("Brushed","HingePins").bar(p-.034*PIN_AXIS,p+.034*PIN_AXIS,.00051,10)
-        for i in (-1,0,1):
-            host = leaf if i==0 else fixed
-            q = p+i*.022*PIN_AXIS
-            host("DoorSeal","Knuckles").bar(q-.0106*PIN_AXIS,q+.0106*PIN_AXIS,.00071,12)
-            d = 1 if i else -1
-            web = host("Enamel","HingeWeb")
-            web.box(q+.00064*normal+d*.00039*along,(.00128,.00068,.019),axes=axes)
-            web.box(q+.00125*normal+d*.0057*along,(.00062,.011,.019),axes=axes)
+def hinges(leaf, fixed):
+    """Return the two moving straps around the inboard flange of the jamb."""
+    inward = unit(np.cross(Y, PIN_AXIS))
+    forward = np.cross(PIN_AXIS, inward)
+    # Millimetres in the plane of the swing. The curved strap goes
+    # around the seal even at full travel and seats on the facing.
+    path = np.array([(2,4), (12,19), (23,32), (35,39), (48,40), (60,36),
+                     (68,28), (72,15), (72,1), (71,-18), (65,-36), (53,-51),
+                     (39,-63), (23,-71), (13,-74), (8,-75)])
+    for z in (.1295, -.1295):
+        # The two inboard sweeps are concentric but the lower pin
+        # stands further from the skin and needs a longer foot.
+        shift = [-10,-10] if z < 0 else [8,15]
+        reach = np.linspace(0.,1.,len(path))
+        blend = np.clip((reach-.52)/.48, 0., 1.)
+        strap = path + np.outer(blend*blend*(3.-2.*blend),shift)
+        if z < 0:
+            strap[:,0] += 12*np.sin(np.pi*reach)**2
+        tangent = unit(np.gradient(strap,axis=0))
+        p = PIN + z*PIN_AXIS
+        fixed("Brushed", "HingePins").bar(p-.026*PIN_AXIS, p+.026*PIN_AXIS, .0019, 10)
+        for i in (-1, 0, 1):
+            host = leaf if i == 0 else fixed
+            q = p + i*.017*PIN_AXIS
+            length = .0107 if i == 0 else .0056
+            host("DoorSeal", "Knuckles").bar(q-length*PIN_AXIS, q+length*PIN_AXIS, .0041, 12)
+            web = host("Enamel", "HingeWeb")
+            if i:
+                # The skin tapers along the raked axis. Leave each foot
+                # inside the outer paint while clearing the strap at 105 degrees.
+                run = .03555 - .00075*i if z < 0 else .01618 - .00138*i
+                web.box(q-(.0025+run/2)*inward, (run,.0024,.010), axes=(inward,forward,PIN_AXIS))
+            else:
+                sections = []
+                for (x,y), (u,v) in zip(strap, tangent, strict=True):
+                    mid = q + .001*(x*inward + y*forward)
+                    side = u*forward - v*inward
+                    sections.append([mid + .001*(d*side + h*PIN_AXIS)
+                                     for d,h in ((-1,-10), (1,-10), (1,10), (-1,10))])
+                web.loft(sections)
 
 
 def install(assembly,flank,section):
@@ -229,8 +255,12 @@ def install(assembly,flank,section):
     cut,edge,throat = jambs(flank)
     rebate = assembly.meshes["Airframe/DoorRebates"]
     grid(rebate,[cut,cut+.003*X],True,True)
-    grid(rebate,[cut+.003*X,edge+.003*X],True,True)
-    grid(leaf("DoorSeal","DoorRebates"),[edge+.003*X,edge],True,True)
+    # Turn the front edge back under the reveal. The skin remains
+    # flush at the outer cut and the return clears the post at 4°.
+    run = np.clip((edge[:,1]+1.270)/.065, 0, 1)
+    turned = edge+.003*X - np.outer(.0021*run*run*(3-2*run), Y)
+    grid(rebate,[cut+.003*X,turned],True,True)
+    grid(leaf("DoorSeal","DoorRebates"),[turned,edge],True,True)
     # Aft side only. Return the enamel into the opening short of the
     # moving skin. Keep the hinge side and the rubber seat unobstructed.
     aft = cut[:,1] < -1.595
@@ -254,11 +284,14 @@ def install(assembly,flank,section):
                                              flank(s+.5,z)-flank(s-.5,z),
                                              flank(s,z-.5)-flank(s,z+.5))))
     tangent = unit(np.roll(edge,-1,axis=0)[:,1:]-np.roll(edge,1,axis=0)[:,1:])
-    yz = edge[:,1:]+.004*tangent[:,::-1]*[-1,1]
+    # Relieve only the turned inner lip as it passes the forward
+    # jamb. Keep the outer reveal, lock end and clear throat fixed.
+    inset = .004 + .007*run*run*(3-2*run)
+    yz = edge[:,1:]+inset[:,None]*tangent[:,::-1]*[-1,1]
     back = np.array([section(y,z)+.010*X for y,z in yz])
     liner = leaf("Enamel","InnerPanel")
     patch(liner,back,(),(1,2),False,lambda y,z:section(y,z)+.010*X,.042)
-    grid(liner,[back,edge+.003*X],True,True)
+    grid(liner,[back,turned],True,True)
     hinges(leaf,fixed)
     return cut
 
@@ -369,17 +402,32 @@ def details(wall,edge,heads,lap):
                 for y, z in shoulder]
     for run in (
         shoulder,
-        [(1518,338),(1571,375),(1624,402),(1664,424),(1694,449),(1718,460)],
+        [(1518,338),(1571,375),(1624,402),(1664,424),(1694,449),(1718,460),(1728,463)],
         [(1694,449),(1680,411),(1669,375),(1651,307),(1640,271),(1633,265)],
-        [(1208,276),(1248,294),(1519,294),(1602,294),(1620,294),(1627,289),(1629,267)],
-        [(1612.7,166),(1622,166),(1627,166.4),(1631,167.6),(1636,170),(1650,179),(1698,215),(1750,262)],
-        [(1608,-102),(1696,-93),(1780,-84),(1865,-75)],
+        # The pressing itself outlines the top edge of the hatch.
+        # Only the short return extends aft beyond its aft corner.
+        [(1594,268),(1611,267),(1621,268),(1626,273),(1627,281),(1625,292)],
+        [(1612.7,166),(1622,166),(1627,166.4),(1631,167.6),(1636,170),(1650,179),
+         (1698,215),(1740,255),(1768,275),(1777,280),(1779,289),(1777,298),
+         (1772,304),(1752,318),(1733,345),(1725,380),(1727,416),(1736,440),(1728,463)],
+        [(1777,280),(1851,282),(1866,283)],
+        [(1608,-97),(1696,-89),(1780,-81),(1859.416,-72)],
         # The edge of the doubler in 0446 turns down behind the
         # spring. Do not continue the line across the whole bay.
         [(611,-198),(632,-226),(652,-263),(685,-292),(728,-305),
          (788,-311),(806,-314),(815,-319),(817,-326)],
     ):
         lap(edge,heads,wall,-1,run,[-7.2] if run[0][0]==611 else [])
+
+
+    # The first row follows the hatch. Two short drill lines climb
+    # toward the pane in 0446 and turn around the flashing in 0467.
+    for y,z in ((1223,289),(1269,287),(1307,286),(1350,285),(1393,285),
+                (1436,284),(1475,282),(1519,282),(1558,281),(1595,281),
+                (1621,294),(1256,310),(1289,319),(1316,334),(1341,349),
+                (1477,346),(1511,323),(1542,300),(1726,463),(1728,436),
+                (1716,404),(1715,373),(1725,341),(1753,293),(1773,288)):
+        heads.head(*wall.seat(np.array([-.001*y,.001*z]),-1),.00245)
 
 
 # The starboard skin carries no hatch. On the uninterrupted panel in

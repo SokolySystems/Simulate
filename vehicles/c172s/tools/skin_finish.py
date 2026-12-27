@@ -149,7 +149,9 @@ def post_lap(assembly):
             z[active] -= drop(a,b,c)
 
     saddle(assembly.meshes)
+    stabilizer_lap(assembly.meshes)
     dorsal_return(assembly.meshes)
+    upright(assembly.meshes)
 
 
 def dorsal_return(meshes):
@@ -173,6 +175,47 @@ def dorsal_return(meshes):
         grid(meshes["Airframe/LapJoints"], strips, hand > 0)
 
 
+def upright(meshes):
+    """Loft the upright into both cheeks of the post and the cone.
+
+    The 0448, 0449, 0451, 0452 and 0473 cuts yield a nearly plumb lap at
+    Y -4150, narrowing from 80 to 65 mm half-width over the exposed run.
+    Share the displacement with the sewn cone and screw lands. Blend it
+    out across the saddle before the stabilizer root.
+    """
+    from skin_features import fair_section
+    from skin_shoulder import ease
+
+    def form(p):
+        x,y,z = p.T
+        if y.min()>-3.52 or y.max()<-4.65 or z.min()>.775 or z.max()<.351:
+            return p
+        run = ease((y+4.65)/.428)*ease((-y-3.52)/.548)
+        # Offset the waist of the old section. The measured half-width
+        # falls almost linearly by 14 mm between z .535 and .745.
+        height = (.0313+.00375*np.exp(-((z-.574)/.047)**2))*ease((.7725-z)/.183)
+        roll = ease((z-.351)/.117)*ease((.168-abs(x))/.11)
+        dx = np.sign(x)*ease(abs(x)/.043)*height*run*roll
+        return np.column_stack((x+dx,y,z))
+
+    fair_section(meshes, [k[9:] for k in meshes if k.startswith("Airframe/")], form)
+    # The loft has coarser stations than the fold. Seat both turned
+    # edges on the final facets so the fold never vanishes between ribs.
+    from skin_mesh import Cast
+    host = Cast(meshes["Airframe/Fin"])
+    for joint in ("DorsalJoint", "DorsalSeam"):
+        for patch in meshes["Airframe/TailServices/"+joint].points:
+            # Isolate the folded diagonal from the rounded flange
+            # beads which share its material and mesh.
+            if joint == "DorsalSeam" and not (patch[:,2].min()<.510 and patch[:,2].max()>.890):
+                continue
+            side = np.sign(patch[0,0])
+            for line, lift in zip(patch.reshape(4,-1,3),(-.00010,.00045,.00052,.00016)):
+                for p in line:
+                    if .480 < p[2] < .785:
+                        p[0] = host.point(p[1:],side,lift)[0]
+
+
 def saddle(meshes):
     """Carry the port shoulder, its shoe and the joint along the 0473 sight lines.
 
@@ -184,11 +227,11 @@ def saddle(meshes):
 
     def form(p):
         x, y, z = p.T
-        if y.min() > -3.6 or y.max() < -4.76 or z.max() < .366 or x.min() > -.045:
+        if y.min() > -3.43 or y.max() < -4.76 or z.max() < .307 or x.min() > -.035:
             return p
-        width = ease((-x-.045)/.107)*ease((x+.38)/.17)
-        height = ease((z-.366)/.026)*ease((.484-z)/.066)
-        run = np.exp(-((y+4.14)/.194)**2)*ease((.58-abs(y+4.14))/.19)
+        width = ease((-x-.035)/.123)*ease((x+.39)/.18)
+        height = ease((z-.307)/.091)*ease((.522-z)/.107)
+        run = np.exp(-((y+4.14)/.255)**2)*ease((.60-abs(y+4.14))/.18)
         weight = width*height*run
         return p + weight[:,None]*np.array([-.0277,.0098,.0122])
 
@@ -200,7 +243,9 @@ def saddle(meshes):
     def station(y):
         # 0469 and 0473 resolve a straight lap along the rising cone
         # below the bolt row. It finishes under the shoe, not on the fold.
-        return .3635-.062*(y+3.88)
+        # Follow the root cut as it rises over the stabilizer. Below
+        # that point a ray through the cut would hit the opposite side.
+        return .3635-.062*(y+3.88)+.0055*ease((-y-3.815)/.119)
 
     for q in meshes["Airframe/LapJoints"].points:
         if np.max(q[:,0]) > -.09 or q[:,1].min() > -3.67 or q[:,2].min() < .30:
@@ -210,6 +255,8 @@ def saddle(meshes):
                 weight = ease((-p[1]-3.78)/.12)
                 p[2] += weight*(station(p[1])+rise-p[2])
                 p[0] = cone.point(p[1:],-1,h)[0]
+                if p[0] >= 0:
+                    raise ValueError("Port lap missed the near wall")
     for group in meshes["Airframe/Rivets/Cone"].points:
         if len(group) % 25:
             continue
@@ -220,6 +267,29 @@ def saddle(meshes):
                 target = c[1:].copy()
                 target[1] += weight*(station(c[1])+.009-c[2])
                 head += cone.point(target,-1,-.00020)-c
+
+
+def stabilizer_lap(meshes):
+    """Project the lap back onto the welded stabilizer after forming the saddle.
+
+    The plate and lap have different span stations. Applying the same bend
+    to both lets the port lap fall below the sheet near X = -370 mm.
+    """
+    from skin_mesh import Cast
+    from surfaces import Mesh, Y
+
+    host = Cast(meshes["Airframe/Stabilizer"], 2)
+    lap = meshes["Airframe/TailServices/StabilizerLap"]
+    # Each sweep has eight points per station and two separate end fans.
+    for i in range(0, len(lap.points), 3):
+        path = lap.points[i].reshape(-1, 8, 3).mean(axis=1)
+        if path[0, 0] > 0:
+            continue
+        seated = [host.point(p[:2], 1, .00049) for p in path]
+        strip = Mesh()
+        strip.sweep(seated, .00042, Y, 8)
+        lap.points[i:i+3] = strip.points
+        lap.normals[i:i+3] = strip.normals
 
 
 def spring_line(assembly):

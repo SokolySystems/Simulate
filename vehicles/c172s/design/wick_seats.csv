@@ -1,5 +1,5 @@
 path,host,x_mm,y_mm,toe_mm,length_mm,rise_mm,source
-ControlSurfaces/Elevator/StaticWickRight,BalanceHorn,1619,-329,1.6,143,-3,0451 0475
+ControlSurfaces/Elevator/StaticWickRight,BalanceHorn,1611,-329,1.8,143,4,0451 0475
 ControlSurfaces/Elevator/TrimTab/StaticWickInboard,Surface,1162,-399,1.9,176,-3,0451 0475
 ControlSurfaces/Elevator/StaticWickLeft,BalanceHorn,-1609,-320,-2,162,-2,0449
 ControlSurfaces/Elevator/StaticWickInboard,Surface,-1149,-389,2.1,142,-2,0449

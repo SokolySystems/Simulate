@@ -142,7 +142,48 @@ def install(assembly):
             n[take] = unit(n[take]+weight[take, None]*(outward[take]-n[take]))
     follow(meshes, np.vstack(samples))
     chin(meshes)
+    keel(meshes)
     fair_filter(meshes["Airframe/NoseBowl/WhitePaint"], meshes["Airframe/NoseBowl/FilterReturn"])
+
+
+def keel(meshes):
+    """Loft the lower apron across the centre, carrying both sets of cut edges.
+
+    Uniform cubic rails at 90 mm spacing, frames every 100 mm from
+    Y 1100. The first rail is reflected to keep zero slope at X 0.
+    The two underside views constrain the same longitudinal roll.
+    """
+    net = np.array(json.loads((Path(__file__).parents[1]/"design/keel.json").read_text()))
+    net = np.vstack((net[:0:-1], net))
+    mesh = meshes["Airframe/NoseCowlingStripe"]
+    shift = []
+    for p, n in zip(mesh.points, mesh.normals):
+        x, y, z = p.T
+        w = (ease((.334-abs(x))/.131)*ease((y-1.11)/.115)
+             * ease((1.650-y)/.113)*ease((-.360-z)/.082))
+        i, a, da = basis(5+x/.09, len(net))
+        j, b, db = basis(1+(y-1.1)/.1, net.shape[1])
+        cells = net[i[:,:,None],j[:,None,:]]
+        def blend(u, v):
+            return np.einsum("ij,ijk,ik->i",u,cells,v)
+        h = .001*blend(a,b)
+        outward = unit(np.column_stack((blend(da,b)/90,blend(a,db)/100,-np.ones(len(x)))))
+        dz = w*(h-z)
+        shift.append(np.column_stack((p,dz))[w>0])
+        z += dz
+        n[:] = unit(n+w[:,None]*(outward-n))
+    # Rim and boot have paired vertices. Transfer their displacements
+    # to the short returns, leaving the pipe free behind the aperture.
+    samples = np.vstack(shift)
+    for key, mesh in meshes.items():
+        if not key.startswith(("Airframe/CowlHardware/", "Airframe/Rivets/Cheek")):
+            continue
+        for p in mesh.points:
+            near = (p[:,2]<-.36)&(abs(p[:,0])<.34)&(p[:,1]>1.11)&(p[:,1]<1.650)
+            for q in np.flatnonzero(near):
+                dist = np.linalg.norm(samples[:,:3]-p[q],axis=1)
+                j = dist.argmin()
+                p[q,2] += samples[j,3]*ease((.042-dist[j])/.024)
 
 
 def fair_filter(outer, frame):

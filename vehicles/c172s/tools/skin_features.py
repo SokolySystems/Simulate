@@ -325,7 +325,15 @@ def dorsal_nose(meshes):
         # Carry the round shoulder farther up before taking up the
         # rake. Keep the centre plane and return to the cap tangent.
         shift = (.019+.008*ease((1.226-z)/.185))*lead*ease((z-.854)/.216)*ease((1.476-z)/.37)
-        return np.column_stack((x, y-shift, z))
+        # Paired port/starboard silhouettes. A common rake and a
+        # thinning leading section keep the spar and the VOR cap fixed.
+        nose = y-shift+4.29+.835*(z-1.)
+        h = ease((z-.755)/.165)*ease((1.835-z)/.245)
+        rail = np.exp(-((z[:,None]-[.90,1.14,1.39,1.595])/[.157,.198,.182,.146])**2)
+        sweep = rail @ [.0074, .0004, -.0085, -.0027]
+        gain = rail @ [-.100, -.094, .004, .004]
+        return np.column_stack((x*(1+gain*h*ease((nose+.45)/.27)),
+                                y-shift+sweep*h*ease((nose+.261)/.209), z))
 
     fair_section(meshes, ["Fin", "TailServices/DorsalSeam", "TailServices/DorsalJoint",
                           "TailServices/FilletBolts", "TailServices/FinBolts", "Rivets/Tail"], form)
@@ -455,10 +463,30 @@ def install(assembly):
         # correction. It falls to zero before the windscreen apron.
         x,y,z = points.T
         u = ease((.24-abs(x+.381))/.18)*ease((.177-abs(z-.371))/.11)
-        return points - np.outer(.0078*u*ease((.076-abs(y-1.022))/.061),Y)
+        # At the outboard cheek the cut turns forward again. This
+        # return is visible at both distances in 0436 and 0462.
+        bend = ease((-x-.414)/.090)*ease((z-.189)/.101)
+        bend *= ease((.371-z)/.058)
+        dy = (.00545*bend-.0078*u)*ease((.076-abs(y-1.022))/.061)
+        # 0462 and 0436 show the turn into the coloured sheet farther
+        # aft than the upper cut. Blend out on the straight lower run.
+        turn = ease((-z-.006)/.055)*ease((z+.175)/.063)
+        dy -= .0125*turn*ease((-x-.432)/.066)*ease((.115-abs(y-1.07))/.065)
+        return points + np.outer(dy,Y)
 
     hosts = [key[9:] for key in meshes if key.startswith("Airframe/")]
     fair_section(meshes,hosts,port_joint)
+
+    def front_joint(points):
+        # The 0436 and 0457 cuts agree on a rising split between
+        # firewall and bowl. Both stud rows follow the joint. Ease
+        # out on the shoulder before reaching the duct or its roll.
+        x,y,z = points.T
+        rise = ease((y-1.504)/.361)*ease((1.946-y)/.077)
+        rise *= ease((abs(x)-.377)/.062)*ease((.161-abs(z-.019))/.11)
+        return points + np.outer(.01045*rise,Z)
+
+    fair_section(meshes,hosts,front_joint)
     def belly(points):
         # The oleo-side silhouette in 0442 and the return in 0441
         # share a shallow crown. Run out before the filter and firewall.

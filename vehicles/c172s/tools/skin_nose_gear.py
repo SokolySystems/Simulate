@@ -37,11 +37,11 @@ def beam(mesh, a, b, width, depth, guide=X):
 
 def wheel(group):
     """Cleveland split wheel. The 5-inch seat is behind the rolled flange."""
-    from skin_wear import casing
+    from skin_wear import casing, tread
     shoulder = [(-x,r) for x,r in casing(True)]
     centre = np.zeros(3)
-    lathe(group("Tread", "Tire"), centre, X,
-          shoulder + [(-x, r) for x, r in reversed(shoulder)], 92, True)
+    profile = shoulder + [(-x, r) for x, r in reversed(shoulder)]
+    tread(group("Tread", "Tire"), .001 * np.array(profile), True)
     for s in (-1, 1):
         ax = s * X
         skin = [(x+.35,r) for x,r in casing(True)[1:5]]
@@ -116,10 +116,37 @@ def arch(fork):
 
 
 def pivot(part, q, width):
-    rod(part("Forging"), q-19*X, q+19*X, 9, 16)
-    rod(part("Brushed"), q-width*X, q+width*X, 5.7)
+    """Cast pin boss, bevelled washer, nut and split retainer in the link frame."""
+    wide = width-5
+    rod(part("Forging"), q-wide*X, q+wide*X, 9, 16)
+    rod(part("Brushed"), q-width*X, q+width*X, 4.5)
     for s in (-1, 1):
-        rod(part("Oxide"), q+(width-4)*s*X, q+width*s*X, 7, 6)
+        ax = s*X
+        lathe(part("BrakeSteel"), q, ax, [(wide,8.8),(wide+1,8.4)],12)
+        lathe(part("Oxide"), q, ax, [(width-4,7),(width-.6,7),(width,6)],6)
+    t = q+(width+1.15)*X
+    rod(part("Brushed"), q+(width-.2)*X, t+X, 3.75, 10)
+    split_pin(part("BrakeSteel"), t, X, Z)
+
+
+def split_pin(mesh, p, axis, up):
+    """Loop head and splayed legs in the end of the bolt."""
+    mesh.sweep(.001*np.array([p-5*up-axis,p-3*up,p+4*up,p+5*up+axis,
+                              p+4*up+1.7*axis,p-3*up+.8*axis,p-5*up+2*axis]),
+               .00043, np.cross(axis,up), 5)
+
+
+def lug(mesh, a, b, r1, r2, thickness, guide):
+    """Filleted tapered arm, with full depth at the bush and a narrow web."""
+    v = unit(b-a)
+    u = unit(np.cross(guide, v))
+    w = np.cross(v, u)
+    loops = []
+    for f, scale in ((0,1.),(.10,.95),(.68,.88),(.91,.97),(1.,1.)):
+        half = ((1-f)*r1+f*r2)*scale
+        x, y = rounded(2*half, thickness, min(3.,thickness*.32), 2).T
+        loops.append(.001*(a+f*(b-a)+np.outer(x,u)+np.outer(y,w)))
+    mesh.loft(loops)
 
 
 def knee(stroke):
@@ -139,7 +166,7 @@ def scissors(lower, upper):
         v = unit(k - start)
         w = np.cross(v, X)
         # Tapered channel with deeper shoulders around the two pins.
-        beam(part("WhitePaint"), start, k, width, 5)
+        lug(part("WhitePaint"), start, k, width*.5, width*.47, 5, w)
         for s in (-1, 1):
             offset = (width/2-1.7)*s*X
             section = np.array([start+t*(k-start)+offset for t in (.0, .18, .68, .94, 1.)])
@@ -147,8 +174,9 @@ def scissors(lower, upper):
                      for p, depth in zip(section, [19, 15, 12, 16, 17])
                      for u, h in [rounded(3.4, depth, 1, 1).T]]
             part("WhitePaint").loft([p*.001 for p in loops])
-            rod(part("BrakeSteel"), start+offset+6*w, k+offset+6*w, 1, 6)
-        rod(part("WhitePaint"), start-10*X, start+10*X, 11, 16)
+            rib = [p+d*w for p,d in zip(section,(9,7,5.5,7,8))]
+            part("BrakeSteel").sweep(.001*np.array(rib), .00065, X, 5)
+        lathe(part("WhitePaint"), start, X, [(-11,9),(-10,11),(10,11),(11,9)],16)
     pivot(lower, k, 16)
     pivot(upper, a, 23.5)
     rod(upper("WhitePaint"), k-7*X, k+7*X, 9, 14)
@@ -166,13 +194,14 @@ def steering_rod(assembly, ball, side):
     lathe(shaft("BrakeSteel"), ball, v, [(6, 8), (31, 9)], 6)
     lathe(shaft("Oxide"), ball, v, [(31, 8), (35, 8)], 6)
     lathe(sleeve("HardRubber", "Bellows"), ball, v,
-          [(89, 6), (99, 7)] + [(108+3*i, 9+3*(i%2)) for i in range(10)], 10)
+          [(89, 6), (99, 7)] + [(108+3*i, 9+3*(i%2)) for i in range(10)], 8)
     lathe(sleeve("WhitePaint"), ball, v, [(132, 10), (139, 12), (219, 12)], 10)
     a = unit(np.cross(v, Z))
     b = np.cross(v, a)
-    phase = np.arange(41)*np.pi/4
+    # The five turns behind the firewall sleeve are fully enclosed.
+    phase = np.arange(31)*np.pi/3
     helix = ball + np.outer(145+2*phase, v) + 13.5*(np.outer(np.cos(phase), a)+np.outer(np.sin(phase), b))
-    sleeve("BrakeSteel").sweep(helix*.001, .0016, v, 5)
+    sleeve("BrakeSteel").sweep(helix*.001, .0016, v, 4)
 
 
 def steering(assembly, part):
@@ -184,21 +213,23 @@ def steering(assembly, part):
     # At the 53 mm parked stroke the two rim centres are 67.1 mm
     # apart. Expose another 2.2 mm of barrel at the wiper, matching
     # the 0442 tangents without changing either pin or static height.
-    lathe(white, t, axis, [(2.2, 24.2), (2.2, 38), (5, 40), (24, 40), (25, 34),
-                            (29, 34), (30, 38), (48, 38), (51, 32), (205, 32),
+    lathe(white, t, axis, [(2.2, 24.2), (2.2, 37), (3.1, 39), (5, 40), (21, 40),
+                            (23, 39.4), (24, 38), (25, 34), (29, 34), (30, 36.5),
+                            (32, 38), (47, 38), (49, 37), (51, 32), (205, 32),
                             (205, 24.2)], 28, True)
     lathe(part("Oxide"), t, axis, [(2.2, 24), (2.2, 32), (5, 32), (5, 24)], 20, True)
     for s in (-1, 1):
         ax = s*X
         beam(white, CAP+slide+15*ax, t+14*Z+15*ax-18*Y, 10, 23)
         ball = 87*ax - 74*Y + 344.8*Z + slide
-        beam(white, t+17*Z+28*ax, ball, 23, 19, Y)
-        rod(part("BrakeSteel"), ball-10*Z, ball+10*Z, 9)
-        rod(part("Brushed"), ball+9*Z, ball+13*Z, 6, 6)
+        lug(white, t+17*Z+28*ax, ball, 16, 10, 19, Z)
+        lathe(white, ball, Z, [(-9,9),(-7,11),(7,11),(9,9)],14)
+        lathe(part("BrakeSteel"), ball, Z, [(8,9),(10,9),(11,8)],12)
+        lathe(part("Brushed"), ball, Z, [(11,7),(15,7),(16,5.8)],6)
         steering_rod(assembly, ball, s)
     pin = 63*X - 37*Y + 331*Z + slide
     direction = unit(195*Y + 47*Z)
-    beam(white, t+24*X+7*Z, pin+7*Z, 18, 12, Y)
+    lug(white, t+24*X+11*Z, pin+7*Z, 18, 11, 13, Z)
     lathe(white, pin, direction, [(-201, 14), (-199, 15.5), (-90, 15.5),
                                   (-89, 18), (-62, 18), (-60, 16)], 24)
     lathe(part("Oxide"), pin, direction, [(-61, 15), (-59, 15), (-58, 9), (-55, 8)])
@@ -217,14 +248,22 @@ def steering(assembly, part):
     bolt = t + 36*X + 62*axis - 5*Y
     along = unit(Y+RAKE*Z)
     for sense in (-1,1):
+        lug(white, bolt-18*X+4.8*sense*along, bolt+4.8*sense*along, 16, 12, 8, along)
         lathe(white, bolt, sense*along,
-              [(.6,10),(.6,13),(8,13),(9,12),(9,5)], 16)
+              [(.6,10),(.6,13),(7,13),(9,12),(9,5)], 16)
+        lathe(part("BrakeSteel"), bolt, sense*along, [(9,8),(10,8)],12)
     rod(part("BrakeSteel"), bolt-12*along, bolt+10*along, 4.4)
-    rod(part("Oxide"), bolt+9*along, bolt+13*along, 6.4, 6)
+    lathe(part("Oxide"), bolt, along, [(10,6.9),(14,6.9),(15,6)], 6)
+    rod(part("Brushed"), bolt+14*along, bolt+18*along, 3.6, 10)
+    split_pin(part("BrakeSteel"), bolt+16*along, along, axis)
     rod(part("Chrome"), pin-57*direction, pin-12*direction, 5, 16)
     for s in (-1, 1):
-        beam(part("Brushed"), pin-18*direction+s*5*Z, pin+4*direction+s*5*Z, 11, 3)
-    rod(part("Oxide"), pin-10*Z, pin+10*Z, 4.6, 6)
+        arm = pin+s*5*Z
+        lug(part("Brushed"), arm-20*direction, arm, 5, 6.5, 3, Z)
+        rod(part("Brushed"), arm-1.5*Z, arm+1.5*Z, 6.5, 12)
+    rod(part("Oxide"), pin-11*Z, pin+10*Z, 4.6, 6)
+    rod(part("Brushed"), pin-14*Z, pin-10*Z, 3, 9)
+    split_pin(part("BrakeSteel"), pin-12*Z, -Z, X)
     bracket = pin-78*direction
     beam(white, bracket, CAP + slide + 16*X, 14, 17, Y)
     lathe(part("Brushed"), bracket, X, [(-21, 8), (0, 8)], 12)

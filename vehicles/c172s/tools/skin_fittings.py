@@ -681,7 +681,10 @@ def hinge_spar(hw, p, station):
     # shelf below its swept lower edge, all dimensions here in metres.
     span, width = ((.045, .0482) if station > 1 else
                    (.0407, .0407) if station > .7 else (.038, .0362))
-    web = hw("ReturnPrimer", "SparWell")
+    # The bright returns visible in 0475 include the back sheet above
+    # the moving covers. The hidden floor stays in shadow.
+    painted = .7 < station < 1 or (station > 1 and p[0] > 0)
+    web = hw("HeelSheet", "PaintedSpar") if painted else hw("ReturnPrimer", "SparWell")
     web.box(p+.039*Y-.0148*Z, (span,.002,.0556))
     skirt = hw("WellShadow", "WellLiner")
     skirt.box(p+.02275*Y-.042*Z, (width,.0335,.002))
@@ -691,13 +694,26 @@ def hinge_spar(hw, p, station):
         # the back web. Keep the underside clear between the ears.
         # The middle pair of exposed doublers in 0475 have a light
         # finish. The inner and outer knuckles look into the primer.
-        pad = hw("HeelSheet", "MiddleDoubler") if .7 < station < 1 else web
-        pad.box(foot, (.019, .0021, .023))
-        plate = hw("ReturnPrimer", "WebReturn") if station > 1 else hw("WellPrimer", "InnerWebReturn")
-        plate.box(foot-.0105*Z-.0018*Y, (.017,.003,.0016))
-        for dz in (-.005, .006):
-            t = foot+dz*Z
-            hw("BrakeCasting","SparBolts").bar(t,t-.002*Y,.00225,8,.0017)
+        bolt = hw("BrakeCasting","SparBolts")
+        if station > 1:
+            web.box(foot, (.019, .0021, .023))
+            hw("ReturnPrimer", "WebReturn").box(foot-.0105*Z-.0018*Y, (.017,.003,.0016))
+            for dz in (-.005, .006):
+                t = foot+dz*Z
+                bolt.bar(t,t-.002*Y,.00225,8,.0017)
+        else:
+            # The top view shows a single head on each horizontal
+            # return. Seen from aft, the light folded face hides the
+            # shank. Stop short of the centre hanger and swept cheeks.
+            middle = station > .7
+            pad = hw("HeelSheet", "MiddleDoubler") if middle else hw("WellPrimer", "InnerWebReturn")
+            ledge = p+.015*Y-.007*Z+.0111*side*X
+            pad.box(ledge+.0085*Y, (.016,.017,.0016))
+            height = .026 if middle else .012
+            pad.box(ledge-.0006*Y+(.0002-.5*height)*Z, (.016,.0016,height))
+            pad.box(ledge+.016*Y-.0058*Z, (.016,.0016,.012))
+            t = ledge+.0095*Y
+            bolt.bar(t,t+.0025*Z,.00225,8,.0017)
     # The arm is one pressed strap with a rounded eye. Leave daylight
     # between the strap and the moving fork, but no path into the wing.
     arm = hw("RecessSteel", "PocketHanger")
@@ -776,8 +792,9 @@ def clevis_seat(hw, moving, p, q, station):
     # One continuous bent channel around the well, radiused at its
     # bottom corners. Fold the sides under the rolled nose. The long
     # overlap faces the inside of the closed stabilizer at full stroke.
-    wall = moving("ReturnPrimer","ClosingRibs")
-    seal = moving("WellShadow","SocketFloor")
+    middle = .7 < station < 1
+    wall = moving("WellPrimer", "MiddleRibs") if middle else moving("ReturnPrimer", "ClosingRibs")
+    seal = moving("WellPrimer", "MiddleLiner") if middle else moving("WellShadow", "SocketFloor")
     span = width + .001
     u = span/2
     for side in (-1,1):
@@ -814,8 +831,8 @@ def clevis_seat(hw, moving, p, q, station):
     # Tuck the liner under the hem and lap the cut face of the lower
     # skin. The balance tube requires an extra 0.85 mm of overlap.
     reach = setback - (.00185 if station > 1 else .001)
-    moving("WellShadow","SocketWeb").box(lip-reach*Y+.004*Z,
-                                          (span,.0016,.051))
+    rear = moving("HeelSheet", "MiddleWeb") if middle else moving("WellShadow", "SocketWeb")
+    rear.box(lip-reach*Y+.004*Z,(span,.0016,.051))
     # The aft hem is rolled metal, just below the first row of heads.
     edge = moving("Enamel", "SocketHem")
     edge.box(lip-(setback+.0018)*Y+height*Z,(width,.006,.002),.0007,2)
@@ -826,10 +843,14 @@ def clevis_seat(hw, moving, p, q, station):
         tube = lip - (width/2 + .0005) * sign * X
         moving("ReturnPrimer", "TubeEnd").revolve(tube, sign * X, [
             (-.003, .0317), (.0002, .0317), (.001, .0302), (.001, .027),
-            (-.003, .027)], 24, True)
+            (-.003, .027)], 18, True)
         moving("Oxide", "TipWell").box(q + .035 * sign * X - .008 * Z,
                                         (.006, .045, .022), .002, 3)
-        hw("ReturnPrimer", "TipReturn").box(p + .022 * Y + .028 * Z, (.048, .004, .005), .001, 3)
+        # Starboard has a deeper pale flange facing aft in 0475.
+        # The opening on the other side exposes its darker edge in 0474.
+        height,coat = (.010,"HeelSheet") if sign>0 else (.005,"ReturnPrimer")
+        hw(coat, "TipReturn" if sign<0 else "TipFold").box(
+            p + .022*Y + (.0305-height/2)*Z, (.048,.004,height), .001, 3)
     # Fold the two thin ears onto a shallow channel on the elevator
     # spar, leaving the recess open between the ears and the arm.
     bridge = moving("ReturnPrimer", "SocketHeel")
@@ -852,19 +873,24 @@ def clevis_seat(hw, moving, p, q, station):
         foot = q + .0129*side*X - .012*Y - .003*Z
         # The rear leaves show through the two inboard mouths in
         # 0451 and 0475. Keep the open central bearing visible from above.
-        heel = bridge if outer else moving("WellPrimer", "InnerHeel")
+        heel = moving("WellPrimer", "InnerHeel")
         heel.box(foot,(.016,.0014,.021),.0014,2)
-        if .7 < station < 1:
-            # The middle pair turn forward over the folded web. Leave
-            # the slot down the middle open for the fixed hanger.
+        if middle or (outer and q[0] > 0 and side < 0):
+            # 0475 resolves both middle flanges, but just the short
+            # inboard return under the starboard balance. The longer
+            # folds stop before the arc swept against the fixed lip.
             hat = moving("HeelSheet", "HeelReturn")
-            grid(hat, [[q+side*dx*X+y*Y+z*Z for dx in (.0048,.0207)]
-                       for y,z in ((-.013,.009),(-.012,.016),(-.010,.018),
-                                   (.007,.018),(.009,.016),(.009,.010))], side < 0)
+            top, width = (.032,.0207) if middle else (.029,.0227)
+            grid(hat, [[q+side*dx*X+y*Y+z*Z for dx in (.0046,width)]
+                       for y,z in ((-.013,.015),(-.012,top-.002),(-.010,top),
+                                   (.015,top),(.017,top-.002),(.017,top-.008))], side < 0)
         # Small return at the ends of the pressed mounting flange.
         bridge.box(foot+.007*side*X+.0005*Y, (.0014,.003,.018))
-        t = foot+.003*side*X+(.0045 if outer else .003)*Z
-        moving("OldZinc","HeelBolts").bar(t,t+.0026*Y,.0021,9,.0016)
+        # The aft fastener is on the horizontal foot, seen end-on
+        # above the roll in 0474 and 0476.
+        t = foot+.003*side*X+.0096*Z+.0022*Y
+        heel.box(t-.003*side*X, (.016,.006,.0013))
+        moving("OldZinc","HeelBolts").bar(t,t+.0025*Z,.0021,8,.0016)
         # The lower flange rolls up behind the leaf. A strip of old
         # sealant remains along the fastened edge.
         web = bridge
@@ -877,9 +903,16 @@ def clevis_seat(hw, moving, p, q, station):
     hinge_pin(hw,p,station)
     if station > 1:
         ax = -np.sign(q[0])*X
-        moving("BrakeSteel", "Bond").sweep(
-            [q+.008*ax, q+.011*ax+.003*Z, q+.014*ax-.001*Y+.003*Z,
-             q+.014*ax-.007*Y, q+.011*ax-.009*Y], .0011, Z, 6)
+        # The two twisted ends lead back under the black crimp.
+        bond = moving("BrakeSteel", "Bond")
+        for sign in (-1, 1):
+            braid = [q+.0054*ax+.005*Z+sign*.00048*Y]
+            for t in np.linspace(0,1,8):
+                bend = np.cos(3*np.pi*t)*Y + np.sin(3*np.pi*t)*Z
+                braid.append(q+(.006+.008*t)*ax + (.005-.002*t)*Z
+                             -.002*t*Y + sign*.00048*bend)
+            braid.append(q+(.014+sign*.00048)*ax-.005*Y+.001*Z)
+            bond.sweep(braid, .00054, Z, 5)
         moving("HardRubber", "PinEnd").bar(q+.014*ax-.002*Y+.0025*Z,
                                             q+.014*ax-.007*Y, .0017, 8)
 
@@ -1051,7 +1084,7 @@ def root_sheet(moving, skin, pressed, side):
     # The lap approaches the first starboard cheek 5.8 mm farther
     # forward in 0476. Follow the actual pressing to the pocket bank.
     from skin_shoulder import ease
-    stations = np.linspace(.081, .488 if side > 0 else .471, 174)
+    stations = np.linspace(.079, .489, 174)
     if side > 0:
         advance = .0058 * ease((stations - .225) / .183)
     else:
@@ -1061,12 +1094,16 @@ def root_sheet(moving, skin, pressed, side):
     grid(lap, [[skin.point((side * x, y + dy), 1, .00031)
                 for x, dy in zip(stations, advance, strict=True)]
                for y in (-.020, -.0192)], side < 0)
+    # Follow the sheet from cheek to cheek. On the port half the
+    # outer run belongs to CapSeam (0474), continuing from the tip.
+    spans = [(.535, .804)]
     if side > 0:
-        # 0477. Stay clear of the folded cheeks on both sides.
-        for a,b in ((.536,.801), (.851,1.477)):
-            grid(lap, [[skin.point((x, y), 1, .00034)
-                        for x in np.linspace(a, b, round((b-a)/.009))]
-                       for y in (-.0142, -.0134)], False)
+        spans.append((.8495, 1.484))
+    at = -.0142 if side > 0 else -.017
+    for a, b in spans:
+        grid(lap, [[skin.point((side*x, y), 1, .00034)
+                    for x in np.linspace(a, b, round((b-a)/.002))]
+                   for y in (at, at+.0008)], side < 0)
 
 
 def lower_cross_pin(moving, side):
@@ -1075,9 +1112,14 @@ def lower_cross_pin(moving, side):
     axis = side * X
     arm = -.049 * Y - .020 * Z
     pin = arm + .056 * axis
-    lug = moving("Oxide", "RootLug")
-    lug.bar(.064 * axis, pin + .008 * axis, .010, 14)
-    lug.bar(.093 * axis, pin + .049 * axis, .010, 14)
+    # Pressed web between the collar and cross pin. The pin remains
+    # exposed but the two cheeks no longer read as separate rods.
+    web = moving("ReturnPrimer", "ForkWeb")
+    v = unit(arm)
+    web.box(.078*axis+.49*arm+.010*Z, (.039,.052,.0032), axes=(X,v,np.cross(X,v)))
+    lug = moving("ReturnPrimer", "RootLug")
+    lug.bar(.064 * axis, pin + .008 * axis, .010, 10)
+    lug.bar(.093 * axis, pin + .049 * axis, .010, 10)
     moving("BayPaint", "RootSleeve").bar(pin, arm + .111 * axis, .017, 22)
     moving("BayPaint", "RootCollar").bar(pin, pin + .008 * axis, .019, 20)
 
@@ -1095,8 +1137,8 @@ def elevator_root(assembly, hw, moving, s):
     # Beyond the inner collar the sleeve fits inside the rolled
     # nose. The upper tangent is only 15 mm above the hinge axis.
     tube = moving("Enamel", "TorqueTube")
-    tube.bar(s * .053 * X, s * .071 * X, .0175, 28)
-    tube.bar(s * .071 * X, s * .135 * X, .0128, 28)
+    tube.bar(s * .053 * X, s * .071 * X, .0175, 16)
+    tube.bar(s * .071 * X, s * .135 * X, .0128, 16)
     # The yoke below the white sleeve sits in a shadowed recess
     # between the cheeks of the cone.
     shield = ELEV + .062 * s * X - .056 * Z
@@ -1105,7 +1147,7 @@ def elevator_root(assembly, hw, moving, s):
     hw("Oxide", "BearingShield").box(shield+.010*Z, (.032, .006, .045),
                                     .008, 3, axes=(Y,-X,Z), bevel=.001)
     for end, radius in ((.064, .020), (.092, .0139)):
-        moving("BayPaint", "RootRing").bar(s * end * X, s * (end + .009) * X, radius, 28)
+        moving("BayPaint", "RootRing").bar(s * end * X, s * (end + .009) * X, radius, 16)
     # The exposed fork is on the fixed side, below the root bearing.
     end = ELEV + .065 * s * X - .066 * Z - .002 * Y
     hw("Enamel", "RootLink").bar(end + .091 * Y - .025 * Z, end, .007, 18)
