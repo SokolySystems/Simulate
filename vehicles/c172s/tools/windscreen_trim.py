@@ -167,6 +167,9 @@ def root(part, rims, side, hand):
     draw = contour.copy()
     draw[:-2,0] = side*(.481 + .038*np.tanh((edge[:,1]-.228)/.090))
     draw[-2:,0] = side*np.array([.419,.463])
+    # Roll the underside up into the notch without losing contact
+    # along the outside of the glazing return.
+    draw[:-2,2] += .0036*np.clip((edge[:,1]-.349)/.075, 0., 1.)
     section(part("PostVinyl", "PostCrown"), (draw,contour))
     # The backing cord fills the tight bend under the crown.
     part("GlazingRubber", "RootSeal").sweep(edge, .0034 + .0022*np.clip((edge[:,2]-.720)/.04, 0., 1.), X, 10)
@@ -249,8 +252,8 @@ def header(part, rims):
         (lip-.001*Y+.001*Z, edge, edge-.003*Y, lip-.004*Y+.001*Z), axis=1))
     section(part("GlazingRubber", "HeaderFelt"), np.stack(
         (edge-.004*Z, edge+.002*Y-.003*Z, edge+.002*Y, edge-.003*Y), axis=1))
-    profile = HEADER[1:] + np.array([(-29.6,8), (-25,2), (-24,.5), (-20,-1),
-                                    (3,-1.8), (6.5,-.8), (6.5,7), (-4,10), (-25,10)])*.001
+    profile = HEADER[1:] + np.array([(-35.5,9), (-30.6,3), (-29.1,.8), (-22,-1),
+                                    (10,-1.8), (14,-.8), (14,7), (-4,10), (-28,10)])*.001
     for a,b in ((-.432,-.2673), (-.2669,.2669), (.2673,.432)):
         # Turn the ends down into the post instead of leaving a
         # square shoulder behind the dark track.
@@ -324,7 +327,7 @@ def blade(part, acrylic, side, deployed):
     elif deployed == "folded":
         spec = (20.00, -26.58, 51.72, -1.61, -5.78, 139.44)
     elif deployed == "door":
-        spec = (7.30, -35.83, 45.17, -2.53, -5.04, 34.89)
+        spec = (8.84, -31.24, 39.42, -.39, -2.56, 36.02)
     elif deployed:
         spec = (-2.65, -69.81, 38.50, -1.80, -3.39, 35.29)
     else:

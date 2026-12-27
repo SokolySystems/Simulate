@@ -94,23 +94,43 @@ fn shearling(finish: Finish, local: vec3<f32>, n: vec3<f32>, pixel: f32) -> Fini
     let range = length(pos);
     let facing = dot(normalize(-pos), finish.normal);
     let p = 1000.0 * local;
-    let curl = pile_layer(p, 24.0, pixel);
-    let lay = normalize(vec3<f32>(0.51, 0.67, -0.54) + 1.25 * curl);
-    let broad = 0.215 * curl.y + 0.165 * curl.z;
+    let curl = pile_layer(p, 28.0, pixel);
+    let pad = 1.0 - smoothstep(-233.0, -170.0, p.z);
+    // Integrate the change of pitch along the nap. The derivative
+    // of t below ranges from 1/3 to 1, without a change of phase at
+    // the boundary of a tuft. The locks hang longer over the waist.
+    let drop = mix(p.z, p.y, pad);
+    let phase = 0.039 * drop + 0.008 * p.x;
+    let wave = 0.052 * drop + 0.024 * p.x;
+    let waist = mix(1.0 - smoothstep(-137.0, 160.0, p.z), 0.84, pad);
+    let lean = 0.33 * cos(wave) + 0.27 * sin(phase);
+    let axis = normalize(vec3<f32>(lean, pad, 1.0 - pad));
+    let lay = normalize(axis + 0.74 * curl);
+    // Matted fibres on the rubbed outer bolster of the pilot cover.
+    let centre = -418.0 + 0.22 * (p.z - 74.0) + 8.0 * curl.z;
+    let zone = (p.xz - vec2<f32>(centre, 74.0)) / vec2<f32>(34.0, 125.0);
+    let wear = exp(-dot(zone, zone)) * smoothstep(-0.54, 0.53, n.y);
+    let broad = 0.12 * tanh(2.2 * curl.y + 1.3 * curl.z + 0.44 * cos(phase));
     let resolve = (1.0 - smoothstep(0.78, 1.63, range)) / (1.0 + 0.41 * pixel * pixel);
     let rim = 1.0 - facing * facing;
-    out.albedo *= (1.0 + broad) * (1.0 + 0.23 * rim * rim);
+    out.albedo *= (1.0 + broad) * (1.0 + 0.31 * rim * rim);
+    out.albedo *= vec3<f32>(1.0) - wear * vec3<f32>(0.24, 0.30, 0.36);
     out.beam_access = 0.93;
     out.roughness = 0.94;
     if (resolve > 0.0) {
-        let pitch = 4.82;
-        // Stretch along the lay without rotating the coordinate system
-        // about a distant origin. The short warp bends the boundary.
-        let axis = normalize(vec3<f32>(0.51, 0.67, -0.54));
+        let pitch = 4.78;
         let fold = pile_layer(p, 3.3, pixel);
         let fuzz = pile_layer(p, 0.88, pixel);
-        let q = p - 0.26 * dot(p, axis) * axis + 7.6 * curl
-              + 3.26 * fold + 2.40 * fuzz + 1.86 * pile_layer(p, 0.42, pixel);
+        let t = (sin(phase) / 0.039 - drop) / 3.0;
+        let bend = 5.9 * sin(wave) - 6.2 * cos(phase);
+        let flow = vec3<f32>(bend, pad*t, (1.0-pad)*t);
+        let grain = 1.0 - 0.39 * waist;
+        let q = p + flow + 7.0 * curl + grain *
+              (3.26 * fold + 2.40 * fuzz + 1.86 * pile_layer(p, 0.42, pixel));
+        // Seen across the turn and from the back, the laid tips hide
+        // the partings. Keep the fine strands across the whole surface.
+        let face = max(pad, smoothstep(-0.06, 0.56, n.y));
+        let relief = (0.22 + 0.78 * face) * (1.0 - 0.32 * wear);
         let pair = lock_pair(q / pitch);
         let a = pair[0];
         let b = pair[1];
@@ -131,7 +151,8 @@ fn shearling(finish: Finish, local: vec3<f32>, n: vec3<f32>, pixel: f32) -> Fini
         // Millimetre wisps leave the crest at a slight angle, then lie
         // along the nap. Keep the natural variation of the cap normals.
         let tips = fuzz - dot(fuzz, lay) * lay;
-        let g = slope - 0.26 * dot(slope, axis) * axis + 0.46 * tips;
+        let g = relief * (slope - (1.0 - cos(phase)) / 3.0 * dot(slope, axis) * axis)
+              + (0.26 + 0.14 * face) * tips;
         let tilt = (draw.enu_from_part * vec4<f32>(g - dot(g, n) * n, 0.0)).xyz;
         out.normal = normalize(finish.normal - resolve * tilt);
         // A 5% streak along the tuft interior. The free ends scatter
@@ -140,13 +161,13 @@ fn shearling(finish: Finish, local: vec3<f32>, n: vec3<f32>, pixel: f32) -> Fini
         let strand = value_noise((fibre - 0.77 * dot(fibre, lay) * lay) / 0.48) - 0.5;
         let hair = 0.05 * sin(7.0 * strand) * (1.0 - groove) / (1.0 + pixel * pixel);
         let body = 0.22 * (cap - 0.54) - 0.116 * parting * (groove - 0.60);
-        out.albedo *= 1.0 + resolve * (body + hair);
+        out.albedo *= 1.0 + resolve * (relief * body + hair);
         // At opposition exposed tips return more light than the fibre
         // ends tucked between locks. This varies the area within the
         // scattering lobe, separately from visibility of the source.
-        out.fibre_return = resolve * (0.75 + 0.25 * facing * facing)
+        out.fibre_return = resolve * relief * (0.75 + 0.25 * facing * facing)
                          * (1.23 * (cap - 0.54) - 0.74 * parting * (groove - 0.60) + 2.36 * hair);
-        out.beam_access = 0.93 - 0.11 * resolve * (parting * groove - 0.30);
+        out.beam_access = 0.93 - 0.11 * resolve * relief * (parting * groove - 0.30);
     }
     return out;
 }

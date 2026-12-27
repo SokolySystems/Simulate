@@ -51,7 +51,7 @@ def rail(y):
 
 def emboss(x, y):
     """Single die line on the starboard side of the reading lamps."""
-    return rectangle(x-.207, y+.151, .154, .341, .037)
+    return rectangle(x-0.205974, y+0.152618, 0.152947, 0.346046, 0.036222)
 
 
 def field(x, y):
@@ -62,10 +62,10 @@ def field(x, y):
     pan = rectangle(a-.2713, y+.16695, .2834, .6161, .0695)
     # Rotate the entire die, including both pairs of tangencies.
     # The 0403 shoulder and 0405 return share the forward radius.
-    u, v = a-.2625, y+.1733
-    angle = .0271
+    u, v = a-0.263462, y+0.172459
+    angle = 0.019225
     c, s = np.cos(angle), np.sin(angle)
-    step = rectangle(c*u+s*v, c*v-s*u, .1744, .3539, .053)
+    step = rectangle(c*u+s*v, c*v-s*u, 0.16205, 0.355464, 0.046136)
     # Retain the wider aft channel. Let both transverse runs use
     # the full radius until they turn aft alongside the console.
     forward = inside(-y-.079,.053)
@@ -75,15 +75,15 @@ def field(x, y):
     channel += .01155*inside(step,.00865)-(.0081-.0041*shoulder)*bell(step-.003,.012)
     # Short inner radius, then a long fall into the front roll.
     # Its longitudinal tangent sits further outboard by the grille.
-    roll = rectangle(a-.274, y+.177, .265, .614, .068)
+    roll = rectangle(a-0.280412, y+0.176384, 0.260899, 0.615626, 0.054401)
     # A full return just outside the land catches light from the
     # opposite seat without introducing a second ledge in front.
     # Tighten the inner return, leaving the shoulder with one tangent.
-    ramp = .008*inside(step,.0031)
+    ramp = 0.007839*inside(step,0.002784)
     # Draw down outside the tangent. Preserve the true depth at the
     # spar, then release it gradually across the shoulder to the roll.
-    ramp -= .013*inside(.006-step,.0032)*inside(step-.065,.033)
-    ramp += .013*inside(roll+.040,.013) + .017*inside(roll-.006,.012)
+    ramp -= 0.011963*inside(0.004304-step,0.003286)*inside(step-.065,.033)
+    ramp += .013*inside(roll+.040,.013) + 0.019056*inside(roll-0.008338,0.012159)
     ramp -= .008*bell(roll-.022,.024)
 
     draw = channel + forward*(ramp-channel)
@@ -100,7 +100,7 @@ def field(x, y):
     tray -= .007*inside(y+.365,.012)*inside(x-.294,.020)
     blend = inside(.091-x,.010)
     # Ease the long slope into the front rail with a single roll.
-    tray -= .014*inside(.102-y,.020)
+    tray -= 0.017833*inside(0.121145-y,0.013397)
     return draw+(tray-draw)*blend
 
 
@@ -122,7 +122,7 @@ def forming_height(x, y):
     # Press the narrow return into the formed shelf. Its far radius
     # would otherwise flatten against the height limit at the spar.
     line = emboss(x,y)
-    crown += .0065*inside(line,.0040) - .0019*bell(line-.0035,.0042)
+    crown += 0.005613*inside(line,0.003975) - .0019*bell(line-.0035,.0042)
     # Two straight grades meet above the rear land. The dome sits
     # beneath the sheet, without pushing a separate boss into it.
     aft = y-BACK
@@ -138,8 +138,8 @@ def forming_height(x, y):
 
 def bay_arc(a, y):
     """Signed distance fore and aft of the curved shoulder in 0400 and 0405."""
-    u, v = .446-a, y+.800
-    return np.hypot(np.maximum(0.,u), np.maximum(0.,v)) + np.minimum(0.,np.maximum(u,v)) - .130
+    u, v = 0.376163-a+0.140877*(y+0.800007), y+0.701951
+    return np.hypot(np.maximum(0.,u), np.maximum(0.,v)) + np.minimum(0.,np.maximum(u,v)) - 0.085965
 
 
 def sheet(x, y):
@@ -158,10 +158,10 @@ def sheet(x, y):
     crown += inside(NOSE-.050-y,.027)*(top-crown)
     # Tighten the roll above the pivot so the side-facing visor clears
     # the full shoulder, including its padded tip.
-    width = .150 - .084*inside(-.035-y,.048) + .020*inside(y+.602,.083)
+    width = 0.1734 - .084*inside(-.035-y,.048) + .020*inside(y+.602,.083)
     u = np.maximum(0, 1-(half-a)/width)
     # One radiused moulding above the quarter window. Its forward leg
-    # rises from the B post and joins the long run on a 130 mm arc.
+    # rises from the B post and joins the long run on a common arc.
     # Keep the window flange and the headroom lands fixed.
     cross = np.clip((a-.222)/(half-.222), 0., 1.)
     flank = np.clip((a-.280)/.120,0.,1.)
@@ -169,10 +169,15 @@ def sheet(x, y):
     arc = bay_arc(a, y)
     bay = crown + (bottom-crown)*turn
     inset = inside(arc,.016)*inside(-1.065-y,.121)
-    bay += .023*inset*(1.-cross**3)
+    bay += 0.01606*inset*(1.-cross**3)
     shoulder = crown + (bottom-crown)*u**2.45
     blend = np.clip((-y-.442)/.147, 0., 1.)
     z = shoulder + (bay-shoulder)*blend**2*(3.-2.*blend)
+    # Continue the pressed shelf behind the outlet to a common
+    # quarter round on both sides, just ahead of the rear bay.
+    reach = rectangle(x, y+0.423368, 0.689048, 0.247588, 0.057329)
+    ledge = inside(reach,0.01087)*inside(y+.330,.038)
+    z -= 0.010785*ledge*inside(.103-a,.021)
     # Recess the outlet and turn a narrow annular lip down around it.
     cup = np.hypot((a-.397)*2.12, y+.4124)
     seat = .74115 - 2.18*(a-.3968) - .33*(y+.4124)
@@ -239,6 +244,8 @@ def refine_bends(p, f):
     turn = ((abs(x)>.114) & (abs(x)<.435) & (y>-.074) & (y<.176))
     turn |= (abs(bay_arc(abs(x), y)) < .028) & (abs(x) > .215)
     turn |= abs(emboss(x,y)) < .017
+    # Keep the short radial chords between the nozzle and its drawn lip.
+    turn |= np.hypot(2.12*(abs(x)-.397), y+.4124) < .080
     ids = edges[turn]
     x,y = x[turn],y[turn]
     z = sheet(x,y)
@@ -246,7 +253,7 @@ def refine_bends(p, f):
     chord = np.linalg.norm(normals[ids[:,0]]-normals[ids[:,1]],axis=1)
     sag = np.abs(z-(a[turn,2]+b[turn,2])*.5)
     priority = chord + 250*sag
-    chosen = np.argsort(-priority,kind="stable")[:1200]
+    chosen = np.argsort(-priority,kind="stable")[:1380]
     split = {tuple(ids[i]):len(p)+j for j,i in enumerate(chosen)}
     vertices = np.vstack((p,np.column_stack((x,y,z))[chosen]))
     faces = []
@@ -275,18 +282,22 @@ def tangents(p):
 
 def turn_normals(points, normals):
     """Average the vinyl tangents over the tight inner turns of both pans."""
-    # The inner die has a 53 mm radius. Over the turn the roll changes
-    # direction within one chord. Average the neighbouring tangent planes
-    # on the sheet after simplification so the diagonal cannot form a glint.
+    # Average the two ends of the rolled tool across a small disk.
+    # A discrete radial sample on the shoulder can otherwise tip one
+    # triangle towards the flash independently of both its neighbours.
     x, y = points[:, :2].T
-    distance = np.hypot(abs(x)-.225, y+.0503)
-    weight = bell(distance-.053, .023)*inside(abs(x)-.225,.012)*inside(-.0503-y,.012)
+    bend = np.hypot(abs(x)-.228, y+.040)
+    inner = bell(bend-.046, .026)*inside(abs(x)-.222,.005)*inside(-.031-y,.006)
+    outer = bell(abs(x)-.154,.047)*bell(y-.085,.063)
+    weight = 1.-(1.-inner)*(1.-outer)
     selected = weight > .001
     arc = points[selected]
-    angles = np.arange(12) * (np.pi/6)
-    ring = .005*np.column_stack((np.cos(angles), np.sin(angles), np.zeros(12)))
-    samples = tangents((arc[:,None]+ring).reshape(-1,3)).reshape(-1,12,3)
-    normals[selected] += weight[selected,None]*(samples.mean(axis=1)-normals[selected])
+    angles = np.arange(24) * (np.pi/12)
+    disk = np.column_stack((np.cos(angles), np.sin(angles), np.zeros(24)))
+    disk[::2] *= .55
+    radius = .012 - .006*outer[selected]
+    samples = tangents((arc[:,None]+disk*radius[:,None,None]).reshape(-1,3))
+    normals[selected] += weight[selected,None]*(samples.reshape(-1,24,3).mean(axis=1)-normals[selected])
     normals[selected] = unit(normals[selected])
 
 
@@ -382,8 +393,17 @@ def shell(part):
     loop = np.r_[ids[0,:-1],ids[:,-1],np.arange(edge_count-1,ids.size-1,-1),ids[:0:-1,0]]
     # Keep matching triangulations on both sides so every vertical
     # section remains 2 mm thick, even in the outlet pressings.
-    used, faces = simplify(p, f, normals, loop, .00090, .115)
+    used, faces = simplify(p, f, normals, loop, .00091, .116)
     turn_normals(p, normals)
+    # A long chord across a steep return can turn past the die
+    # tangent. Ease only those normals towards the sheet normal
+    # until they face every triangle of the retained fan.
+    a, b, c = p[used[faces]].transpose(1, 0, 2)
+    direction = unit(np.cross(b-a, c-a))
+    cosine = np.einsum("ik,ijk->ij", direction, normals[used[faces]])
+    ease = np.zeros(len(p))
+    np.maximum.at(ease, used[faces], (.025-cosine)/(-direction[:,2:3]-.012))
+    normals = unit(normals - ease[:,None]*Z)
     liner.add(p[used], faces, normals[used])
     liner.add(outer[used], faces[:,::-1], -normals[used])
     rim = np.vstack((p[loop],outer[loop]))
@@ -446,6 +466,9 @@ def console(part):
         # The port edge narrows past the grille towards the reading
         # lights. Hold the opposite lip on its original tangent.
         taper = .0032*bell(y-.053,.082) + .0018*bell(y+.061,.058) - .0016*bell(y+.142,.086)
+        # Widen the port rail over the reading lights. Both edges
+        # stay tangent at the forward screw and the belt pedestal.
+        taper += .0041*bell(y+.207,.158)
         width += taper
         axis = flare + console_axis(y) - taper
         left, right = sheet(axis + width*np.array([-1., 1.]), y)
@@ -495,7 +518,7 @@ def light(assembly, name, pos, switch, tilt):
     axis = unit(tilt-Z)
     c = np.array(pos)
     n = unit(.10*X-.035*Y-Z) if dome else (unit(.037*X+.13*Y-Z) if name=="FloodRight" else -Z)
-    rim = .038 if dome else (.03265 if name=="FloodRight" else .03175)
+    rim = .0395 if dome else (.03265 if name=="FloodRight" else .03175)
     lamp("BlackBezel","Ring").revolve(c,n,[
         (-.004,rim),(-.001,rim),(.0003,rim-.001),(.0006,rim-.003),
         (.0006,.025),(0,.023),(-.004,.022)],32,True)
@@ -541,7 +564,7 @@ def build(assembly):
     console(part)
     light(assembly,"FloodLeft",(-.0128,-.090,.79185),(-.0442,-.15105),.083*X-.056*Y)
     light(assembly,"FloodRight",(-.01655,-.2124,.78455),(.0187,-.1512),.095*X+.113*Y)
-    light(assembly,"Dome",(.035,-.7595,.7176),(.023,-.647),.075*X+.05*Y)
+    light(assembly,"Dome",(.030,-.753,.7176),(.023,-.647),.075*X+.05*Y)
     outlets(part)
 
 

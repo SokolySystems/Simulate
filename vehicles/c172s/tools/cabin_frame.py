@@ -97,8 +97,11 @@ def window(leaf, path, side):
             width,depth = profile[len(folds)]
             folds.append(lip+(d+head*(.001*width-d))*inside
                          -(t+head*(.001*depth-t)-relief*min(1., len(folds)/4))*out)
+    # Carry the moving backing flange under the tight fixed shelf
+    # over the port hinge. Retain the three visible flute widths.
+    land = .005*elbow*np.clip((path[:,1:2]-.172)/.026,0.,1.) if side < 0 else 0.
     folds += [lip-(.010-relief)*out,lip, path-.002*out,
-              path-.018*radial-.004*out, lip-(.021+.003*toe-.006*bead)*inside-.008*out]
+              path-(.018+land)*radial-.004*out, lip-(.021+.003*toe-.006*bead+land)*inside-.008*out]
     closed(leaf("WindowTaupe","WindowRubber"),np.stack(folds,axis=1),(10,11,12,13))
     # Moving rear stile between the last flute and the jamb. Its back
     # edge travels with the glass and clears the stationary lip.
@@ -201,15 +204,17 @@ def door_frame(part, side, flange):
         # Keep the backing broad above the bend where the leaf closes.
         z = path[:,2:3]
         curve = hinge_fillet(path)*np.clip((z-.488)/.069, 0., 1.)
-        curve *= np.clip((.684-z)/.058, 0., 1.)
+        curve *= np.clip((.654-z)/.018, 0., 1.)
         rise = np.clip((z-0.566)/.055, 0., 1.)
-        shelf = 0.007 + 0.009*rise**2*(3.-2.*rise)
+        shelf = 0.0061 + 0.0028*rise**2*(3.-2.*rise)
         depth += curve*(shelf-depth)
-        flare = -0.004*curve
+        # Taper the hidden return to the width of the riveted
+        # shelf. Keep the exposed face wide enough for both heads.
+        flare = -.006*curve
     trim(part("FrameGrey","DoorFrame"),[
         (-.017,.005),(-.015,depth),(-.008,depth),(.024+flare,depth),
         (.026+flare,depth-.001),(.026+flare,.005),
-        (.025+flare,.002),(.022,.001),(.007,.001)],
+        (.025+flare,.002),(.022+flare*.12,.001),(.007,.001)],
         facing=part("JambGrey","DoorFrame/HingeFacing"))
     welt += .001*leg
     if side < 0:
@@ -231,6 +236,10 @@ def door_frame(part, side, flange):
         part("Ivory","SealStitch/Weave").bar(a,b,.00025,5)
     for i,margin in ((45,.014),(47,.014),(49,.014),(52,.014),(54,.014),(56,.014),(57,.022),(57,.013)):
         c = path[i]+margin*radial[i]+.001*out
+        if side < 0 and i == 56:
+            # The single head follows the jamb below the last bend,
+            # above the two smaller spacings on the straight run.
+            c += .00835*unit(tangent[i]) - .0013*radial[i]
         if side < 0 and i == 57:
             # Measure from the tangent onto the flat shelf, not from
             # a tessellation knot within the bend.
@@ -472,8 +481,11 @@ def channel(part, side):
         # Keep the outboard return against the painted flange even
         # where the inboard face turns in to meet the rail.
         depth = .489-.004*f**3-inset
-        u,v = rounded(.054+.037*f**3,depth,.006,3).T
-        loops.append(np.array([side*(inset+.5*depth),-.604-.004*f,z])
+        # The fixed padded nose covers the dark joint behind the
+        # moving stile. Keep its aft tangent on the quarter trim.
+        nose = .016*np.sin(np.pi*f)**2
+        u,v = rounded(.054+.037*f**3+nose,depth,.006,3).T
+        loops.append(np.array([side*(inset+.5*depth),-.604-.004*f+.5*nose,z])
                      + np.outer(u,Y)+np.outer(v,X))
     section(part("PostVinyl","CentrePillar"),loops)
     # Both harnesses feed from above. Seat the flush blank and screw

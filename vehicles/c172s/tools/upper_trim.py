@@ -14,6 +14,7 @@ def lap_joint(part, datum):
     end = bezier([arch[-1],(-.065,-.862,-.190),(-.164,-.856,-.202),
                   (-.183,-.843,-.212)], 12)
     path = datum + np.vstack((arch, end[1:]))
+    path += .008*Y
     part("LapWeb","Webbing").sweep(path, 1., Y, section=rounded(.044,.0012,.00045,2))
     for side, segment in ((1, path), (-1, path[::-1])):
         p = segment[0]
