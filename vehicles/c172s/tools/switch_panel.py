@@ -83,10 +83,10 @@ def washer(part, x, z, radius=.0057, y=.6064, boss=0.):
         # Raised seat underneath the cup on the two starboard returns.
         part("Panel", "WasherSeats").bar(centre, centre+boss*Y, radius*1.13, 16)
     # Frosted nylon with a countersunk steel head below the top rim.
-    profile = [(0, 1.17), (.0012, 1.18), (.0021, 1.03), (.0021, .69),
+    profile = [(0, 1.08), (.0012, 1.09), (.0019, .97), (.0019, .63),
                (.0008, .48), (0, .48)]
     part("Cup", "Washer").revolve(centre, -Y, [(d, radius * r) for d, r in profile], 18, True)
-    part("RimNickel", "CupHeads").revolve(centre, -Y, [(0, .41 * radius), (.00145, .57 * radius),
+    part("ScrewSteel", "CupHeads").revolve(centre, -Y, [(0, .41 * radius), (.00145, .57 * radius),
                                        (.0017, .52 * radius)], 14, seated=True)
     for axis in (X + .4 * Z, Z - .4 * X):
         p = centre - .00170 * Y
@@ -146,6 +146,10 @@ def fittings(assembly, part):
         sections.append([(x, y, z) for x, y in section])
     edge = part("Crackle", "LeftReturn")
     edge.loft(.001 * np.array(sections))
+    # Vertical reveal behind the moulded air outlet. The rolled
+    # inner edge overlaps the flat panel, just clear of the breaker bank.
+    edge.box((-.489, .594, .065), (.010, .016, .105), .0035, 3, bevel=.0015)
+    part("Panel", "PortReveal").box((-.484, .596, .059), (.012, .013, .095), .002, 3)
     # The exposed screw through the short corner strap in 0393.
     edge.box((-.494, .580, .119), (.021, .014, .044), .003, 3)
     retaining_screw(part, np.array([-.491, .573, .119]), -Y, .005, seated=True)
@@ -601,20 +605,29 @@ def glovebox(assembly, part):
         shell.box((x, .635, -.071), (.003, .080, .075))
     for z in (-.0335, -.106):
         shell.box((.372, .635, z), (.148, .080, .003))
-    # The pale fold is inside the fascia return, behind the dark rebate.
-    # At rest the lid top is at -35.1 mm. Overlap it by 1.4 mm in projection.
-    shell.box((.372, .601, -.0342), (.147, .003, .004), .0012, 1)
-    # Radiused fold just inside the opening, behind the closed door.
-    part("Bone", "BoxLip").box((.372, .600, -.0363), (.143, .003, .0019), .0008, 2)
+    # Double return of the upper lip. The black flange laps the
+    # shut door and the pale inner edge turns towards the liner.
+    shell.box((.372, .606, -.032), (.147, .009, .003), .0012, 1)
+    part("Bone", "BoxLip").box((.372, .600, -.033), (.145, .003, .0019), .0008, 2)
     rebate = part("Crackle", "BoxRebate")
-    rebate.box((.372, .594, -.0345), (.151, .003, .004), .0007, 2)
+    rebate.box((.372, .594, -.030), (.151, .003, .002), .0007, 2)
+    part("HardRubber", "LidSeal").box((.372, .594, -.0319), (.146,.002,.0025), .0008, 2)
+    rebate.box((.372, .597, -.034), (.148, .001, .0032), .00035, 1)
     for x in (.298, .446):
         rebate.box((x, .5945, -.070), (.004, .0025, .070), .0007, 2)
     rebate.box((.372, .5935, -.1055), (.15,.002,.006), .0008)
-    for x in (.301, .443):
-        part("Retainer").box((x, .604, -.073), (.006, .018, .064), .002)
+    # Both spring clips have a narrow heel reaching into the box.
+    # The right ear is set into the jamb. It comes forward to the
+    # opening before turning back along the side of the liner.
+    for x, sign in ((.300, 1), (.446, -1)):
+        reach = 5.6 if sign < 0 else 2.
+        section = [(0, 595), (reach, 595), (reach, 598), (reach-.8, 601),
+                   (reach-.8, 605), (0, 606), (-.6, 603), (-.6, 597)]
+        part("Retainer", "LinerClips").loft([
+            [(x+.001*sign*u, v*.001, z) for u,v in section[::sign]]
+            for z in (-.103, -.040)])
         for z in (-.051, -.091):
-            retaining_screw(part, np.array([x, .595, z]), radius=.0024, seated=True)
+            retaining_screw(part, np.array([x+sign*(reach-.9)*.001, .595, z]), radius=.002, seated=True)
 
     # The exposed hinge leaf stands ahead of the folded lower edge in
     # both open and closed views. The lock end of the lid sits flush.
@@ -666,8 +679,9 @@ def knee_roll(part, side, pattern):
         # outboard across the front face and the narrow lower welt.
         # The pilot pad turns up at the back above the firewall (0406).
         rear = (623, bottom+4) if side < 0 else (629, bottom)
+        crease = 6.4 if side < 0 else 0.
         section = [(629, top), (596, top), (aft+3, top-1.7),
-                   (aft+.8, top-2.9), (aft, top-3.7), (aft, top-4.4),
+                   (aft+.8, top-2.9), (aft, top-3.7-crease), (aft, top-4.4-crease),
                    (aft+.6, bottom+4.1), (aft+1, bottom+3.1),
                    (aft+2.2, bottom+2.4), (aft+3.5, bottom+2.2),
                    (aft+4.2, bottom+.55), (aft+5.6, bottom), rear]
@@ -739,9 +753,9 @@ def lower_panel(assembly, part):
         loops.append(np.array([[x*.001, y, z*.001], [x*.001, .629, z*.001],
                                [x*.001, .629, -.0265], [x*.001, y, -.0265]]))
     panel.brow(loops, hard_sides=True)
-    panel.box((.3805, .612, -.030), (.167, .034, .007), .002)
+    panel.box((.3805, .612, -.0285), (.167, .034, .004), .002)
     panel.box((.3805, .612, -.1165), (.167, .034, .016), .002)
-    panel.box((.455, .612, -.071), (.019, .034, .076), .001)
+    panel.box((.4565, .612, -.071), (.016, .034, .076), .001)
     glovebox(assembly, part)
     knee_roll(part, -1, [
         (464, 586.4, -121, -144, 0), (370, 586.8, -122, -147.7, 0),
