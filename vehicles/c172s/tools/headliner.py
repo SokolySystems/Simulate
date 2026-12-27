@@ -13,7 +13,7 @@ BACK = station(76)
 FORWARD_HEIGHT = CEILING
 AFT_HEIGHT = carpet(BACK) + 43*.0254
 NOSE = HEADER[1] - .020
-TAIL = -1.146
+TAIL = -1.225
 
 
 def bell(d, width):
@@ -43,12 +43,15 @@ def rail(y):
     # Roll the shelf below the wing fairing at the quarter window.
     # Tangency to the B post and to the rear header is continuous.
     z -= (.012 + .007*inside(y+.80,.11))*inside(y+.595,.061)*inside(-1.108-y,.082)
-    return x, z
+    # At the aft dogleg the quarter garnish turns inboard before
+    # reaching the raked jamb. The return stops short of the glass.
+    end = np.logaddexp(0., (-y-1.012)/.066)/3.266
+    return x-.043*end, z-.021*end
 
 
 def emboss(x, y):
     """Single die line on the starboard side of the reading lamps."""
-    return rectangle(x-.202, y+.153, .162, .340, .044)
+    return rectangle(x-.200, y+.154, .166, .352, .036)
 
 
 def field(x, y):
@@ -57,13 +60,10 @@ def field(x, y):
     # The 0403 ramp turns around the port corner without a bead
     # between the two tangencies. The two radii also appear in 0404.
     pan = rectangle(a-.2713, y+.16695, .2834, .6161, .0695)
-    # Preserve both side walls and the broad radius around the front.
-    # A straight outboard shoulder, turning forward to meet the
-    # central return. Both are visible at grazing angles in 0403–05.
-    tangent = .0105 - .011*inside(.260-a,.045)
-    tangent += .0185*bell(a-.308,.047) - .008*bell(a-.237,.032)
-    pull = tangent*inside(x,.04)*inside(-y-.072,.03)
-    step = rectangle(a-.272, y+.216+pull, .214, .447, .046)
+    # Common tool centre, tangent runs and quarter circles. The
+    # inner tangent runs at 170 mm, the front tangent 1.5 mm ahead of the datum.
+    # 0403 sees the front, 0405 the return and 0399 its aft run.
+    step = rectangle(a-.258, y+.19525, .176, .3935, .044)
     # Retain the wider aft channel. Let both transverse runs use
     # the full radius until they turn aft alongside the console.
     forward = inside(-y-.079,.053)
@@ -77,12 +77,13 @@ def field(x, y):
     # A full return just outside the land catches light from the
     # opposite seat without introducing a second ledge in front.
     # Tighten the inner return, leaving the shoulder with one tangent.
-    inner = inside(a-.275,.011)
-    ramp = (.0124+.0036*inner)*inside(step,.0086-.0024*inner)
-    ramp -= (.0075+.0005*inner)*bell(step-.004+.001*inner,.012-.0015*inner)
+    ramp = .0072*inside(step,.003)
+    # Draw down outside the tangent. Preserve the true depth at the
+    # spar, then release it gradually across the shoulder to the roll.
+    ramp -= .0142*inside(.006-step,.003)*inside(step-.065,.033)
     ramp += .013*inside(roll+.040,.027) + .017*inside(roll-.006,.012)
     ramp -= .008*bell(roll-.022,.024)
-    ramp += .0015*inner*(inside(step+.002,.006)-bell(step-.003,.009))
+
     draw = channel + forward*(ramp-channel)
     # Do not continue either tool return across the outlet shoulder.
     # Fade the side draws before the plinth and retain a smooth crown.
@@ -91,7 +92,12 @@ def field(x, y):
     # The starboard emboss is on a continuous slope. Let that field
     # run right through to the vent instead of uncovering the port
     # tooling again at the front and rear of the shallow draw.
-    tray = .002 + .016*y + (.0055+.0026*inside(y+.267,.029))*inside(emboss(x,y),.0022)
+    line = emboss(x,y)
+    tray = .002 + .016*y + .0063*inside(line,.00285)
+    tray -= .0019*bell(line-.0035,.0042)
+    # Fold the shelf across the back of the frame with a short
+    # return. Keep it tangent to the long sides of the emboss.
+    tray -= .007*inside(y+.339,.008)*inside(x-.294,.020)
     blend = inside(.092-x,.014)
     # Ease the long slope into the front rail with a single roll.
     tray -= .014*inside(.102-y,.020)
@@ -133,7 +139,7 @@ def forming_height(x, y):
 
 def bay_arc(a, y):
     """Signed distance fore and aft of the curved shoulder in 0400 and 0405."""
-    return y + .675 - .086*bell(a-.355,.130)
+    return rectangle(a-.397, y+.850, .266, .488, .095)
 
 
 def sheet(x, y):
@@ -167,11 +173,11 @@ def sheet(x, y):
     arc = bay_arc(a, y)
     reach = bell(a-.333,.141)*np.clip((half-a)/.057,0.,1.)
     z = crown + (bottom-crown)*turn
-    z += .031*inside(arc-.006,.012)*inside(-.857-y,.106)*reach
-    z -= .0035*bell(arc-.026,.021)*reach
+    z += .024*inside(arc-.006,.024)*inside(-.934-y,.090)*reach
+    z -= .0018*bell(arc-.028,.022)*reach*inside(-.934-y,.090)
     # Recess the outlet and turn a narrow annular lip down around it.
-    cup = np.hypot((a-.396)*2.12, y+.407)
-    seat = .735 - 1.9*(a-.396)
+    cup = np.hypot((a-.397)*2.12, y+.4124)
+    seat = .74115 - 2.18*(a-.3968) - .33*(y+.4124)
     cup_draw = (seat-z)*inside(cup-.038,.016)
     # Compress the cloth under the edge of the console. The two lands
     # meet just above the rolled corner, with no visible vertical wall.
@@ -181,15 +187,20 @@ def sheet(x, y):
     land *= inside(y-.154,.033)*inside(-.799-y,.040)
     reveal = .0022 + .006*bell(y+.431,.130)
     z -= land*.003*np.logaddexp(0, (z-fascia(y)-reveal)/.003)
-    return z + cup_draw - .010*bell(cup-.054,.018)
+    # The backlight cap is shallow at the centre and changes radius
+    # at the dogleg. Both rear shoulders end on this same transverse die.
+    z += cup_draw - .0075*bell(cup-.054,.018)
+    crown_end = .640 + .019*bell(a,.153)
+    cap = crown_end + (bottom-crown_end)*(a/half)**3
+    return z + (cap-z)*bell(y-TAIL,.100)
 
 
 def courses():
     """Concentrate samples at the drawing tools and across the pocket rim."""
-    return np.unique(np.round(np.r_[np.linspace(TAIL,-.82,12), BACK,
+    return np.unique(np.round(np.r_[np.linspace(TAIL,-.82,16), BACK,
         -.795, -.782, np.linspace(-.77,-.58,9), np.linspace(-.55,-.37,10),
         np.linspace(-.36,-.32,5), np.linspace(-.30,-.04,14),
-        np.linspace(-.029,.038,13), FRONT, .061, .079, .092,
+        -.029, -.020, -.013, -.008, -.004, -.001, .0015, .0045, .007, .0095, .013, .019, .024, .038, FRONT, .061, .079, .092,
         np.linspace(.098,.133,7), np.linspace(.137,.162,7), np.linspace(.162,NOSE,6)[1:]],7))
 
 
@@ -253,26 +264,26 @@ def refine_bends(p, f):
 
 
 def tangents(p):
-    """Inward normals of the pressing, using a broader stencil over the forward radius."""
+    """Inward normals of the pressing, with a narrow stencil across the front return."""
     x,y = p[:,:2].T
-    h = .004 + .004*bell(y-.010,.055)*bell(abs(x)-.34,.072)
+    h = .004 - .002*bell(y,.030)*bell(abs(x)-.246,.124)
     dx = sheet(x+h,y)-sheet(x-h,y)
     dy = sheet(x,y+h)-sheet(x,y-h)
     return unit(np.column_stack((dx,dy,-2*h)))
 
 
 def turn_normals(points, normals):
-    """Average the vinyl tangents over the tight inner turn of the port recess."""
-    # The inner die has a 46 mm radius. Over the turn the roll changes
+    """Average the vinyl tangents over the tight inner turns of both pans."""
+    # The inner die has a 44 mm radius. Over the turn the roll changes
     # direction within one chord. Average the neighbouring tangent planes
     # on the sheet after simplification so the diagonal cannot form a glint.
     x, y = points[:, :2].T
-    distance = np.hypot(x+.211, y+.0385)
-    weight = bell(distance-.046, .023)*inside(-.210-x,.012)*inside(-.038-y,.012)
+    distance = np.hypot(abs(x)-.214, y+.0425)
+    weight = bell(distance-.044, .023)*inside(abs(x)-.214,.012)*inside(-.0425-y,.012)
     selected = weight > .001
     arc = points[selected]
     angles = np.arange(12) * (np.pi/6)
-    ring = .012*np.column_stack((np.cos(angles), np.sin(angles), np.zeros(12)))
+    ring = .005*np.column_stack((np.cos(angles), np.sin(angles), np.zeros(12)))
     samples = tangents((arc[:,None]+ring).reshape(-1,3)).reshape(-1,12,3)
     normals[selected] += weight[selected,None]*(samples.mean(axis=1)-normals[selected])
     normals[selected] = unit(normals[selected])
@@ -365,7 +376,7 @@ def shell(part):
     loop = np.r_[ids[0,:-1],ids[:,-1],np.arange(edge_count-1,ids.size-1,-1),ids[:0:-1,0]]
     # Keep matching triangulations on both sides so every vertical
     # section remains 2 mm thick, even in the outlet pressings.
-    used, faces = simplify(p, f, normals, loop, .00059, .082)
+    used, faces = simplify(p, f, normals, loop, .00068, .092)
     turn_normals(p, normals)
     liner.add(p[used], faces, normals[used])
     liner.add(outer[used], faces[:,::-1], -normals[used])
@@ -426,7 +437,11 @@ def console(part):
         # Keep the narrow reveal independent of the buried side of
         # the tray. A single tall quad here interpolated baked light
         # from behind the sheet across each diagonal of the skirt.
-        axis = flare + console_axis(y)
+        # The port edge narrows past the grille towards the reading
+        # lights. Hold the opposite lip on its original tangent.
+        taper = .0032*bell(y-.053,.082) + .0018*bell(y+.061,.058) - .0016*bell(y+.142,.086)
+        width += taper
+        axis = flare + console_axis(y) - taper
         left, right = sheet(axis + width*np.array([-1., 1.]), y)
         # Let the narrow flange continue the tangent of the long lip
         # across the local step beneath the forward spar.
@@ -501,14 +516,14 @@ def light(assembly, name, pos, switch, tilt):
 def outlets(part):
     """Recessed ball nozzles on a pressed seat normal to each shoulder."""
     for side in (-1,1):
-        p = np.array([.395*side,-.407,.732])
-        n = unit(-side*X-.06*Y-.395*Z)
+        p = np.array([.3968*side,-.4124,.73485])
+        n = unit(-side*X-.170*Y-.426*Z)
         p -= .0024*n
         part("LinerCloth","OutletCup").revolve(p,n,[
             (-.031,.036),(-.010,.036),(-.003,.032),(.001,.030),
             (.001,.026),(-.003,.024),(-.020,.024)],28,True)
-        part("AnodizedBlack","OutletRing").revolve(p,n,[
-            (-.012,.030),(.001,.030),(.004,.026),(.004,.021),(-.012,.020)],28,True)
+        part("OutletAnodize","OutletRing").revolve(p,n,[
+            (-.012,.030),(.001,.03145),(.0025,.0309),(.0025,.0228),(-.012,.020)],28,True)
         part("Yoke","AirBall").revolve(p,n,[
             (-.016,.021),(.001,.021),(.006,.018),(.007,.015),(.003,.012)],24)
 
@@ -534,6 +549,7 @@ FINISHES.update({
     "GrilleBacking": ((.124,.113,.116),.04,.78),
     "GrilleBraid": ((.065,.062,.063),.09,.72),
     "ReflectorGlass": ((.92,.94,.98),.28,.225),
+    "OutletAnodize": ((.115,.117,.129),.22,.35),
     "BlackBezel": ((.050,.052,.058),.31,.26),
 })
 RELIEF["LinerCloth"] = ("tweed",.000235)

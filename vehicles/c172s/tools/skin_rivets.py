@@ -73,7 +73,8 @@ def tail_ports(assembly):
             row.insert(0, tuple(first + (first-second)*.024/(second[0]-first[0])))
         for i in range(0, len(row) - 1, 6):
             start, stop = row[i], row[min(i + 6, len(row) - 1)]
-            lap(seams, skin, start[2], start[:2], stop[:2])
+            pitch = .005 if run_name == "portUpper" and start[0] < -3.68 else .048
+            lap(seams, skin, start[2], start[:2], stop[:2], step=pitch)
     # The square and oblique views give different cover stations on the two sides.
     radial = np.stack(circle(40), 1)
     for side, name in ((-1, "port_inspection"), (1, "starboard_inspection")):
@@ -95,10 +96,27 @@ def tail_ports(assembly):
         for q in screws:
             p, n = skin.seat(q, side)
             stud(hw("Fasteners"), p, n, 0.005)
-    # Blank anodised ID plate under the port inspection cover in 0469.
+    # Anodised plate under the port inspection cover in 0469.
     corners = .001 * np.array(FIXTURES["identification"]["corners_yz_mm"])
     loops = [np.array([skin.point(q, -1, h) for q in corners]) for h in (-0.001, 0.0014)]
     hw("Heat", "IdentificationPlate").loft([loop[::-1] for loop in loops])
+    # Anonymous field lines. No serial, type, or maker information.
+    from skin_mesh import grid
+    light = hw("OldZinc","PlateFields")
+    origin = .5*(corners.max(0)+corners.min(0))
+    for z in (-.013,-.004,.005,.014):
+        for a,b in ((-.046,-.019),(-.016,.018),(.021,.046)):
+            p = skin.point(origin+[a,z], -1, .00185)
+            q = skin.point(origin+[b,z], -1, .00185)
+            grid(light, [[p,q],[p+.00065*Z,q+.00065*Z]],True)
+    # Generic bay index A2 in the upper left field.
+    for poly in [[(0,0),(2,5),(4,0)],[(1,2),(3,2)],
+                 [(5,4),(6,5),(8,5),(9,4),(5,0),(9,0)]]:
+        for start, end in zip(poly, poly[1:]):
+            d = np.subtract(end,start)
+            offset = .00033*np.array([-d[1],d[0]])/np.linalg.norm(d)
+            grid(light, [[skin.point(origin+[-.04,.006]+.001*np.array(k)+sg*offset,-1,.00192)
+                          for k in (start,end)] for sg in (-1,1)],True)
     for q in 0.90 * corners + 0.10 * corners.mean(0):
         stud(hw("Brushed"), skin.point(q, -1, 0.0014), -X, 0.0023)
 
@@ -143,7 +161,9 @@ def cap_rows(assembly):
             dz = .006 if key == "fin" else .009
             start, end = row[0] - [0, dz], row[3] - [0, dz]
             direction = (end - start) / abs(end[0] - start[0])
-            lap(group("Seam", seam), host, side, start - direction * .012, end + direction * .014, step=.0065)
+            reach = .062 if key == "rud" else .014
+            lap(group("Seam", seam), host, side, start - direction * .012,
+                end + direction * reach, step=.0065)
 
 
 def cap_hardware(assembly, fin):
@@ -196,7 +216,12 @@ def flight(assembly, base):
         for y in (-4.775, -4.656, -4.482):
             run(tail, stab, -1, (0.226 * s, y), (1.467 * s, y), 0.036)
         # Continuous upper lap, running back from the cone to the tip.
-        line = [stab.point((s*x, -4.266 - .120*x), 1, .00036)
+        # Keep the 0473 intersection near the root. 0449 resolves
+        # the port end farther aft, beyond the 0473 field.
+        def runout(x):
+            t = np.clip((x-.824)/.593,0,1) if s < 0 else 0
+            return -.077*t*t*(3-2*t)
+        line = [stab.point((s*x, -4.266 - .120*x + runout(x)), 1, .00036)
                 for x in np.linspace(.185, 1.533, 76)]
         parting = assembly.group("Airframe/TailServices", "cabin_exterior")
         parting("LapEdge", "StabilizerLap").sweep(line, .00042, Y, 8)
@@ -285,9 +310,8 @@ def factory_rows(assembly):
         for station, low, high in ((90, -.28, .14), (108, -.285, .116)):
             if s > 0:  # Port runs follow the measured baggage jambs.
                 run(rows, wall, s, (fs(station), low), (fs(station), high))
-        # The waterline crease belongs to the cone, not the sloping dorsal.
-        lap(assembly.group("Airframe", "cabin_exterior")("Seam", "LapJoints"),
-            cone, s, (-1.93, .461), (-4.64, .461), step=.022)
+        # The dorsal and conical panels meet at their shared edge.
+        # 0447/48 and 0473 show no parallel constant-height seam.
         for station, low, high in ((124, -.211, .077), (142, -.193, .438),
                                    (178, -.066, .427), (205.812, .100, .248),
                                    (228.687, .447, .475)):

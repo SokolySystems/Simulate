@@ -156,7 +156,11 @@ def fittings(assembly, moving, fixed):
                (-4800,389),(-4804,394),(-4811,394),(-4819,388),
                (-4837,370),(-4840,363),(-4839,354),(-4835,350),
                (-4827,348),(-4810,348)]
-        plate(moving("DullAlloy","BearingArm"),arm,52*side,57*side,POST)
-        for y,h in ((-4.811,.373),(-4.83,.359)):
-            pt = .057*normal+y*Y+h*Z-POST
-            moving("BrakeSteel","ArmBolts").bar(pt-.015*normal,pt+.002*normal,.005,8,tip=.004)
+        # The backing lies at 15 mm from centre. This cheek is recessed
+        # behind the torque tube in 0450, separate from the horn at the heel.
+        def seat(y,z):
+            return -4783+.63*(y+4799), 366+.76*(z-366)
+        plate(moving("RecessSteel","BearingArm"),[seat(*p) for p in arm],15*side,20*side,POST)
+        for y,h in (seat(-4811,373),seat(-4830,359)):
+            pt = .020*normal+.001*(y*Y+h*Z)-POST
+            moving("BrakeSteel","ArmBolts").bar(pt-.0045*normal,pt+.0006*normal,.004,8,tip=.0032)

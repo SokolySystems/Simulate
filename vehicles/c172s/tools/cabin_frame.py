@@ -73,6 +73,10 @@ def window(leaf, path, side):
     # Narrow the glass bead at the hinge. The backing stays on the
     # flange. A full-width seal here overlaps the radius of the pane.
     edge = .009+.003*toe-.0029*crown-.0021*elbow
+    # The outer weatherstrip at the aft radius of the leaf sits
+    # inside the clear line. Carry the black lip round that bend.
+    aft = np.exp(-((path[:,1:2]+.515)/.044)**2-((path[:,2:3]-.590)/.036)**2)
+    edge += .0019*aft
     band(leaf("GlazingRubber","DoorSeal"), path, radial, out,
          [(-.005,-.002),(edge-.001+.0008*crown,-.001),(edge,-.009+.005*crown),
           (.003-.0045*crown,-.013),(-.006-.003*crown,-.012)])
@@ -423,7 +427,7 @@ def channel(part, side):
     section(part("RailPaint","RailReturn"),np.stack(loops,axis=1))
     # The upper quarter garnish wraps the wing shoulder. End the
     # exposed flange at the joint with the raked rear pillar.
-    y = np.linspace(-1.145,-.588,25)
+    y = np.linspace(TAIL,-.588,25)
     x,z = rail(y)
     spring = np.sin(np.pi*(y-y.min())/np.ptp(y))**.7
     # The thin edge of the quarter garnish follows the pressed shoulder.
@@ -575,7 +579,7 @@ def reveal(part, path, side, back):
 
 def jamb(z):
     """Raked inboard land shared by the quarter apron and the backlight."""
-    return TAIL - .247*np.clip((rail(TAIL)[1]-z)/(rail(TAIL)[1]-.337),0.,1.)
+    return TAIL - (1.393+TAIL)*np.clip((rail(TAIL)[1]-z)/(rail(TAIL)[1]-.337),0.,1.)
 
 
 def apron(part, path, side):
@@ -587,7 +591,7 @@ def apron(part, path, side):
     r = np.maximum.reduce((dy/(-.590-cy),dy/(-1.393-cy),dz/(.629-cz),dz/(.218-cz)))
     # Clip to the sloping jamb before mapping the end of each ray
     # to the rail. Clamping Y afterwards folds the transom back on itself.
-    slope = .247/(rail(TAIL)[1]-.337)
+    slope = (1.393+TAIL)/(rail(TAIL)[1]-.337)
     r = np.maximum(r,(slope*dz-dy)/(cy-jamb(cz)))
     a,b = dy/r,dz/r
     u = cy+a
@@ -628,17 +632,58 @@ def rear(lip, side):
     # The return changes from an overhead to a vertical strip at the
     # corner. Split the shading normals at both folded edges.
     line = to_model(line)
-    radial = np.column_stack((line[:,0],np.zeros(len(line)),line[:,2]-.260))
-    wall = .003*unit(radial)
-    rings = np.stack((run,line,line+wall,run+wall),axis=1)
-    return rings
+    # Turn under the retainer before returning to the higher glass
+    # flange. Progressively shorten the leg down the raked post.
+    # The header hangs lower under the centre hanger and rises
+    # over each seat before the short turn down to the pillar.
+    radius = abs(line[:,0])
+    dip = .010 * np.exp(-(radius/.138)**2)
+    rise = .0076 * np.exp(-((radius-.254)/.069)**2)
+    drop = (.022 + dip - rise)*np.clip((line[:,2]-.547)/.063,0.,1.)
+    fold = line-.001*Y-drop[:,None]*Z
+    return np.stack((line, fold, run), axis=1)
 
 
-def aft_channels(part):
-    """Corner beads at the joint to the side apron and one full roof strip."""
-    w = rail(TAIL)[0]
+def backlight_band(part, left, right):
+    """Join the two returns with a common gauge around the rear corners."""
+    band = np.concatenate((rear(left,-1)[:0:-1], rear(right,1)))
+    # The upper glass edge sits forward of the retainer. Offset
+    # perpendicular to the return, including the two raked legs.
+    along = np.gradient(band.mean(axis=1), axis=0)
+    inward = unit(np.cross(along, band[:,2]-band[:,0]))
+    wall = .003*inward[:,None,:]
+    rings = np.concatenate((band, band[:,::-1]+wall), axis=1)
+    part("RailPaint","RearPost").brow(rings, hard_sides=True)
+    rear_retainer(part, to_survey(band))
+
+
+def rear_retainer(part, band):
+    """Seat the trim and fasteners on the cabin face of the folded return."""
+    mid = len(band)//2
+    span = np.argmax(band[mid:,0,0])
+    # The glazing flange returns forward over the rear of the liner.
+    # Lay the strip across that flange, turning up towards the dogleg.
+    start, stop = band[mid-span:mid+span+1,1:].transpose(1,0,2)
+    # Cut the strip back before the vertical reveal. Leave the
+    # support and the glazing lip continuous into the corner.
+    start, stop = start.copy(), stop.copy()
+    for run in (start, stop):
+        run[[0,-1]] = .34*run[[0,-1]] + .66*run[[1,-2]]
+    u = start[:,0]/start[-1,0]
+    # The 0399 section passes on the glazing side of the hanger,
+    # the 0400 screw lands on the folded side. Blend across the mount.
+    t = .10 + .10*u**6 + .64/(1.+np.exp((u+.026)/.081))
+    cross = unit(stop-start)
+    normal = unit(np.cross(cross, np.gradient(start, axis=0)))
+    land = start + t[:,None]*(stop-start)
+    section(part("Ivory","RearRetainer"), np.stack([
+        land + a*cross + b*normal for a,b in [(-.0055,-.001),(-.0055,.001),
+            (-.004,.0025),(.004,.0025),(.0055,.001),(.0055,-.001)]],axis=1))
+    for x in (-.226,-.128,.128,.226):
+        i = np.argmin(abs(land[:,0]-x))
+        screw(part,land[i]+.0025*normal[i],normal[i],.0022)
     # Aft moulding hanger and two screws, IPC 25-20-10 fig. 01, 20–21.
-    mount = np.array([0., TAIL, sheet(0.,TAIL)-.005])
+    mount = land[span] + .0025*normal[span]
     hook = part("DoorTrim", "CoatHook")
     hook.box(mount-.001*Z, (.042,.015,.004), .003, 1)
     hook.sweep([mount, mount-.013*Z, mount-.019*Z+.005*Y,
@@ -647,18 +692,15 @@ def aft_channels(part):
     for dx in (-.014,.014):
         part("Brushed", "HookScrews").revolve(
             mount+dx*X, -Z, [(.002,.0024),(.004,.002)], 5, seated=True)
+
+
+def aft_channels(part):
+    """Finish the corner beads between the rear window and the side aprons."""
     for side in (-1,1):
         z = np.linspace(.337,rail(TAIL)[1],12)
         y = jamb(z)
         path = np.column_stack((side*rail(y)[0],y,z))
-        part("DoorTrim","CornerBead").sweep(path,.009,X,8)
-    width = np.linspace(-w,w,39)
-    strip = np.column_stack((width,np.full(len(width),TAIL),sheet(width,TAIL)))
-    for x in (-.34,-.17,.17,.34):
-        screw(part,[x,TAIL+.002,sheet(x,TAIL)-.004],-Z,.0022)
-    section(part("RailPaint","RearRetainer"), np.stack([
-        strip + a*Y + b*Z for a,b in [(-.009,.001),(-.008,-.004),
-            (-.003,-.005),(.007,-.004),(.009,.001),(.004,.003)]],axis=1))
+        part("DoorTrim","CornerBead").sweep(path,.0055,X,8)
 
 
 def guides(part):
@@ -692,7 +734,11 @@ def guides(part):
         v[:,1] -= .30*inset
         v[:,2] += .30*inset
         u -= np.sign(u)*np.maximum(0.,(abs(u)-.042)/.038)*inset
-        return upper_trim.plate(u,v,h).reshape(-1,3)
+        # The raised cheek extends beyond the end of each web slot.
+        # Keep the bores and screw lands fixed when rolling the ends.
+        cheek = np.clip((abs(u)-.0647)/.0151, 0., 1.)
+        cheek *= cheek*(3.-2.*cheek)
+        return upper_trim.plate(u+.008*np.sign(u)*cheek,v,h-.004*cheek).reshape(-1,3)
     base, rim, back = layer(.0032,0),layer(0,.0038),layer(0,.0097)
     n = len(base)
     faces = np.vstack((face[:,::-1],face+2*n,triangles(left,right,right+n,left+n),
@@ -710,6 +756,15 @@ def guides(part):
         u = side*(u+.03435)
         edge = upper_trim.plate(u,upper_trim.slot_axis(u)+v,.001)
         part("Retainer","WebSlot").sweep(edge,.0009,X+Y,5,closed=True)
+        # A return on the long walls of each bore. Keep the lining
+        # open right through the plate so that the web can turn.
+        for lip in (-1,1):
+            run = []
+            for span in (.006, .009, .034, .051, .061, .063):
+                x = span*side
+                run.append([upper_trim.plate(x,upper_trim.slot_axis(x)+lip*d,h)
+                            for d,h in ((.0042,.001),(.0056,.001),(.0056,.009),(.0042,.009))])
+            section(part("Retainer","WebSlot"), run)
         depth = upper_trim.plate(u,upper_trim.slot_axis(u)+v,.016)
         section(part("Retainer","WebSlot"),[depth,depth+.001*Z])
         screw(part,upper_trim.plate(side*.018,-.042,0),.50*Y-Z,.0035)
@@ -733,8 +788,7 @@ def build(assembly,rims):
     rim = cabin_returns.perimeter(*backs)
     lip = reveal(glass,rim,1,True)
     left,right = lip[:len(lip)//2+1],lip[np.r_[0,len(lip)-1:len(lip)//2-1:-1]]
-    rings = np.concatenate((rear(left,-1)[:0:-1], rear(right,1)))
-    part("RailPaint","RearPost").brow(rings,hard_sides=True)
+    backlight_band(part, left, right)
     aft_channels(part)
     cabin_returns.parcel(part, to_survey(left), to_survey(right))
     guides(assembly.group("Cabin/Lining"))
