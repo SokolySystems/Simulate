@@ -97,6 +97,9 @@ def leather(u, v, across, half, base):
         u += ease*(.013*np.exp(-((u-.171)/.064)**2) - .006*piping)
         v += .007*ease*np.exp(-((u+.143)/.072)**2)
         pad += .035*np.exp(-((u-.259)/.083)**2-((v+.043)/.086)**2)
+        # Roll the inner thigh down towards the forward apron.
+        pad -= .012*np.exp(-((u-.082)/.067)**2-((v-.213)/.060)**2)
+        u -= .007*np.exp(-((u-.080)/.065)**2-((v-.213)/.067)**2)
     else:
         pad = .004 + .054*crown + .019*ends + .027*broad - .036*v
         pad += .018*np.exp(-((v+.130)/.096)**2) + .016*np.exp(-((x-.276)/.085)**2)
@@ -715,7 +718,7 @@ def headrest(part, back, height, frame=BACK, lift=0.):
         else:
             centre -= .008 * tilt * Z
             # Compression against the near shoulder flattens the underside.
-            centre = centre + np.outer(.0078*np.clip(-s/.84, 0., 1.)**2, up)
+            centre = centre + np.outer(.013*np.clip(-s/.84, 0., 1.)**2, up)
             # The near rear headrest rounds into the padded shoulder,
             # dropping the inboard end towards the outer seam.
             centre += (-.006*Z - .007*Y)*np.exp(-((along-.085)/.066)**2)
@@ -815,7 +818,7 @@ def shoulder(part, side, station, guide, latch, offset):
     t = np.linspace(0., 1., len(span))
     span[:, 1] -= side*.60*max(0., offset+.013)*np.minimum(t, .84*(1.-t))
     # Both free spans bow forward together below the slot.
-    span[:, 1] += (.005 if side > 0 else .006)*np.sin(np.pi*t)
+    span[:, 1] += (.014 if side > 0 else .015)*np.sin(np.pi*t)
     curve = np.vstack((start+.010*Z, start-.004*Z, span[:-1], contact))
     twist = np.r_[.30, .30, .30, .012, .035, np.linspace(.03, 0., 5), np.linspace(0., .58, len(contact))]
     if side > 0:
@@ -1203,14 +1206,14 @@ def seat_pair(assembly, front, pilot_advance=0., passenger_advance=0.,
 # Same fibre on the pan, back and turned edges. The shader varies only
 # the light return with lay and compression. Neutral references are the
 # jamb and headrest in 0399 and the exposed tracks in 0418 and 0419.
-HIDE = (.365, .348, .328)
-WARP = ((.336, .319, .305), 0., .66)
+HIDE = (.308, .292, .276)
+WARP = ((.236, .226, .216), 0., .66)
 WOOL = ((.334, .323, .301), 0., .92)
 FINISHES.update({
     # Light returning from between two facing hides including the first bounce.
     "SeatFold": (tuple(c*(.37+.63*c) for c in HIDE), 0., .65),
     "PearlHide": (HIDE, 0., .44),
-    "Strap": ((.398, .370, .344), 0., .76),
+    "Strap": ((.306, .285, .266), 0., .76),
     "FaceWarp": WARP,
     "ReverseWarp": WARP,
     "RearBelt": ((.568, .531, .493), 0., .65),

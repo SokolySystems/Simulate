@@ -311,9 +311,9 @@ def blade(part, acrylic, side, deployed):
     # 23.5 mm link between their centres are common to every setting.
     if side < 0:
         spec = (-6.14, -91.89, 54.03, -99.51, -2.34, 108.09) if deployed is True else (
-            7.06, -0.99, 27.57, -2.97, -0.39, 16.92)
+            7.06, -0.99, 25.20, -2.97, 0.03, 16.92)
     elif deployed == "folded":
-        spec = (9.20, -64.87, 52.63, -0.76, -4.80, 137.85)
+        spec = (9.20, -64.87, 57.60, -0.76, -5.47, 137.45)
     elif deployed == "door":
         spec = (7.30, -35.83, 45.17, -2.53, -5.04, 34.89)
     elif deployed:
@@ -353,10 +353,10 @@ def blade(part, acrylic, side, deployed):
     rail = part("SatinRail","VisorRail")
     rail.box(p+.141*u, (.254,.014,.015),.003,3,(u,v,w),.0015)
     rail.box(p+.143*u+.006*v, (.236,.008,.018),.003,2,(u,v,w),.001)
-    groove = p+.137*u-.00755*v
-    hinge.box(groove,(.171,.001,.0038),.0018,3,(u,v,w))
+    groove = p+.142*u-.00755*v+.002*w
+    hinge.box(groove,(.197,.001,.0038),.0018,3,(u,v,w))
     for j in (-1,1):
-        rail.bar(groove-.082*u+j*.002*w,groove+.082*u+j*.002*w,.00065,6)
+        rail.bar(groove-.097*u+j*.002*w,groove+.097*u+j*.002*w,.00065,6)
     if side > 0:
         b = p+.054*u
         part("Chrome", "Stud").bar(b,b-.018*v,.0015,10)
