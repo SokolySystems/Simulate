@@ -117,7 +117,13 @@ def plating(assembly, side, upper, rows, shell):
         def rim(margin):
             size = .001 * np.array(oval["size_mm"]) - 2 * margin
             line = rounded(*size, size[0] / 2, 12) + .001 * np.array(oval["center_yz_mm"])
-            return np.array([host.point(q, out) for q in line])
+            # Split both straight runs as well as the arcs. A single
+            # chord across the rolled shoulder breaks the reflection
+            # on both sides of the seal even when the ends are seated.
+            stations = np.vstack([np.linspace(a, b, 6 if abs(b[1]-a[1]) > .03 else 1,
+                                               endpoint=False)
+                                  for a,b in zip(line, np.roll(line, -1, axis=0))])
+            return np.array([host.point(q, out) for q in stations])
         outer, inner = rim(0), rim(.0023)
         joint(part("DoorSeal"), outer, inner, -X, .004)
         patch(part("Enamel", "ServiceDoor"), inner, axes=(1, 2), flip=True,
@@ -370,6 +376,10 @@ def inlet(part, side):
     rings = skin_roll.form(rings)
     grid(part("WhitePaint"), rings, side < 0, True)
     for inner, height, radius in [(True, SPLIT, .00074), (False, SPLIT-.003, .00078)]:
+        # The split curves down to the face ahead of the outer stud.
+        # Follow the roll itself on the way back into the duct.
+        if not inner:
+            height -= .0058 if side < 0 else .0118
         seam = [skin_roll.split(r, height, inner) for r in rings[int(inner):]]
         part("LapEdge", "DuctJoint").sweep(seam, radius, Z, 6)
     back = rings[-1].copy()
@@ -638,15 +648,45 @@ def bowl(assembly):
             dx, dz = bowl_seat(s, name, "face")
             p, n = front.seat((z + .0011 + dz, s * x - .0008 + dx), 1)
             stud(part("Fasteners"), p - .0012 * n, n, .005)
-        for a, b in [(.116, .1601), (.359, .412)]:
-            # Continue the split onto the rolled lip of each intake.
-            # Both runs end on solid sheet before the intake throat.
-            def split_height(x):
-                return SPLIT - .003 * np.interp(x, [.2, .32, .359, .412], [0, 1, 1, 0])
+        edge = [front.point((SPLIT, s*x), 1, .00034) for x in np.linspace(.116, .1601, 17)]
+        part("Seam").sweep(edge, .00084, Z, 6)
 
-            edge = [front.point((split_height(x), s * x), 1, .00034)
-                    for x in np.linspace(a, b, 17)]
-            part("Seam").sweep(edge, .00069, Z, 6)
+
+def outer_split(assembly, front):
+    """Join the rolled intake split to the side panel on the finished cheek."""
+    for s in (-1, 1):
+        run = []
+        for x in np.linspace(.359 if s < 0 else .3555, .429, 23):
+            dip = np.clip((x-.3555)/.042, 0, 1)
+            join = np.clip((.421-x)/.027, 0, 1)
+            depth = (.0042 if s < 0 else .0099) + .0016*dip*dip*(3-2*dip)
+            z = SPLIT - depth*join*join*(3-2*join)
+            run.append(front.point((z, s*x), 1, .00025))
+        assembly.meshes["Airframe/NoseBowl/Seam"].sweep(run, .00078, Z, 6)
+
+
+def keel_returns(assembly):
+    """Turned edges of the short ventral return, visible edge-on in 0442."""
+    keel = Cast(assembly.meshes["Airframe/NoseCowlingStripe"], 2)
+    edge = assembly.group("Airframe/CowlHardware","nose_cowling")("LapEdge","KeelReturns")
+    for x in (.038, .055, .072):
+        rows = [[keel.point((x+dx,y), -1, h) for y in np.linspace(1.316,1.546,11)]
+                for dx,h in ((0.,.00014),(.00085,.00066),(.0014,.00012))]
+        grid(edge, rows)
+
+
+def chin_heads(assembly):
+    """The three dark buttons below the spinner in 0437, on the finished bowl."""
+    front = Cast(assembly.meshes["Airframe/NoseBowl/WhitePaint"], 1)
+    outer_split(assembly, front)
+    keel_returns(assembly)
+    deck = Cast(assembly.meshes["Airframe/NoseCowlingWhite"])
+    fastener = assembly.group("Airframe/CowlHardware", "nose_cowling")("BrakeSteel", "SplitHead")
+    stud(fastener, *deck.seat((1.02379,.31124),1), .003)
+    heads = assembly.group("Airframe/NoseBowl", "nose_cowling")("BrakeSteel", "ChinButtons")
+    for x, z in ((.01171,-.16339), (-.00996,-.16437), (-.03009,-.16345)):
+        p, n = front.seat((z,x),1)
+        stud(heads, p, n, .0042)
 
 
 def build(assembly):
@@ -803,9 +843,14 @@ def accessories(assembly):
         grid(hw("HardRubber"), [guide, boot], True, True)
         hw("HardRubber").cap(boot[::-1])
         # Rolled divider visible across the slot, with the inner face in shadow.
-        hw("LipAlloy", "Heat").bar(rim[3], rim[15], .0014, 8)
+        a, b = .46*rim[5]+.54*rim[6], .54*rim[17]+.46*rim[18]
+        hw("LipAlloy", "Heat").bar(a, b, .00125, 8)
         inner = rim + 0.05 * Z
         grid(hw("LipAlloy", "Heat"), [rim, inner], True, True)
+        # Short non-reflective insert behind the rolled wall. Set
+        # the divider across the liner as photographed in 0442.
+        throat = .959*rim+.041*rim.mean(0)
+        grid(hw("WellShadow", "SlotLining"), [throat+.0008*Z, throat+.016*Z], True, True)
         hw("HardRubber").cap(inner[::-1])
         lip = rim.copy()
         lip[:, 2] -= 0.0009 + 0.002 * (1.183 - rim[:, 1]) / .050
@@ -984,6 +1029,7 @@ def accessories(assembly):
                 f = (q[0,0]-left[0,0])/(right[0,0]-left[0,0])
                 spanwise = (1-f)*left+f*right
                 q[:,1:] += (.34*(spanwise-q)+.095*(radial-q))[:,1:]
+        fitted_sections(rings, s)
         for start, end, finish in [(0, 14, blade), (14, 15, white), (15, 16, blade), (16, 22, white)]:
             # Hermite spans preserve the socket, colour breaks, chord
             # and tip stations. Include the same intermediate airfoils
@@ -998,7 +1044,7 @@ def accessories(assembly):
                 u,v = rings[j-1],rings[j+2]
                 m = (b-u)*length/(b[0,0]-u[0,0])
                 n = (v-a)*length/(v[0,0]-a[0,0])
-                for t in (.25,.50,.75):
+                for t in ((.25,.50,.75) if 6 <= j <= 10 else (.50,)):
                     loft.append(a+(b-a)*t*t*(3-2*t)+t*(1-t)*((1-t)*m-t*n))
             finish.loft([*loft,rings[end]],caps=False)
         blade.cap(rings[0][::-1])
@@ -1006,6 +1052,47 @@ def accessories(assembly):
         from skin_wear import blade_wear
         blade_wear(prop, rings)
         badge(prop, rings, s)
+
+
+def fitted_sections(rings, side):
+    """Apply the common 0436/37, 0440 and 0457 blade solution before lofting.
+
+    Station offsets in mm, rotation about local span in degrees, and
+    change in projected chord per 120 mm. Leave the socket unchanged.
+    """
+    sections = [
+        (0.0, 0.0, 0.0, 0.0),
+        (0.0, 0.0, 0.0, 0.0),
+        (0.0, 0.0, 0.0, 0.0),
+        (-0.003, 0.004, -0.004, 0.003),
+        (-0.403, 0.556, -0.551, 0.437),
+        (-1.706, 2.27, -2.274, 1.816),
+        (-4.223, 5.293, -5.399, 4.356),
+        (-7.49, 8.529, -8.968, 7.359),
+        (-13.207, 9.783, -12.116, 10.77),
+        (-16.001, -0.563, -6.651, 9.111),
+        (-6.811, -4.043, -4.327, 10.291),
+        (2.611, -1.578, -4.494, 13.324),
+        (4.75, -0.496, -3.928, 7.644),
+        (4.044, 0.28, -4.444, 0.348),
+        (3.763, 0.48, -4.63, -1.646),
+        (3.746, 0.491, -4.641, -1.757),
+        (3.745, 0.492, -4.641, -1.759),
+        (3.745, 0.492, -4.641, -1.759),
+        (3.745, 0.492, -4.641, -1.759),
+        (3.745, 0.492, -4.641, -1.759),
+        (3.745, 0.492, -4.641, -1.759),
+        (3.745, 0.492, -4.641, -1.759),
+        (3.745, 0.492, -4.641, -1.759),
+    ]
+    for j, (p, (dy, dz, twist, width)) in enumerate(zip(rings, sections, strict=True)):
+        y = p[:,1] - p[:,1].mean()
+        z = side*(p[:,2] - p[:,2].mean())
+        c, s = np.cos(np.radians(twist)), np.sin(np.radians(twist))
+        p[:,1] += .001*dy + (c-1)*y + s*z
+        p[:,2] += side*(.001*dz + (c-1+width/120)*z - s*y)
+        if 14 <= j <= 16:
+            p[:,0] += side*.02679
 
 
 def badge(prop, rings, side):
@@ -1018,9 +1105,9 @@ def badge(prop, rings, side):
         return np.array([np.interp(x, side*strip[:, 0], a) for a in strip.T]) + height * Y
 
     a, b = circle(36)
-    rim = np.array([on_blade(0.443 + .045*x, .030*z, .0007) for x, z in zip(a, b)])
+    rim = np.array([on_blade(0.46484 + .045*x, .00679+.030*z, .0007) for x, z in zip(a, b)])
     plate = prop("Oxide", "BladeMedallions")
-    center = on_blade(.443, 0, .0007)
+    center = on_blade(.46484, .00679, .0007)
     for scale in (.45, .78, 1.0):
         inner = center + (rim - center) * scale
         inner = np.array([on_blade(side*p[0], side*p[2], .0007) for p in inner])
@@ -1029,5 +1116,5 @@ def badge(prop, rings, side):
         else:
             grid(plate, [previous, inner], False, True)
         previous = inner
-    corners = [(0.411, 0), (.443, .007), (.475, 0), (.443, -.007)]
+    corners = [(.43284, .00679), (.46484, .01379), (.49684, .00679), (.46484, -.00021)]
     prop("PropTipWhite", "BladeDiamonds").cap(np.array([on_blade(x, z, .0012) for x, z in corners]))

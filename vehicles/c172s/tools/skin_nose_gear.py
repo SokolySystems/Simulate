@@ -51,14 +51,14 @@ def wheel(group):
         # inside the casing and bearing. Share the turned lip profile.
         lathe(group("Forging", "Hubcap"), centre, ax,
               [(.1,14), (46,63.5), (49,81.5), (52,81.5),
-               (48,64), (37,47), (42,41), (55,27), (55,15)], 56, True)
+               (47,65), (33,47), (39,41), (55,27), (55,15)], 56, True)
         lathe(group("Brushed"), centre, ax, [(54,14), (54,26), (57,25), (57,14)], 32, True)
         lathe(group("Oxide"), centre, ax, [(56,14), (56,21), (63,19), (63,14)], 28, True)
         lathe(group("Chrome"), centre, ax, [(49,80), (52,81.5), (52.4,79.4)], 56, True)
         for angle in np.deg2rad([9, 129, 249]):
             q = 51 * (Y*np.cos(angle) + Z*np.sin(angle))
-            rod(group("Oxide"), q + ax*36, q + ax*39, 7.1)
-            rod(group("Fasteners"), q + ax*39, q + ax*45, 5.7, 6)
+            rod(group("Oxide"), q + ax*33, q + ax*40, 8.6)
+            rod(group("Fasteners"), q + ax*40, q + ax*47, 6.5, 6)
         # Small rim marks in 0442 are well outside the tie bolt circle.
         for angle in np.deg2rad([52, 172, 292]):
             q = 69.9 * (Y*np.cos(angle) + Z*np.sin(angle))
@@ -202,6 +202,25 @@ def steering(assembly, part):
     lathe(white, pin, direction, [(-201, 14), (-199, 15.5), (-90, 15.5),
                                   (-89, 18), (-62, 18), (-60, 16)], 24)
     lathe(part("Oxide"), pin, direction, [(-61, 15), (-59, 15), (-58, 9), (-55, 8)])
+    # 0442. A faded transfer, represented only by interrupted strokes.
+    # Attach to the sleeve so it follows both the fork and the slider.
+    from skin_mesh import grid
+    radial = unit(X+.59*np.cross(X,direction))
+    for i, h in enumerate((5,3,5,4,3,5,4,3,5)):
+        a = pin + (5*i-161)*direction
+        row = [a+15.73*(radial*np.cos(v)+np.cross(direction,radial)*np.sin(v))
+               for v in np.linspace(-h/16,h/16,5)]
+        grid(part("ChippedRed","SleevePrint"),
+             .001*np.array([row,row+2.2*direction]))
+    lathe(part("Brushed"), t, axis, [(24,36),(25,38),(27,38),(28,36)], 24)
+    # Split ears of the clamp straddle the fore-and-aft pinch bolt.
+    bolt = t + 36*X + 62*axis - 5*Y
+    along = unit(Y+RAKE*Z)
+    for sense in (-1,1):
+        lathe(white, bolt, sense*along,
+              [(.6,10),(.6,13),(8,13),(9,12),(9,5)], 16)
+    rod(part("BrakeSteel"), bolt-12*along, bolt+10*along, 4.4)
+    rod(part("Oxide"), bolt+9*along, bolt+13*along, 6.4, 6)
     rod(part("Chrome"), pin-57*direction, pin-12*direction, 5, 16)
     for s in (-1, 1):
         beam(part("Brushed"), pin-18*direction+s*5*Z, pin+4*direction+s*5*Z, 11, 3)

@@ -213,7 +213,7 @@ def baggage(assembly, wall, frames):
             else:
                 p, n = wall.seat(uv, -1)
                 heads.head(p,n,.00255)
-    luggage_latch(assembly.group(path, "cabin_exterior"), fixed, door, marks)
+    luggage_latch(assembly.group(path, "cabin_exterior"), fixed, door, marks, assembly.stage)
 
 
 def supplemental_rows(frames, wall):
@@ -322,7 +322,9 @@ def dorsal_nose(meshes):
     def form(points):
         x, y, z = points.T
         lead = ease((y+4.52+.847*(z-1.))/.17)
-        shift = (.019+.008*ease((1.226-z)/.185))*lead*ease((z-.785)/.225)*ease((1.4-z)/.37)
+        # Carry the round shoulder farther up before taking up the
+        # rake. Keep the centre plane and return to the cap tangent.
+        shift = (.019+.008*ease((1.226-z)/.185))*lead*ease((z-.854)/.216)*ease((1.476-z)/.37)
         return np.column_stack((x, y-shift, z))
 
     fair_section(meshes, ["Fin", "TailServices/DorsalSeam", "TailServices/DorsalJoint",
@@ -398,9 +400,19 @@ def install(assembly):
     # Dark retaining screw between P.seal.1 and the lower head (0435).
     stud(hw("BrakeSteel","PostScrew"), *wall.seat((.342,.259),-1), .0059)
     supplemental_rows(frames, wall)
+    # 0446. The short belly run skirts the lower baggage corner.
+    for y,z in ((939,309),(975,304),(1011,301),(1047,298),(1082,293),(1118,290)):
+        heads.head(*wall.seat((-.001*y,-.001*z),-1), .00315)
+    # Pair of bare buttons straddling the paint rule ahead of
+    # the door, at one common station in 0435.
+    for z in (-.2456, -.29434):
+        stud(hw("Brushed", "RuleButtons"), *wall.seat((.890,z), -1), .0041)
     features = survey()
     static_placard(hw, wall, features["P.placard.0"][0])
     for key, (uv, kind, radius, xy) in features.items():
+        # The upper deck is replaced by the final loft in skin_bonnet.
+        if xy and kind == "screw":
+            continue
         if kind not in ("rivet", "screw", "tap"):
             continue
         side = -1 if key.startswith("P.") else 1
@@ -451,9 +463,10 @@ def install(assembly):
         # The oleo-side silhouette in 0442 and the return in 0441
         # share a shallow crown. Run out before the filter and firewall.
         x, y, z = points.T
-        fore = ease((y - 1.157) / .292) * ease((1.677 - y) / .189)
+        fore = ease((y - 1.166) / .327) * ease((1.645 - y) / .158)
         side = ease((.195 - np.abs(x)) / .122) * ease((-.48 - z) / .068)
-        return points + np.outer(.024 * fore * side, Z)
+        return points + np.outer(.030 * fore * side, Z)
 
     fair_section(meshes, ["NoseCowlingStripe", "CowlHardware/Heat",
-                          "CowlHardware/HardRubber", "CowlHardware/Enamel"], belly)
+                          "CowlHardware/HardRubber", "CowlHardware/Enamel",
+                          "CowlHardware/SlotLining"], belly)

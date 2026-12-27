@@ -263,7 +263,57 @@ def install(assembly,flank,section):
     return cut
 
 
-def luggage_latch(hw, fixed, door, marks):
+def pull_detents(stage, hw, seat, normal):
+    """Store the two observed release states without changing the door or bolt channels.
+
+    In 0446 the cap is flush and the fork is tucked between the panels.
+    In 0466 and 0467 it faces aft. The photographs constrain the endpoints
+    only. The matrices are alternative poses, not an interpolation law.
+    """
+    from pxr import Gf, UsdGeom
+
+    rear = unit(np.cross(Z, normal))
+    up = np.cross(normal, rear)
+    def at(depth, run, height=0.):
+        return seat+.001*(depth*normal+run*rear+height*up)
+
+    def pose(name, origin, target, degrees):
+        mesh = UsdGeom.Mesh.Define(stage, "/C172/Airframe/Doors/Baggage/"+name)
+        op = UsdGeom.Xformable(mesh).AddTransformOp(opSuffix="release")
+        op.Set(Gf.Matrix4d(1.))
+        rotation = Gf.Rotation(Gf.Vec3d(*up), degrees)
+        matrix = Gf.Matrix4d(1.).SetRotate(rotation)
+        matrix.SetTranslateOnly(Gf.Vec3d(*target)-rotation.TransformDir(Gf.Vec3d(*origin)))
+        op.GetAttr().SetCustomDataByKey("pulled", matrix)
+
+    grip = at(15.2,20.1,-1.8)
+    pose("ThumbRest", at(1.30,0), grip, 78.)
+    # Form both cheeks on the same curved centre line. Fold the channel
+    # through 41.5 degrees to park it behind the small aft socket.
+    root = at(-5.98,0)
+    yoke = hw("Brushed","ReleaseFork")
+    turn = np.deg2rad(41.5)
+    arm = np.cos(turn)*normal+np.sin(turn)*rear
+    leg = np.cos(turn)*rear-np.sin(turn)*normal
+    def folded(d, r, h):
+        return root+.001*(d*arm+r*leg+h*up)
+    path = [(1.86,.08,0.), (3.1,.95,-.23), (6.1,3.4,-.68),
+            (8.8,6.3,-1.1), (11.75,9.9,-1.52), (14.,14.5,-1.8)]
+    for side in (-1,1):
+        cheek = [folded(d,r,h+side*3.35) for d,r,h in path]
+        yoke.sweep(cheek, .001, up, section=[[-.63,-1.85],[.63,-1.85],
+                                           [.63,1.85],[-.63,1.85]])
+    for d,r,h in (path[0],path[-1]):
+        p = folded(d,r,h)
+        yoke.bar(p-.00425*up,p+.00425*up,.00145,12)
+    axis = np.deg2rad(78.)
+    pull = np.cos(axis)*arm+np.sin(axis)*leg
+    cap = folded(15.2,20.1,-1.8)
+    yoke.bar(cap-.00565*pull, cap-.00093*pull, .00212, 16)
+    pose("ReleaseFork",root,seat,-41.5)
+
+
+def luggage_latch(hw, fixed, door, marks, stage):
     """0446 closed. In 0466 the aft release has been pulled out of its seat."""
     cylinder, n = door.seat(marks["bagLock"], -1)
     hw("Chrome").revolve(cylinder, n, [
@@ -274,25 +324,24 @@ def luggage_latch(hw, fixed, door, marks):
     tangent = unit(np.cross(n, Z))
     hw("Chrome").box(cylinder + 0.0042 * n, (0.0006, 0.008, 0.0012),
                      axes=(n, tangent, np.cross(n, tangent)))
-    for (y, z), r in ((marks["bagCoin"], .016), (marks["bagKey"], .0105)):
-        seat, n = door.seat((y, z), -1)
-        hw("Oxide").bar(seat - 0.002 * n, seat + 0.0011 * n, r, 32)
-        hw("Brushed").revolve(seat, n, [
-            (0.0008, r - 0.0005), (0.0016, r - 0.0005), (0.002, r - 0.0012)
-        ], 32)
-    # Closed position of the folding pull. Its round thumb rest sits in
-    # the larger recess in 0446. In 0466 the same arm is swung outward.
+    # The large disc remains in the same place when the pull is out
+    # in 0466. In 0446 the pull sits flush in the smaller aft socket.
+    seat, n = door.seat(marks["bagCoin"], -1)
+    hw("Oxide").bar(seat-.002*n, seat+.0011*n, .016, 32)
+    hw("Brushed").revolve(seat, n, [
+        (.0008,.0155), (.0016,.0155), (.002,.0148)
+    ], 32)
     a, n = door.seat(marks["bagKey"], -1)
-    b, _ = door.seat(marks["bagCoin"], -1)
-    arm = unit(b - a)
-    hw("Brushed", "BaggageRelease").box(
-        .5 * (a + b) + .003 * n, (np.linalg.norm(b-a), .009, .004), .0016, 2,
-        (arm, unit(np.cross(n, arm)), n), .0004
-    )
-    hw("Brushed", "ThumbRest").revolve(b, n, [
-        (.002, .014), (.004, .014), (.005, .0125), (.0052, .010)
-    ], 24)
-    stud(hw("Fasteners"), a + .0045 * n, n, .0032)
+    hw("Oxide","BaggageRelease").revolve(a, n, [
+        (-.0012,.0105), (.0012,.0105), (.0015,.0101),
+        (.0015,.0094), (.0008,.0093), (.0008,.008)
+    ], 32, True)
+    hw("Brushed", "ThumbRest").revolve(a, n, [
+        (.0004,.0091), (.0015,.0091), (.0018,.0086), (.0019,.008)
+    ], 32)
+    # Dark seat visible between the cheeks when the cap is withdrawn.
+    hw("Oxide","BaggageRelease").bar(a+.00008*n, a+.00034*n, .0093, 32)
+    pull_detents(stage, hw, a, n)
     a,b,c = [marks[f"bagPin{i}"] for i in range(1,4)]
     for uv in (a,b,c,b+c-a):
         stud(hw("Brass"),*door.seat(uv,-1),.0026)
@@ -320,7 +369,7 @@ def details(wall,edge,heads,lap):
                 for y, z in shoulder]
     for run in (
         shoulder,
-        [(1518,338),(1571,375),(1624,402),(1664,424),(1694,449)],
+        [(1518,338),(1571,375),(1624,402),(1664,424),(1694,449),(1718,460)],
         [(1694,449),(1680,411),(1669,375),(1651,307),(1640,271),(1633,265)],
         [(1208,276),(1248,294),(1519,294),(1602,294),(1620,294),(1627,289),(1629,267)],
         [(1612.7,166),(1622,166),(1627,166.4),(1631,167.6),(1636,170),(1650,179),(1698,215),(1750,262)],

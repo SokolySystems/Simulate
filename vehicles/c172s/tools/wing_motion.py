@@ -116,6 +116,17 @@ def flap_wells(part,mesh,rows,slots,entries,side):
                 # Match the turned shoulder at the mouth to the survey.
                 row[8:17,2] += .001*np.array([-3.01,-2.98,-2.93,-2.69,-2.28,-1.78,-.93,1.65,-2.99])
                 row[15,1] -= .0013+.014*np.clip(u-.9906,-.16,.16)
+                if u < 1.2:
+                    # Roll the rim under the forward cheek. Preserve the
+                    # two tangents and keep the moving nose clear of the cove.
+                    row[13:15,1] += [.00116,.00418]
+                    row[11:16,2] -= [.0002,.001,.00395,.00644,.00314]
+                    # The inboard corner rises sooner, with a wider
+                    # land behind the wing lip. Leave the side gap open.
+                    if sign < 0:
+                        row[14,1] -= .00152
+                        row[14,2] += .00151
+                        row[15,2] -= .00046
                 row[8:17,0] -= side*sign*(inset+np.array([.0032,.00095,0,0,0,0,0,0,0]))
             low = row[start:3:-1]+.00165*Z
             low[:,0] = row[0,0]
@@ -127,11 +138,38 @@ def flap_wells(part,mesh,rows,slots,entries,side):
                   flip=(sign<0)==reverse)
         grid(lids,wall,reverse)
         grid(mesh,rows[i:i+2,:start+1],reverse)
-        grid(mesh,rows[i:i+2,-9:],reverse)
+        if u < 1.2:
+            grid(mesh,rows[i:i+2,-9:],reverse)
+        else:
+            # 0445, 0454 and 0455. Only the nose and lower skin are
+            # slotted here. Stamp the remaining top sheet behind the slot.
+            top_bridge(part, mesh, rows[i:i+2,-9:], side, u)
     for a,b in zip([0]+[i+1 for i in slots],slots+[len(rows)-1]):
         pressing_grid(mesh,rows[a:b+1],entries[a:b+1],reverse)
     patch(mesh,rows[0],axes=(1,2),flip=not reverse)
     patch(mesh,rows[-1],axes=(1,2),flip=reverse)
+
+
+def top_bridge(part, mesh, edges, side, centre):
+    """Close on the two original end edges so neither the hem nor well has a T joint."""
+    from skin_mesh import grid
+    x = 1.4446 if centre < 2 else 2.1786
+    station = (x-centre+wd.flap.slot_half_width+np.array([-.008,-.002,.002,.008]))
+    f = station[:,None,None]/(2*wd.flap.slot_half_width)
+    rows = np.concatenate((edges[:1], edges[:1]*(1-f)+edges[1:]*f, edges[1:]))
+    rows[2:4,-5:-1,2] += .0033
+    dies = list(enumerate((0, 0, .0033, .0033, 0, 0)))
+    pressing_grid(mesh, rows[:,1:-1], dies, side < 0)
+    for a,b,flip in [(0,1,side<0),(-1,-2,side>0)]:
+        # Start on the unsplit edge, walk up the next course, fan back.
+        p = np.vstack((rows[0,a],rows[:,b],rows[-1,a]))
+        t = [[0,j,j+1] for j in range(1,len(p)-1)]
+        mesh.add(p,np.array(t)[:,::-1] if flip else np.array(t))
+    peak, end = rows[2:4,-2:].mean(0)
+    lip = end+.31*(peak-end)+.00018*Z
+    along = unit(peak-end)
+    part("LapEdge","DieReturn").cap(np.array([
+        lip-.0037*X,lip-.0013*along,lip+.0037*X,lip+.0026*along]))
 
 
 def roller(x,j):
@@ -166,7 +204,7 @@ def drive_guide(hw,x):
     a = foil.mount('FlapRight' if x>0 else 'FlapLeft')[1]
     end = rod_ends(x)[1]
     def strut(p,q,r):
-        hw("Forging","TrackAnchor").bar(*foil.jig([p,q]),r,6)
+        hw("Forging","TrackAnchor").bar(*foil.jig([p,q]),r,4)
     for side in (-1,1):
         mid = end+side*.00805*a
         path = np.array([travel(x,mid,t) for t in np.linspace(0,1,9)])
@@ -176,7 +214,7 @@ def drive_guide(hw,x):
         normal = unit(np.cross(a,t))
         for sign in (-1,1):
             curve = path+sign*.0068*normal
-            hw("Forging","TrackAnchor").sweep(foil.jig(curve),.00145,a,6)
+            hw("Forging","TrackAnchor").sweep(foil.jig(curve[::2]),.00145,a,4)
         for i in (0,-1):
             strut(path[i]-.0068*normal[i],path[i]+.0068*normal[i],.00145)
         # Anchor above the slot in the web, under the upper return.
@@ -226,7 +264,7 @@ def passages():
 
 
 def tongue(hw,x):
-    """Flat track extension and angled backing cheek inside the short mouth."""
+    """Returned track extension and angled backing cheek inside the short mouth."""
     side = np.sign(x)
     ref = foil.pin(x,True)
     # Coordinates relative to the roller datum. Bend beneath the nose
@@ -236,8 +274,14 @@ def tongue(hw,x):
         # the inboard wall of the slot without displacing the roller.
         reach = min(1.,max(0.,-z/36.))
         toe = reach*min(1.,max(0.,(98-y)/41.))
-        return foil.jig(ref + np.array([side*(u-1.-1.35*reach),
-                                        y-3.-.75*toe,z+17*reach-2.35*toe])*.001)
+        offset = np.array([side*(u-1.-1.35*reach), y-3.-.75*toe, z+17*reach-2.35*toe])
+        if abs(x) < 1.5:
+            # The end of the inboard channel tucks down behind the
+            # rolled wing lip in 0478. Carry the cheek with the two
+            # flanges, preserving the track anchor and the free end.
+            turn = np.clip((y-57.)/41.45, 0., 1.)*reach
+            offset += turn*np.array([side*2.8, -.74, -6.65])
+        return foil.jig(ref + .001*offset)
     arm = hw("Enamel","GuideBlade")
     # Lower flange, angled cheek and return up to the guide channel.
     def plate(mesh,points,w):
@@ -249,13 +293,17 @@ def tongue(hw,x):
     # The pale folded lip and the exposed edge of the inclined flange are
     # distinct in the reverse view. Both are part of the stationary guide.
     stop = 98.45 if abs(x)<1.5 else 101.
-    plate(arm,[(57,-47,-.7),(stop,-42.5,-.7),(stop,-41,-.7),(57,-45.5,-.7)],11.6)
+    # Carry the lower flange around the upper corner as a bent
+    # channel under the fixed lip. The roller datum stays put.
+    plate(arm,[(57,-47,-.7),(stop-4,-43,-.7),(stop-1,-43.1,-.7),
+               (stop,-43.7,-.7),(stop,-41.4,-.7),(stop-4,-41.5,-.7),
+               (57,-45.5,-.7)],11.6)
     plate(hw("BayPaint","GuideCheek"),[(57.5,-46,4.9),(98,-41.5,4.9),
                                       (96,8,4.9),(69,8,4.9)],1.45)
     flange = hw("HeelSheet","GuideFlange")
-    plate(flange,[(57.2,-48,2),(98,-43.6,5),(98,-42.35,5),(57.2,-46.75,2)],4.)
-    plate(flange,[(57.2,-47.35,-6.1),(98,-43,-6.1),
-                  (98,-37,-6.1),(65,-43,-6.1)],1.)
+    plate(flange,[(57.2,-48,2),(stop,-44.1,5),(stop,-42.85,5),(57.2,-46.75,2)],4.)
+    plate(flange,[(57.2,-47.35,-6.1),(stop,-43.5,-6.1),
+                  (stop,-37,-6.1),(65,-43,-6.1)],1.)
 
 
 def tracks(hw,x):
