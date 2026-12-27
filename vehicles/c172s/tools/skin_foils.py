@@ -476,7 +476,7 @@ def elevator(assembly, s, hand):
         # the straight trailing fold over the last third of the chord.
         run = row[:, 1]
         roll = np.interp(run, [-.36, -.23, -.10, .04, .161],
-                         [.009, .017, .018, .020, .022])
+                         [.009, .013, .011, .013, .012])
         row[:, 0] += s * roll * np.clip(1-d/.075, 0, 1)
         # Both views resolve the lower lip at the front and the raised
         # trailing roll, from opposite sides of the local chord.
@@ -583,6 +583,10 @@ def stabilizer_lip(assembly, side):
         runs = np.linspace(.008, .035, 201)
         t = (runs-.008)/.027
         edge = np.interp(.008 + .001*shift, runs+.007*t*t*(3-2*t), runs)
+        # At the first bay the turned-down liner is visible behind the
+        # short hem (0450). Carry the full overhang only at the hanger.
+        t = np.clip((station-.210)/.268,0.,1.)
+        edge += (.0356-edge)*(1-t*t*(3-2*t))
         section = np.array([[.042, .0349], [edge, .036-depth], [edge, .0348-depth], [.042, .0331]])
         rings.append(ELEV + np.column_stack((np.full(4, x * side), section)))
     rings = np.array(rings if side > 0 else rings[::-1])
@@ -590,6 +594,13 @@ def stabilizer_lip(assembly, side):
         grid(lip, rings[:, [i, (i + 1) % 4]])
     lip.cap(rings[0][::-1])
     lip.cap(rings[-1])
+    # Bare primer on the fixed spar web. The fold tucks under the
+    # enamel edge and leaves the moving leading radius uncovered.
+    well = assembly.group("Airframe/TailServices","cabin_exterior")
+    web = [(.091,.0344),(.21,.0344),(.313,.032),(.415,.027),(.481,.019)]
+    grid(well("OldZinc","RootFold"), [
+        [ELEV+[x*side,.03445,z] for z in (top-.0078,top)] for x,top in web
+    ],side>0)
     if side < 0:
         # 0474. A small exposed patch of primer on the port return.
         # Use the rolled corner itself as a local tangent frame.
@@ -620,8 +631,10 @@ def stabilizer_section(x, cap=False):
     chord = nose + .545 - .123*(u-.211)
     aft = .042
     if cap:
-        d = max(0., span - TAIL/2 + .018)
-        aft = .194 + .018 - np.sqrt(max(0., .018**2-d**2))
+        # 0449. The opening turns forward as it rolls under the
+        # 136-inch tip. Both corners remain within the drawing span.
+        cap_roll = np.clip((span-TAIL/2+.090)/.090, 0., 1.)
+        aft = .194 + .048*cap_roll**2
     run = nose - t*(nose-aft)
     v = (nose-run)/(nose-.042)
     q = (nose-run)/chord*(.30/.3487)
@@ -637,7 +650,13 @@ def stabilizer_section(x, cap=False):
     # The centre of the rolled elevator nose sits 17 mm below the
     # bearing, while the neutral chord passes 13.9 mm below it.
     mid = -.0139+.01471*np.sin(np.pi*v**1.32)**2-.0031*v**4
-    mid -= .029*roll*t*t*(3-2*t)
+    if cap:
+        # The outboard jamb is the edge of the folded sheet. Let the
+        # crown roll down into it in the last 28 mm (0449).
+        turn = np.clip((span - TAIL/2 + .028)/.028, 0., 1.)
+        half *= np.sqrt(1.-.994*turn**2)
+    if cap:
+        mid -= (.011*roll + .034*cap_roll**2)*t*t*(3-2*t)
     mid -= np.tan(np.deg2rad(3.5))*run
     # The root roll terminates short of the access plate in 0469.
     # Blend the fuller section back to the first clear bay before

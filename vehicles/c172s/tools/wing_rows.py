@@ -61,6 +61,13 @@ def routes(side,face):
         if face > 0 and r.id in ("u-aft-lap0", "u-aft-lap1"):
             a[1] -= .008
             b[1] -= .008 if r.id.endswith("0") else 0.
+        # Meet the measured aft lap at the actual station. The aft
+        # edge moves 8 mm at the break and runs out to zero at the tip.
+        if face > 0:
+            if r.id == "u-joint70.875":
+                b[1] = np.interp(abs(b[0]),[.600075,2.5527],[-.57916,-.59566])
+            elif r.id in ("u-boot","u-aftjoint100.5"):
+                a[1] = np.interp(abs(a[0]),[.600075,2.5527],[-.57916,-.59566])
         pts = np.linspace(a,b,max(2,round(np.linalg.norm(a-b)/step)+1))
         mask = (((pts[:,None]-center)/radius)**2).sum(2).min(1)>1.
         x,y = pts.T
@@ -68,6 +75,16 @@ def routes(side,face):
         # Stop fixed rows at the corresponding fold, clear of the slots.
         mask &= (abs(x)>5.19) | (y>np.interp(abs(x),xs,limits)+.006)
         mask &= (abs(x)<5.19) | (y>tip_limit)
+        # The fastener clearance envelope exceeds the actual skin cut.
+        # Meet the circular inspection rim at 510/610DB. At 510EB the
+        # fore lap clears the hole by 1 mm and only the rib joint stops.
+        if r.id == "l-fore-lap0":
+            left, right = np.searchsorted(abs(x), [.653, .82])
+            chord = np.sqrt(.0944**2 - (y[0] - .150)**2)
+            x[left-1], x[right] = side * (.7366 + np.array([-chord,chord]))
+            mask |= (abs(x) > 1.73) & (abs(x) < 1.85)
+        elif r.id == "l-joint70.875" and side < 0:
+            y[np.flatnonzero(mask)[0]] = .119 - np.sqrt(.070**2 - (abs(x[0]) - 1.784)**2)
         yield r,pts,mask
 
 

@@ -124,8 +124,12 @@ def plating(assembly, side, upper, rows, shell):
                                                endpoint=False)
                                   for a,b in zip(line, np.roll(line, -1, axis=0))])
             return np.array([host.point(q, out) for q in stations])
-        outer, inner = rim(0), rim(.0023)
-        joint(part("DoorSeal"), outer, inner, -X, .004)
+        outer, inner = rim(0), rim(.0011)
+        # Keep the two cut edges common to the door and skin. The
+        # return is formed after rolling the shoulder on the final jig.
+        seal = part("DoorSeal")
+        assembly.cover_return = len(seal.points)
+        grid(seal, [outer, (outer+inner)*.5+.00024*X, inner], True, True)
         patch(part("Enamel", "ServiceDoor"), inner, axes=(1, 2), flip=True,
               fill=lambda a,b: host.point((a,b),out), pitch=.018)
     elif side == 1:
@@ -874,7 +878,7 @@ def accessories(assembly):
     stations = np.vstack([stations[:19], fair_rim(stations[19:])])
     spinner_shell(cone, spinner("HardRubber", "SocketReturn"), stations)
     spinner("DoorSeal", "Backplate").revolve(
-        np.zeros(3), Y, [(-.019, .076), (-.019, .139), (-.0123, .139), (-.0123, .076)], 92, True
+        np.zeros(3), Y, [(-.019, .076), (-.019, .139), (-.0123, .139), (-.0123, .076)], 64, True
     )
     for t in np.arange(10) * np.pi / 5 + np.pi / 10:
         if abs(np.sin(t)) < .38:
@@ -1030,6 +1034,17 @@ def accessories(assembly):
                 spanwise = (1-f)*left+f*right
                 q[:,1:] += (.34*(spanwise-q)+.095*(radial-q))[:,1:]
         fitted_sections(rings, s)
+        # Both silhouette edges in 0440 turn forward as they approach
+        # the spinner. Blend out before the balance mark and key the
+        # first three sections to the original socket. Millimetres.
+        for row, (rake, sweep, gauge) in zip(rings[3:10], (
+            (5.94, 1.17, -1.78), (8.09, 3.22, -2.52),
+            (9.26, 4.72, -2.90), (5.72, 4.66, -2.87),
+            (-1.37, 4.85, 5.49), (-1.18, -.02, 4.70),
+            (-1.21, 1.05, .12),
+        ), strict=True):
+            row[:, 1] += .001*rake + gauge*(row[:, 1]-.045)/45
+            row[:, 2] += s*.001*sweep
         for start, end, finish in [(0, 14, blade), (14, 15, white), (15, 16, blade), (16, 22, white)]:
             # Hermite spans preserve the socket, colour breaks, chord
             # and tip stations. Include the same intermediate airfoils
@@ -1106,13 +1121,15 @@ def badge(prop, rings, side):
 
     a, b = circle(36)
     rim = np.array([on_blade(0.46484 + .045*x, .00679+.030*z, .0007) for x, z in zip(a, b)])
-    plate = prop("Oxide", "BladeMedallions")
+    plate = prop("BladeInk", "BladeMedallions")
     center = on_blade(.46484, .00679, .0007)
-    for scale in (.45, .78, 1.0):
+    for scale in (.52, .973, 1.0):
         inner = center + (rim - center) * scale
         inner = np.array([on_blade(side*p[0], side*p[2], .0007) for p in inner])
-        if scale == .45:
+        if scale == .52:
             plate.cap(inner[::-1])
+        elif scale == 1:
+            grid(prop("DullAlloy", "BladeKeyline"), [previous, inner], False, True)
         else:
             grid(plate, [previous, inner], False, True)
         previous = inner

@@ -11,7 +11,7 @@ COMM_Y = FIREWALL_Y - 61.2 * INCH
 NAV_Y = FIREWALL_Y - 253.4 * INCH
 
 
-def communication(parts, hardware, roof, side, name, reach=0.460, rise=0.340, splay=0, mount_y=COMM_Y):
+def communication(parts, hardware, roof, side, name, reach=0.460, rise=0.340, splay=0, mount_y=COMM_Y, socket=(0.,0.,0.)):
     """Follow the local roof camber under the foot. Both whips sweep aft."""
     x = side * 0.543
     base = roof.point((x, mount_y), 1)
@@ -34,11 +34,15 @@ def communication(parts, hardware, roof, side, name, reach=0.460, rise=0.340, sp
             hardware("Brushed","FootScrews").revolve(foot,Z,[
                 (-.001,.0046),(.0008,.0046),(.0013,.0042)],12)
             hardware("Fasteners").revolve(foot, Z, screw, 10)
-    start = base - 0.052 * Y + 0.051 * Z
+    # The aft pair (0451/52) separates the axis of the port collar
+    # from its mounting station. Keep the flange on the surveyed roof.
+    offset = np.asarray(socket)
+    start = base - 0.052 * Y + 0.051 * Z + offset
     # Fit the visible lengths above the wing as well as the two tip pixels.
     tip = base - reach * Y + rise * Z + side * splay * X
     axis = unit(tip - start)
-    rod = parts("WhipSteel" if splay else "AntennaWhite", name)
+    # 0445 resolves a white sheath from the port boot to the tip.
+    rod = parts("WhipSteel" if side > 0 and splay else "AntennaWhite", name)
     length = np.linalg.norm(tip - start)
     if splay:
         # 0454 shows a long swollen boot and a thin upper element.
@@ -57,7 +61,7 @@ def communication(parts, hardware, roof, side, name, reach=0.460, rise=0.340, sp
         sleeve(.027, .049, 0, .004),
         sleeve(.025, .044, .001, .0053),
         sleeve(.019, .032, .006, .0095),
-        sleeve(foot+.0028, .025, .016, .024),
+        sleeve(foot+.0028, .025, .016, .024) + .42*offset,
         start - .012*axis + (foot+.0011)*around,
         start + .001*axis + foot*around,
     ])
@@ -75,7 +79,8 @@ def communication(parts, hardware, roof, side, name, reach=0.460, rise=0.340, sp
         # rounded end. Leave both seats on the measured straight chord.
         for points in rod.points:
             t = np.clip(((points-collar)@axis)/(length-step),0.,1.)
-            points += (4*t*(1-t))[:,None]*(.00055*X+(.0009 if side<0 else -.0016)*Z)
+            bow = (.003*X+.0049*Y if socket[0] else 0.)
+            points += (4*t*(1-t))[:,None]*(.00055*X+(.0009 if side<0 else -.0016)*Z+bow)
     inside, outside = radius - 0.0002, radius + 0.001
     hardware("Brushed").revolve(collar, axis, [
         (0.0001, inside), (0.0001, outside), (0.004, outside), (0.004, inside)

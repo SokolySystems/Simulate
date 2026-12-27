@@ -44,6 +44,28 @@ def lap(mesh, host, side, start, end, scale=1.0, step=.048):
     grid(mesh, rows, side < 0)
 
 
+def dorsal_flange(assembly, crown):
+    """Turn the rounded nose of the dorsal down onto the cone (0447)."""
+    hw = assembly.group("Airframe/TailServices", "cabin_exterior")
+    metal = hw("Enamel", "DorsalFoot")
+    t = np.linspace(np.pi, 0., 17)
+    run = np.array([[.021, -y] for y in (2.017, 2.055, 2.093, 2.131, 2.169, 2.207)])
+    plan = np.vstack((run[::-1]*[-1,1], np.c_[.021*np.cos(t), -1.996+.023*np.sin(t)], run))
+    # The short flange dies into the rising fillet.
+    w = np.clip((2.207+plan[:,1])/.155, .46, 1.)
+    rows = [[crown.point((x*k, y-(1-k)*max(0.,y+1.996)),1,d*f) for (x,y),f in zip(plan,w,strict=True)]
+            for k,d in ((1.,-.0003),(1.,.00145),(.90,.0023),(.08,.0024))]
+    grid(metal,rows,True)
+    top = np.array(rows[-1])
+    mid = len(top)//2
+    grid(metal, [top[:mid], top[:mid:-1]], True)
+    metal.add(top[mid-1:mid+2], np.array([[2,1,0]]))
+    hw("Seam", "DorsalSeam").sweep(rows[1], .00053, Z, 6)
+    for xy in ((-.013,-1.99),(.013,-1.99),(-.018,-2.079),(.018,-2.079)):
+        p,n = crown.seat(xy,1)
+        stud(hw("Fasteners","DorsalBolts"),p+.0021*Z,n,.004)
+
+
 def tail_ports(assembly):
     """Locate fixed fuselage laps, inspection lids and the ID plate on the final sheet."""
     from skin_fittings import FIXTURES
@@ -51,6 +73,7 @@ def tail_ports(assembly):
     base = assembly.meshes["Airframe/TailCone"]
     hw = assembly.group("Airframe/TailServices", "cabin_exterior")
     skin = Cast(base)
+    dorsal_flange(assembly, Cast(base, 2))
     marks = {}
     with (Path(__file__).resolve().parents[1] / "design/cone_features.csv").open() as stream:
         for row in csv.DictReader(stream):
@@ -58,6 +81,15 @@ def tail_ports(assembly):
                 float(row["y_mm"]), float(row["z_mm"])]))
     rivets = Fasteners(assembly.group("Airframe/Rivets", "cabin_exterior")("Rivet", "Cone"))
     seams = assembly.group("Airframe", "cabin_exterior")("Seam", "LapJoints")
+    # 0446 and 0467 meet at the turned lap of the port quarter.
+    # Carry both drill lines through their respective joints, then
+    # ease them back to the surveyed aft runs before the fairing.
+    for key, (_, uv) in marks.items():
+        if key.startswith(("portUpper.", "portLower.")):
+            upper = key.startswith("portUpper.")
+            t = np.clip((-uv[0] - 1.866) / 1.17, 0., 1.)
+            rise = .065218 if upper else .055488
+            uv[1] += rise * (1-t)**2 * (1+2*t)
     for side, uv in marks.values():
         rivets.head(*skin.seat(uv, side))
     for run_name in ("portUpper", "starUpper", "portLower", "starLower"):
@@ -67,6 +99,11 @@ def tail_ports(assembly):
             # Port lap below the last rivet row, independently seated
             # on the cone. Feather the offset into the forward joint.
             row = [(y,z-.0055*np.clip((-y-3.37)/.58,0,1),hand) for y,z,hand in row]
+        if run_name == "portLower":
+            # 0469. The last head is on the transverse return, below
+            # this joint. Continue through the preceding row to the bend.
+            y, z, hand = row[1]
+            row[0] = (-4.159, z + .002, hand)
         if run_name == "starLower":
             # In 0453 the lap runs under the stabilizer past its last head.
             first, second = np.array(row[:2])
@@ -161,7 +198,7 @@ def cap_rows(assembly):
             dz = .006 if key == "fin" else .009
             start, end = row[0] - [0, dz], row[3] - [0, dz]
             direction = (end - start) / abs(end[0] - start[0])
-            reach = .062 if key == "rud" else .014
+            reach = (.094 if side < 0 else .101) if key == "rud" else .014
             lap(group("Seam", seam), host, side, start - direction * .012,
                 end + direction * reach, step=.0065)
 
@@ -221,8 +258,11 @@ def flight(assembly, base):
         def runout(x):
             t = np.clip((x-.824)/.593,0,1) if s < 0 else 0
             return -.077*t*t*(3-2*t)
-        line = [stab.point((s*x, -4.266 - .120*x + runout(x)), 1, .00036)
-                for x in np.linspace(.185, 1.533, 76)]
+        # Keep the seam on the compound turn inboard of the first
+        # hanger. Long chords there fall through the leading radius.
+        samples = np.r_[np.linspace(.185,.525,92,endpoint=False),np.linspace(.525,1.533,84)]
+        line = [stab.point((s*x, -4.266 - .120*x + runout(x)), 1, .00049)
+                for x in samples]
         parting = assembly.group("Airframe/TailServices", "cabin_exterior")
         parting("LapEdge", "StabilizerLap").sweep(line, .00042, Y, 8)
         for z in (0.195, 0.611, 1.158, 1.28):
@@ -290,7 +330,7 @@ def factory_rows(assembly):
         # FS 205.812 is the frame. The standing flange covers the frame
         # and breaks aft of it. The next row forward is visible in 0473.
         run(rows, fin, s, (-3.827, .534), (-3.827, .751), .037)
-        run(rows, fin, s, (-4.158, .530), (-4.138, .744), .036)
+        run(rows, fin, s, (-4.142, .530), (-4.142, .748), .036)
         for station in (8.125, 27.03, 44., 56.70, 65.33, 80., 90., 108.):
             y = fs(station)
             for x in np.arange(1,11) * (.035 if station == 108 else .038):
@@ -404,15 +444,18 @@ def surveyed_laps(assembly, table):
     for hand in (-1,1):
         joint = assembly.group("Airframe/TailServices","cabin_exterior")
         foot = .498
-        for y in (-4.166,-4.162):
-            lap(joint("LapEdge","DorsalJoint"),fin,hand,(y,foot),(y+.015,.759),.66,.012)
+        for y in (-4.153,-4.149):
+            lap(joint("LapEdge","DorsalJoint"),fin,hand,(y,foot),(y,.781),.66,.012)
         # 0473 shows the line of domes just below the dorsal lap.
         # Return the lap to the nose along the top of the row.
-        start,end = np.array([-4.151,.759]),np.array([-3.908,.784])
+        start,end = np.array([-4.151,.781]),np.array([-3.933,.785])
         lap(seam,fin,hand,start,end,.76,.009)
+        # At the front the edge curls into the crest. The lower line
+        # seen at this angle is the rivet row on the same panel.
+        lap(seam,fin,hand,end,(-3.907,.792),.76,.004)
         heads = Fasteners(assembly.meshes["Airframe/Rivets/Tail"])
         for t in np.linspace(.07,.93,8):
-            heads.head(*fin.seat(start+t*(end-start)-[0,.010],hand))
+            heads.head(*fin.seat(start+t*(end-start)-[0,.012],hand))
         for a,b in zip(path,path[1:]):
             lap(seam, fin, hand, a, b, .76, .016)
     diagonal_laps(assembly, fin, seam, rows)
@@ -527,11 +570,20 @@ def survey_horn_seams(assembly, table):
                     for i in "12"]
             points = runs.setdefault(row["run"], [])
             # Stay seated across the narrow raised pressings at the port fold.
-            spacing = .00125 if row["run"] == "port fold" else .010
+            spacing = .002 if row["run"] == "port fold" else .010
             count = max(2, round(np.linalg.norm(b - a) / spacing) + 1)
             samples = np.linspace(a, b, count)
             if points:
                 samples = samples[1:]
             points.extend(host.point(uv, 1, .00025) for uv in samples)
-    for points in runs.values():
-        edge.sweep(points, .00068, Z, 6)
+    for kind, points in runs.items():
+        edge.sweep(points, .00088 if kind == "port return" else .00068, Z, 6)
+    # Two drill runs follow the root bevel in 0451. Seat the heads
+    # after transport, so that they follow the finished die and gap.
+    upper = charts["Surface"]
+    heads = Fasteners(assembly.meshes[path + "/Pressings"])
+    for x, y in ((208,43),(220,105),(235,170),(247,235),(260,297),
+                 (469,44),(462,105),(470,159),(483,220)):
+        heads.head(*upper.seat((.001*x,-.001*y),1),.00265)
+    # Fold alongside the starboard press, running out at the tab.
+    lap(edge, upper, 1, (.589,-.024), (.591,-.299), .39, .004)

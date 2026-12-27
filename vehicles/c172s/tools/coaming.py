@@ -50,7 +50,7 @@ def height(x, y):
     # Forward of the instrument rack the demister plenum falls to
     # the lower retainer. These are slot lands in the pressing frame.
     recess = profile(x, [(-455, 48), (-360, 52), (-285, 50), (-204, 43),
-                         (-95, 19), (0, 15), (135, 23), (211, 47), (285, 54), (460, 54)])
+                         (-95, 19), (0, 15), (135, 23), (212, 37), (288, 33), (395, 53), (460, 54)])
     t = np.clip((y-764)/102, 0., 1.)
     # The cable cover and the grille sit on a shallow land in front of
     # the washer row. Begin the demister recess well forward of the screws.
@@ -123,7 +123,7 @@ def roll_ends(path, sections):
     for row, (x, _, _) in zip(rings, path):
         dz = profile(x, [(-485, 0), (-412, -6.5), (-344, -4.8), (-264, -4.0),
                          (-135, -4.1), (0, -3.8), (48, -2.3), (78, 0.),
-                         (135, 2.25), (215, 2.7), (322, .55), (409, 0.)])
+                         (135, 2.25), (215, 4.6), (285, 3.), (355, .25), (409, 0.)])
         row[-1, 2] -= np.interp(x, [-455, -382, -295, -85, 62, 201, 355],
                                     [0., 4., 2.8, 1.1, 3.4, 4.3, 0.])
         row[:6, 2] += dz * np.array([1., 1., .91, .68, .35, .09])
@@ -204,7 +204,7 @@ def padding(part):
         # fastener in the oblique pilot view while keeping the top tangent.
         draw = np.interp(x, [0, 95, 155, 210, 265, 362], [0, 1.7, 3.7, 3.5, 2.6, 0])
         lip.append([(x, y+v-(4.8*reach+draw)*r, z+h-(6.55*reach-.54*draw)*r)
-                    for v,h,r in [(-8,-3,0), (-9,-5,.36), (-9,-7,.82),
+                    for v,h,r in [(-5,-2,0), (-7,-4,.36), (-8,-7,.82),
                                   (-9,-9,1), (-7,-10,1), (0,-10,.94),
                                   (4,-9,.73), (6,-6,.25), (0,-3,0)]])
     section(part("BrowFelt", "BrowReturn"), .001*np.array(lip))
@@ -254,7 +254,7 @@ def lamps(part):
     rail = curve([(-436, 636, 379), (-407, 634, 399), (-354, 634, 411),
                   (-220, 634, 419), (0, 634, 420), (220, 634, 419),
                   (330, 636, 420.6), (393, 638, 411.6), (436, 642, 394.4)], 5)
-    rail[:, 2] += np.interp(rail[:, 0], [-436, 50, 140, 300, 436], [0, 0, 2.6, 3.2, .7])
+    rail[:, 2] += np.interp(rail[:, 0], [-436, 50, 140, 300, 436], [0, 0, 2.3, 3.2, .7])
     # Heads on the exposed aft face. 0393, 0397 and 0420 constrain
     # pitch, 0411–0413 the short return over the mode controller.
     heads = [(-409, 626, 398), (-327.5, 620.2, 411.7), (-220.3, 616., 417.65),
@@ -264,16 +264,26 @@ def lamps(part):
     carrier[:, 1] = 9. + profile(rail[:, 0], [(x, y) for x, y, z in heads])
     carrier[:, 2] += np.interp(rail[:, 0], [-436,-336,-240,0,100,220,330,436],
                                [0,-1,-1,-1.4,.45,.50,-.25,0])
+    carrier[:, 2] += np.interp(rail[:, 0], [0, 100, 160, 215, 280, 355], [0, -.45, 0, 1.4, 1, 0])
     rail[:, 1] = carrier[:, 1] + 2.
-    part("Carrier").sweep(.001*(carrier+1.5*Z), 1, Y, section=rounded(.017, .0165, .003, 3))
-    part("LampStrip").sweep(.001*(rail-5*Z-4*Y), .003, Y, 10)
+    # The upper flash line crosses the right fixing at a shallower
+    # angle than the bead. Raise the upper lip without lifting the bead.
+    upper = np.interp(carrier[:,0], [0, 80, 135, 170, 205, 280, 340], [0, 1.4, 2.15, 1.45, 0., .15, 0.])
+    channel = part("Carrier")
+    section(channel, [.001*(p + np.outer(u, Y) + np.outer(v+1.5+.5*h, Z))
+                      for p, h in zip(carrier, upper)
+                      for u, v in [rounded(17., 16.5+h, 3., 3).T]])
+    bead = rail-5*Z-4*Y
+    bead[:, 2] -= np.interp(rail[:, 0], [-270, -90, 95, 155, 234, 366], [0, -.6, .6, .8, 1., 0])
+    part("LampStrip").sweep(.001*bead, .003, Y, 10)
     # The lower rail and the lip retain the wide return of the lens.
     spans = []
     for x, y, z in rail:
-        drop = np.interp(x, [-436, -350, 0, 215, 324, 386, 436], [7, 10, 12, 12, 15.5, 19, 14])
+        drop = np.interp(x, [-436, -350, 0, 100, 139, 215, 324, 386, 436],
+                         [7, 10, 11.5, 11.65, 11.85, 12, 15.5, 19, 14])
         # Round the last few millimetres into the upper vane.
         turn = np.clip((x-378)/58, 0., 1.)**2
-        trim = np.interp(x, [0, 150, 288, 352, 388, 410], [0, 2.3, 2.3, 1.8, 0., 0.])
+        trim = np.interp(x, [0, 150, 288, 352, 388, 410], [0, 1.95, 2.3, 1.8, 0., 0.])
         spans.append([(x-8*turn, y+v+turn*(15-.52*v), z-h+turn*(h*.37+6)) for v, h in
                       ((-6, 5), (-3, 7), (8, drop-2.), (28, drop-2.8),
                        (44, drop+.45-trim), (44, drop-3.35-trim), (9, drop-4), (-5, 4))])
@@ -285,18 +295,27 @@ def lamps(part):
     normals[normals[:, 2] < -.22] = unit(-Z - .34*Y)
     # A thin pressed retaining bead follows the underside of the lens.
     # Keep the very end under the vane, clear of the last cup.
-    lip = .001*np.array(spans)[::2, 4]
+    # Follow both intermediate courses at the lens inflection. A
+    # straight chord here leaves daylight between bead and return.
+    lip = .001*np.array([row[4] for j,row in enumerate(spans)
+                         if j % 2 == 0 or 35 < row[4][0] < 235])
     part("Carrier", "LensRetainer").sweep(lip, .00138, Y, 8)
     # Sheet-metal return under the lens. Both instrument layouts end
     # against the same narrow flange at the outer bend.
     flange = []
     for x, y, z in np.array(spans)[25:, 4]:
-        edge = np.interp(x, [215, 324, 370, 397, 420, 436], [.6, 1.3, 3.2, 3., 1.4, .6])
+        edge = np.interp(x, [215, 273, 324, 370, 397, 420, 436], [-.77, .1, 1., 3.2, 3., 1.4, .6])
         flange.append([(x, y+v, z-h) for v, h in
                        ((-2, -.4), (15, edge+1.), (15, edge-2), (-2, -2))])
     section(part("Panel", "LampFlange"), .001*np.array(flange))
     for p in heads:
         retaining_screw(part, .001*np.array(p) + .00195*Y, -Y, .0021)
+    # Exposed underside fixings are on the return, behind the main row.
+    # The right-hand one is common to 0397, 0411, 0412 and 0413.
+    for x, y, z in ((-299., 671., 402.8), (59., 674., 405.9), (284.2, 677.7, 407.9)):
+        p = .001*np.array([x, y, z])
+        part("SocketSteel", "DiffuserStuds").revolve(p, -Z, [
+            (-.0017,.00175), (-.0006,.00218), (.0001,.0019), (.00055,.001)], 9, seated=True)
     nozzle(part)
     port_lamp(part)
 

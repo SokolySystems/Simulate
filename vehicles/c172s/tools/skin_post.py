@@ -102,6 +102,14 @@ def install(assembly):
     node.GetAttribute("sim:hingeAxis").Set(Gf.Vec3d(*AXIS))
     fixed = assembly.group("Airframe/TailServices", "cabin_exterior")
     moving = assembly.group("ControlSurfaces/Rudder","rudder")
+    # The cap wraps behind the trailing edge above the lap (0452).
+    # The short step disappears into the socket of the tail lamp.
+    from skin_foot import plate
+    plate(moving("Enamel", "LampJoggle"),
+          [(-5664,1774),(-5679,1774),(-5685,1793),(-5689,1795),
+           (-5694,1822),(-5667,1822)], -2.9, 2.9, POST)
+    moving("Seam","CapSeam").bar(-POST-5.679*Y+1.774*Z- .003*X,
+                                   -POST-5.679*Y+1.774*Z+ .003*X, .00068, 6)
     arm = fixed("Forging")
     pins = fixed("Brushed")
     for h,r,depth in BAYS:

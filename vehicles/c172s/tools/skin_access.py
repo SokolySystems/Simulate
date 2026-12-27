@@ -63,8 +63,9 @@ def upper_joints(assembly):
     part = assembly.group("Airframe", "cabin_exterior")
     hw = assembly.group("Airframe/AntennaHardware", "cabin_exterior")
     for side, name, rake in ((1, "Com1Whip", (.4571, .3477, .00455)),
-                             (-1, "Com2Whip", (.39245, .4375, .0014))):
-        antennas.communication(part, hw, root, side, name, *rake)
+                             (-1, "Com2Whip", (.39225, .4412, -.004))):
+        socket = (.019, .029, .003) if side < 0 else (0., 0., 0.)
+        antennas.communication(part, hw, root, side, name, *rake, socket=socket)
     antennas.gps_and_oat(part, hw, Cast(assembly.meshes["Airframe/CabinTrim"], 2), -.0728, -.186)
     layout.install(assembly)
     host = Cast(assembly.meshes["Airframe/HighWingTrim"], 2)
@@ -108,13 +109,47 @@ def upper_joints(assembly):
                 uv = center + ring * (radius-inset)
                 rows.append([host.point(q, 1, lift) for q in uv])
             grid(reveal, rows, wrap=True)
-    # The visible curl of the fin fairing turns forward below the dorsal.
-    fin = Cast(assembly.meshes["Airframe/Fin"])
-    seam = assembly.group("Airframe/TailServices","cabin_exterior")("Seam","DorsalSeam")
-    turn = [(-3.844,.773),(-3.876,.750),(-3.905,.741),(-4.118,.749)]
-    for sign in (-1,1):
-        for a,b in zip(turn,turn[1:]):
-            lap(seam, fin, sign, a, b, step=.012)
+
+
+def overlap_tabs(assembly):
+    """Chin fastener and fold in 0442, fairing tongue at the aft spar in 0454."""
+    from skin_mesh import stud
+    from surfaces import unit
+
+    hw = assembly.group("Airframe/CowlHardware", "nose_cowling")
+    belly = Cast(assembly.meshes["Airframe/GearStruts"], 2)
+    # The wire terminates at the rolled corner of the bent flange.
+    line = [(233.,991.),(235.,1005.),(237.6,1028.),(236.5,1031.),(232.,1034.)]
+    flange = [*line[-3:],(228.,1043.),(223.,1065.)]
+    lip = hw("Enamel","ClipReturn")
+    grid(lip,[[belly.point([x*.001,y*.001],-1,h)
+               for x,h in ((u,.00003),(u+1.35,.00095),(245.,.0007))] for u,y in flange], True)
+    lip.sweep([belly.point(np.array(uv)*.001,-1,.00065) for uv in line],
+              .00076, [0,0,1], 6)
+    p,n = belly.seat([.233,.991],-1)
+    stud(hw("BrakeSteel","ClipScrews"),p,n,.0027)
+    # Lug below the edge at the mouth of the slot. Leave daylight through
+    # the bottom of the eye and set the bolt higher up on the flange.
+    axis = unit(np.array([.83,.55,-.08]))
+    base = np.array([.163,1.106,-.6042])
+    hw("Oxide","ChinEye").revolve(base,axis,[
+        (-.003,.009),(.002,.009),(.002,.0063),(-.003,.0063)],16,True)
+    hw("Fasteners","ChinBolt").revolve(base+[0,0,.0001],axis,[
+        (-.003,.005),(.005,.005),(.006,.0042)],8)
+    nose = assembly.group("Airframe/WingServices","wing_hardware")
+    roof = Cast(assembly.meshes["Airframe/CabinTrim"],2)
+    for side in (-1,1):
+        outline = [(-1176,467,486),(-1196,467,482),(-1211,467,480),
+                   (-1219,467,478),(-1222.8,469,475)]
+        rows = [[roof.point((side*.001*x,.001*y),1,h)
+                 for x,h in ((a,.00014),(a+.55,.00076),(b-.55,.00076),(b,.00016))]
+                for y,a,b in outline]
+        grid(nose("Enamel","RootTongue"), rows, side>0)
+        border = np.array(rows)
+        line = np.vstack([border[-1,0],border[::-1,-1]])
+        nose("LapEdge","TongueEdge").sweep(line,.00032,[0,0,1],5)
+        p,n = roof.seat([side*.471,-1.222],1)
+        stud(nose("Fasteners","TongueScrews"),p+.00064*n,n,.00265)
 
 
 def filler(hw, host, side):

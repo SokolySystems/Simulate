@@ -15,6 +15,7 @@ from surfaces import (
     retaining_screw,
     rounded,
     smooth_curve,
+    unit,
 )
 
 # See design/visual.md for source pixels, the offset datum and fitted travel.
@@ -116,12 +117,12 @@ def compass_binnacle(assembly):
     body.box(center + .025 * Z + .004 * Y, (.044, .032, .006), .002, 4)
     # Arched overhang. Each end of the brim rolls down towards the cheek.
     loops = []
-    for x in np.linspace(-.0286, .0286, 25):
-        t = (x / .0286)**2
+    for x in np.linspace(-.0304, .0286, 25):
+        t = (x / (.0304 if x < 0 else .0286))**2
         u, v = rounded(.063 - .004 * t, .0034, .0015, 4).T
         fore = np.clip(u/.030,0,1)*(1-t)
         loops.append(center + np.outer(x+.0006-.0016*fore, X) +
-                     np.outer(v+.0283-.004*t-.037*x-.00135*fore, Z) +
+                     np.outer(v+.0283-.0035*t-.037*x-.00135*fore, Z) +
                      np.outer(u+.010+.007*x+.00165*fore, Y))
     body.loft(loops)
     glass = assembly.group(path, "cabin_glass")("CoverGlass", "CoverGlass")
@@ -211,14 +212,30 @@ def deck_fittings(part):
         return np.array([x, y, .001*coaming.height(1000*x, 1000*y)+dz])
 
     coaming.turn(part)
-    seam = coaming.curve([(-511,657,395), (-499,676,402), *coaming.SCREWS], 6)
-    part("HardRubber").sweep([.001*np.array([x, y+6, z+1.1]) if x < -382 else
-                              on_deck(x*.001, (y+8)*.001, .0007)
+    seam = coaming.curve([(-514,659,392), (-498,675,401), *coaming.SCREWS], 6)
+    part("HardRubber").sweep([.001*np.array([x, y+4.7, z+.55]) if x < -382 else
+                              on_deck(x*.001, (y+8)*.001,
+                                      .0007+.00145*np.exp(-((x+90)/26)**2))
                               for x, y, z in seam], .00145, Y, 6)
+    # The rolled binding extends aft of the starboard screw row.
+    binding = []
+    for x, y, _ in seam:
+        if x < 0 or x > 307:
+            continue
+        binding.append([on_deck(x*.001, (y+v)*.001, h*.001) for v,h in
+                        ((-9,-2), (8,-2), (7,.54), (-7,2.78), (-9,2.4))])
+    part("Charcoal", "DeckBinding").loft(binding)
     for x, y, _ in coaming.SCREWS:
-        p = on_deck(.001*x, .001*y, .0013 if x < -400 else .0007)
+        if x < -400:
+            y -= 3.5
+        p = on_deck(.001*x, .001*y, -.00145 if x < -400 else .0007)
         slope = (coaming.height(x+1, y) - coaming.height(x-1, y))/2
         n = (Z - slope * X) / np.hypot(1., slope)
+        if x < -400:
+            # 0417. The end cup seats on the rolled shoulder. The shelf
+            # derivative here is the steep drop behind the shoulder.
+            n = unit(Z-.105*X-.067*Y)
+            p = np.array([-.473, .6885, .40425])
         part("Washer").revolve(p, n, [(-.003, .0054), (.0006, .0057),
                                       (.0016, .0048), (.0016, .0031), (0, .0027)], 18, True)
         retaining_screw(part, p + .0005 * n, n, .0031, seated=True)
@@ -226,20 +243,25 @@ def deck_fittings(part):
     # Only the right side carries this screen. Drape the flange and
     # staggered rows of apertures over the same curvature as the deck.
     def skin(u, v, z):
-        # The port end of the flange flares toward the aft screw.
-        flare = .012 * np.clip((-u - .053) / .010, 0., 1.) * (.5 - v / .067)
-        return np.array([on_deck(x + .111, y + .769, z) for x, y in zip(u - flare, v)])
+        # The port end fans out toward the screw nearest the compass.
+        # Carry both edges, the inset and all the holes on the same
+        # tapered stamping. The rear edge follows the binding (0416).
+        a, t = .5 + u/.127, .5 + v/.0695
+        x = .042 + .017*t + a*(.118 - .013*t)
+        y = .7275 + .0025*a + t*(.058 + .009*a)
+        return np.array([on_deck(i, j, z) for i, j in zip(x, y)])
 
     loops = []
-    for width, depth, rise in ((.127, .067, -.003), (.127, .067, .0015),
-                               (.125, .065, .0022), (.106, .049, .0022), (.106, .049, .001)):
+    for width, depth, rise in ((.127, .0695, -.003), (.127, .0695, .00145),
+                               (.125, .0675, .0022), (.106, .049, .0022), (.106, .049, .001)):
         u, v = rounded(width, depth, .004, 4).T
         loops.append(skin(u, v, rise))
     part("Charcoal").loft(loops, closed=True)
     plate = []
-    for x in np.linspace(.056, .166, 14):
-        plate.append([on_deck(x, y, h) for y, h in (
-            (.743, -.001), (.795, -.001), (.795, .0015), (.743, .0015))])
+    for x in np.linspace(-.055, .055, 14):
+        corners = skin(np.full(4, x), np.array([-.026,.026,.026,-.026]), 0.)
+        corners[:,2] += [-.001, -.001, .0015, .0015]
+        plate.append(corners)
     part("Speaker").loft(plate)
     # A dark inset per perforation. Close its back with a shallow
     # pyramid, so even a cutaway view sees a closed shell.
@@ -250,13 +272,11 @@ def deck_fittings(part):
             y = (row - 5) * .0041
             u = x + .0018 * np.array([-1, 0, 1, 0])
             v = y + .0018 * np.array([0, -1, 0, 1])
-            base = on_deck(x + .111, y + .769, -.0001)
+            base = skin(np.array([x]), np.array([y]), -.0001)[0]
             part("AnodizedBlack").add([*skin(u, v, .002), base], aperture)
-    for x, y in ((.044, .662), (.108, .661), (.168, .662), (.168, .690),
-                 (.167, .719), (.114, .718), (.057, .718), (.052, .690)):
-        # Countersink the retaining heads into the flange.
-        rear = y + .07738 - .00037 * (x - .115) / .060
-        retaining_screw(part, on_deck(x + .0002, rear, .00092), Z, .0019, seated=True)
+    for x, y in ((.0478,.7318), (.0994,.7324), (.1541,.7331), (.1571,.7584),
+                 (.1586,.789), (.1097,.7845), (.0644,.7805), (.0565,.754)):
+        retaining_screw(part, on_deck(x, y, .00092), Z, .0019, seated=True)
 
     # Low cable housing beside the compass in 0414 and 0417.
     base = on_deck(-.076, .781, .004)
@@ -275,8 +295,13 @@ def demister(part, side):
     """Crowned demister pressing with a raised bail and two button ends."""
     def land(u, v, dz):
         if side > 0:
-            x, y = .251 + u, .855 + v - .238*u
-            return np.array([x, y, .001*coaming.height(1000*x, 1000*y)+dz])
+            # Follow the translucent lip on the rolled shelf. Both ends of
+            # the slot sit on the same pressing as the adjacent seal.
+            x = .245 + u
+            lip = coaming.retainer(1000*x)
+            y = .001*lip[1] - .0165 + v
+            z = coaming.deck_top(lip, y*1000, coaming.deck_back(1000*x))
+            return np.array([x, y, z*.001+dz+.0004]) - coaming.DECK
         # The port aperture bridges the falling plenum. Locate the
         # embossing from the fixed bead without touching the glass.
         x = -.234 + u
@@ -286,25 +311,25 @@ def demister(part, side):
         return np.array([x, y, z+dz+.00035]) - coaming.DECK
 
     loops = []
-    half = .062 if side > 0 else .0795
+    half = .0675 if side > 0 else .0795
     for u in np.linspace(-half, half, 22):
         width = .022 * np.sqrt(1 - (max(0., abs(u) - half + .009) / .0091)**2)
-        depth = .003 if side > 0 else .024
+        depth = .005 if side > 0 else .024
         v, h = rounded(width, depth, .001, 3).T
         loops.append([land(u, b, z-.5*depth+.0015) for b, z in zip(v, h)])
     part("HardRubber", "Demisters").loft(loops)
     span = .047 if side > 0 else .061
     part("BluedSteel").sweep([land(u, .002, .002) for u in np.linspace(-span, span, 14)],
                               .0016, Z, 8)
-    posts = (-.035, .037) if side > 0 else (-.049, .037)
-    offset = -.007 if side > 0 else .004
-    ends = [land(u, offset, .010) for u in posts]
+    posts = (-.042, .045) if side > 0 else (-.048, .037)
+    offset = -.0005 if side > 0 else .0012
+    ends = [land(u, offset, .010 if side > 0 else .006) for u in posts]
     part("BluedSteel").bar(*ends, .0018, 10)
     for u in posts:
-        profile = [(0., .0055), (.008, .0055), (.011, .004), (.012, .002)]
+        profile = [(0., .0055), (.007, .0061), (.011, .005), (.012, .0025)]
         if side < 0:
-            profile = [(0.,.007),(.003,.0075),(.006,.0065),(.009,.0065),
-                       (.012,.006),(.014,.004),(.0148,.002)]
+            profile = [(0.,.007),(.002,.0075),(.004,.0065),(.006,.0065),
+                       (.008,.006),(.009,.004),(.010,.002)]
         part("AnodizedBlack", "DemisterStuds").revolve(land(u,offset,0.), Z, profile, 16)
     for u in (-.048, .0435) if side > 0 else (-.052, .051):
         retaining_screw(part, land(u, -.0099 if u > 0 else -.0055, .0014), Z, .0018, seated=True)

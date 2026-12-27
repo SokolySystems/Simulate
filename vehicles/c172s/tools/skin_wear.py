@@ -2,7 +2,7 @@
 
 import numpy as np
 from skin_mesh import Cast, grid
-from surfaces import X, Y, Z, unit
+from surfaces import Mesh, X, Y, Z, unit
 
 
 def casing(nose):
@@ -32,6 +32,22 @@ def casing(nose):
     # Flat land at the centre groove preserves the specified nose diameter.
     tread = [(x, (radius if nose and x == 3 else height(x)) - depth) for x, depth in cuts]
     return bead + [(width, level)] + tread
+
+
+def tread(mesh, profile, nose):
+    """Bridge from bead to shoulder under the separate rubber sidewalls.
+
+    Keep the uncut section for smoothing at the two exposed shoulders.
+    Both faces of each sidewall reach the same shoulder circle.
+    """
+    original = Mesh()
+    original.revolve(np.zeros(3), X, profile, 92, True)
+    shoulder = 4 if nose else 5
+    last = len(profile) - 1
+    keep = np.r_[0, shoulder:last-shoulder+1, last]
+    mesh.revolve(np.zeros(3), X, np.asarray(profile)[keep], 92, True)
+    normals = original.normals[-1].reshape(-1, 92, 3)
+    mesh.normals[-1][:] = normals[keep].reshape(-1, 3)
 
 
 def sidewall(group, nose):

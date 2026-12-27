@@ -4,7 +4,7 @@ import numpy as np
 import door_lining
 from trim_section import section
 from cabin_stations import FLOOR, PANEL_FRAME, carpet, station, to_model, to_survey
-from surfaces import FINISHES, GRAIN_PITCH_M, RELIEF, X, Y, Z, catmull_rom, retaining_screw, rounded, triangles
+from surfaces import unit, FINISHES, GRAIN_PITCH_M, RELIEF, X, Y, Z, catmull_rom, retaining_screw, rounded, triangles
 
 AXES = (Y, -X, Z)
 
@@ -59,7 +59,7 @@ def return_fold(x, y, crease, cove, flat):
     # Extending the shoulder of the vent dish into this fade produced a fork.
     wall = x-3 - 4.8 * np.interp(y, [300, 410, 563, 604], [0, 1, 1, 0])
     # Fade the lower tangent of the vent recess along with the pressing.
-    top = x-3-10*flat*np.interp(y, [530, 565, 595], [1., .63, 0.])
+    top = x-3-9*flat*np.interp(y, [530, 565, 595], [1., .63, 0.])
     lip = top - reach*.78
     return [(wall+(top-wall)*t - f*reach*.78, base+t*(high-base))
             for t, f in ((0.,0.), (.12,.05), (.37,.49), (.68,.91))] + [
@@ -84,7 +84,7 @@ def kick_wall(part, side, door):
     rim = np.array([.48255,.53258,.07182] if side > 0 else [-.4726,.5396,.0735])
     cx,cy,cz = 1000*(rim + PANEL_FRAME - .006*Y)
     cx = abs(cx)
-    pitch = np.arange(498, 669, 7) if side > 0 else np.arange(543, 653, 3)
+    pitch = np.r_[500, 515, 531, 546, np.arange(551, 627, 4), 635, 653] if side > 0 else np.arange(543, 653, 3)
     courses = np.unique(np.r_[stations[:, 0], pitch])
     for y in courses:
         x, top = [np.interp(y, stations[:, 0], a) for a in stations.T[1:]]
@@ -137,7 +137,7 @@ def kick_wall(part, side, door):
                 # The swage crosses the padded face, inboard of the ledge.
                 # Ease the shoulder back into the window and the kick plate.
                 relief = flat*np.interp(y, [530, 565, 595], [1., .63, 0.])
-                field = x-3 - 10*relief*np.exp(-((z-crease)/54)**2)
+                field = x-3 - 9*relief*np.exp(-((z-crease)/54)**2)
             else:
                 field = x + 8*flat*np.clip(1-abs(z-crease)/11, 0, 1)
             axis = cx - .40*(y-cy) - 1.3
@@ -147,7 +147,9 @@ def kick_wall(part, side, door):
                 # Flare toward the sill, rounding off the lower quadrant.
                 depth = np.interp(r, [0, 22, 25, 28, 31, 35, 41, 58],
                                   [29, 11, 4, .4, -2.4, -2.8, -.3, 7])
-                depth -= 2.7*np.exp(-((r-36)/8)**2)*np.clip((cz-z)/22, 0, 1)
+                # The lower lip turns into the bore behind the black liner.
+                depth += 21.*np.clip((31.1-r)/7., 0., 1.)*np.clip((cz-z+4)/14, 0., 1.)
+                depth -= 1.35*np.exp(-((r-36)/8)**2)*np.clip((cz-z)/22, 0, 1)
             else:
                 # 0394 sees the underside of the port valve boss over the
                 # breakers. Its lip rolls back into the card below the bore.
@@ -160,7 +162,9 @@ def kick_wall(part, side, door):
             t = np.clip((r-33)/44, 0, 1)
             blend = t*t*(3-2*t)
             if side > 0:
-                blend = max(blend, np.clip((cz-z-40)/20, 0., 1.))
+                # Merge the gently tilted shoulder before reaching the crease.
+                drop = np.clip((cz-z-33)/22, 0., 1.)
+                blend = max(blend, drop*drop*(3-2*drop))
                 # Keep the field between the cup and the panel flat.
                 # Blend out the tilted valve axis within the cup radius.
                 w = np.clip((y-cy-21)/31, 0., 1.)
@@ -177,7 +181,7 @@ def kick_wall(part, side, door):
         else:
             # The lower quadrant of the port valve turns into the jamb
             # ahead of the dark panel return. Keep the bore and lip fixed.
-            seat = np.interp(y, [606, 628, 644, 668, 700], [0, 5.5, 8., 4., 0.])
+            seat = np.interp(y, [606, 628, 644, 668, 700], [0, 4.2, 6., 3., 0.])
             jamb = np.interp(y, [639, 648, 672, 688, 715], [0, 1, 1, .99, 0])
             for i, (u, z) in enumerate(face):
                 u += seat*np.interp(z, [178, 211, 232, 249, 262], [0, 1, 1, .5, 0])
@@ -360,7 +364,8 @@ def map_pocket(part):
     b = np.roll(a,-1)
     flap.add(np.vstack((edge, edge+.003*X)), triangles(b, a, a+len(a), b+len(a)))
     hem = part("Pocket", "Piping")
-    part("MapBinding").sweep(skin[:-2,0], 1., Z, section=rounded(.004,.004,.0018,3))
+    # End the cord inside the turned corner, clear of the eyelet.
+    part("MapBinding").sweep(skin[:-4,0], 1., Z, section=rounded(.004,.004,.0018,3))
     hem.sweep(skin[:,4], .00066, X, 6)
     hem.sweep(skin[:,-2], .0014, X, 6)
     # Side folds return to the board, leaving the mouth open.
@@ -368,6 +373,30 @@ def map_pocket(part):
         hem.sweep(end+.0125*X, 1., X, section=rounded(.025,.004,.0018,2))
     for x,y,z in ((417,680,-180), (432,445,-215), (438,444,-404), (418,734,-404)):
         stud = .001*np.array([x,y,z+461]) + FLOOR*Z
+        if y == 680:
+            # The front tab turns over the binding. Its eyelet faces
+            # up and back, clear of the returned lining (0398 and 0409).
+            normal = unit(-.38*X-.47*Y+.8*Z)
+            stud += .0027*normal-.0019*Z
+            across = unit(np.cross(normal, Z))
+            tangent = np.cross(normal, across)
+            # A single corner folded across the bias. Roll the long
+            # edge over the binding and bury the other two into the welt.
+            stud += .0017*across + .0006*tangent
+            folds = []
+            for u, top, bottom in [(-19,-6,13), (-18,-8,17), (-14,-9,19),
+                                   (-9,-9,17), (1,-8,8), (9,-6,1), (12,-4,-2)]:
+                ends = [(top,-2), (bottom,-2), (bottom+.6,-.8),
+                        (bottom,-.25), (top,-.25), (top-1,-.85)]
+                folds.append([stud + .001*(u*across + v*tangent +
+                              (h-.07*max(v-4,0)**2-.12*max(-u-12,0)**2)*normal)
+                              for v,h in ends])
+            hem.loft(folds)
+            part("Tarnish").revolve(stud, normal, [
+                (-.001,.0059), (.0007,.0062), (.0012,.005), (.0005,.0034),
+                (-.001,.0034)], 20, True)
+            part("Scuffed").bar(stud-.001*normal, stud, .0034, 14)
+            continue
         hem.box(stud+.0056*X, (.011, .029, .023), .009, 3, AXES, .002)
         part("Alloy").revolve(stud,-X,[(-.002,.007), (.001,.007), (.003,.0058),
                                          (.003,.0035), (.001,.0035)], 20, True)
@@ -502,7 +531,9 @@ def quarter_panel(part, side):
                          (-1.019, .435, .255), (-.907, .451, .248),
                          (station(73), .460, .249), (-.685, .456, .254),
                          (-.603, .455, .254), (-.551, .455, .254)):
-        x = half_width(y)
+        # Overlap the fixed lower jamb return by 2 mm. Coplanar
+        # skins used to expose a false second upright behind the welt.
+        x = half_width(y) - .002*np.clip((y+.695)/.061, 0., 1.)
         low = carpet(y) + .004
         wall.append([(side*u, y, v) for u, v in (
             (foot+.014, low), (foot, low), (foot, low+.024), (x-.009, -.118),
@@ -511,10 +542,10 @@ def quarter_panel(part, side):
     section(part("QuarterVinyl","Liner"), wall)
     # Continuous rolled leading edge over the foot of the fixed pillar.
     part("QuarterVinyl","ElbowReturn").box(
-        [side*.476, -.563, -.045], (.027,.023,.475), .009, 2, AXES,.003)
+        [side*.476, -.563, -.045], (.019,.023,.475), .008, 2, AXES,.003)
     lip = []
-    for y in np.linspace(-1.052, -.566, 16):
-        u, v = rounded(.009, .006, .0028, 2).T
+    for y in np.linspace(-1.052, -.561, 16):
+        u, v = rounded(.007, .004, .0018, 2).T
         z = .009 - .142*((y+.564)/.50)**2
         lip.append([side*(half_width(y)-.0035), y, z]+np.outer(u, X)-np.outer(v, Z))
     part("QuarterShadow", "PocketFold").loft(lip)
@@ -536,8 +567,8 @@ def quarter_panel(part, side):
 
     # The two small bright heads are in the card itself. The two
     # larger cups above the shelf follow its inclined surface.
-    for y, z in ((-.7595, .142), (-.8857, .1273)):
-        pin = np.array([side*(half_width(y)-.008), y, z])
+    for y, z in ((-.7605, .1485), (-.8857, .131)):
+        pin = np.array([side*(half_width(y)-.010), y, z])
         part("Brushed", "Fasteners").bar(pin, pin-side*.004*X, .0044, 10)
 
 

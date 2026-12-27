@@ -331,7 +331,7 @@ fn shade(in: VertexOut, front: bool, printed: Surface, eye: vec3<f32>) -> vec3<f
     // upper trim separately. The baked irradiance averages these into
     // one pale lining. Restrict the directional occlusion to the turned
     // metal finish and soften the sill reflection with the surface lobe.
-    if (draw.detail.x == -f32(RELIEF_HANDLED) && abs(draw.params.z - 0.006) < 0.00001 && metallic > 0.45) {
+    if (draw.detail.x == -f32(RELIEF_HANDLED) && draw.params.z == POLISHED_SLEEVE_M && metallic > 0.45) {
         let up = normalize(draw.enu_from_part[2].xyz);
         let fore = normalize(draw.enu_from_part[1].xyz);
         let elevation = dot(up, mirrored);

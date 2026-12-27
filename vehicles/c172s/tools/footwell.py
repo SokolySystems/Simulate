@@ -44,7 +44,11 @@ def document_sleeves(part):
         part("Pocket", "SlipPockets").loft(rings)
         edge = np.array([ring[0] for ring in rings])
         part("Retainer", "PocketWelts").sweep(edge, .00185, Z, 8)
-        part("Thread", "WeltSeam").sweep(edge - .026*Z + .0005*X, .00039, X, 4)
+        # The stitch follows the draw of the folded pocket, including
+        # the raised gusset. A vertical offset alone buries it in the fold.
+        draw = np.interp(np.linspace(0., 1., len(edge)), [0, .19, .61, .75, 1], [.87,.76,.70,.71,.80])
+        stitched = edge + draw[:,None]*(np.array([ring[1] for ring in rings])-edge)
+        part("Thread", "WeltSeam").sweep(stitched + .00026*X, .00032, X, 4)
         part("Pocket").sweep([b, c], .0023, X, 8)
     for i, rim in enumerate((
             [(-422,399,-364), (-420,561,-347), (-420,599,-471), (-423,419,-479)],
@@ -61,18 +65,24 @@ def window(part, corners, near):
         return PEDAL + .001*p
 
     edge = np.linspace(0., 1., 9)
-    # The film and sheet are in optical contact. Use a common glossy
-    # outer finish over both substrates and model the rolled edge separately.
-    def sheet(mesh, left, right, top, foot, h, thickness):
-        strip = [[at(u, v, height) for v, height in
-                  ((top, h), (foot, h), (foot, h-thickness), (top, h-thickness))]
-                 for u in np.linspace(left, right, 9)]
-        section(mesh, strip)
+    # The film is in contact with the slip. Isolate the thin returns
+    # from the face so the light cannot curl the print at a cut edge.
+    def sheet(mesh, left, right, top, foot, h, thickness, torn=False):
+        strip = []
+        thin = foot-top < .01
+        for j, u in enumerate(np.linspace(left, right, 9)):
+            chip = (0., .003, -.004, .012, -.001, .006, .008, -.006, 0.)[j] if torn else 0.
+            strip.append([at(u, v, height) for v, height in (
+                (top, h), (foot+chip, h), (foot+chip, h-thickness), (top, h-thickness))])
+        if thin:
+            section(mesh, strip)
+        else:
+            mesh.brow(np.array(strip), hard_sides=True)
 
     sheet(part("WindowVinyl", "PouchFilm"), 0., 1., 0., 1., 0., .8)
     part("WindowFilm", "Binding").sweep([at(u, .015, .69) for u in edge], .00058, Z, 5)
-    sheet(part("CoveredSheet", "Certificates"), .037, .926, .181, .756, .54, .35)
-    sheet(part("Sleeve", "Patina"), .037, .926, .755, .966, .51, .35)
+    sheet(part("CoveredSheet", "Certificates"), .028, .922, .181, .732, .54, .35)
+    sheet(part("AgedSheet", "Patina"), .028, .922, .731, .966, .51, .35, torn=True)
     ruled = part("Thread", "FormRules")
     for v in (.26, .37, .525, .58, .71, .82, .89):
         sheet(ruled, .072, .89, v, v+.0023, .76, .24)
@@ -80,7 +90,7 @@ def window(part, corners, near):
         ruled.bar(at(u,.26,.73),at(u,.37,.73),.00019,4)
     border = part("Thread", "Stitching")
     for i in range(4):
-        n = (20 if i%2 else 31) if near else 10
+        n = (20 if i%2 else 31) if near else 8
         for j in range(n):
             points = []
             for along, inset in ((.1,.005), (.1,.011), (.68,.011), (.68,.005)):
@@ -104,18 +114,23 @@ def pocket(part, side):
     if side < 0:
         document_sleeves(part)
         # A folded gusset carries the hem down to the two corner studs.
-        gusset = PEDAL + np.array([[-.434,.331,-.325], [-.430,.337,-.360],
-                                   [-.430,.350,-.431], [-.431,.364,-.514]])
+        gusset = PEDAL + np.array([[-.434,.331,-.325], [-.427,.336,-.357],
+                                   [-.426,.351,-.436], [-.431,.363,-.514]])
         part("Pocket", "SlipSeams").sweep(gusset, 1., X,
                     section=rounded(.005, .005, .002, 2))
-        part("Thread", "WeltSeam").sweep(gusset+.00255*X+.001*Y, .00029, X, 4)
+        stitch = PEDAL + .001*np.array([[-431,316,-335], [-427,321,-353],
+                                          [-426,341,-428], [-429,360,-506]])
+        part("Thread", "WeltSeam").sweep(stitch+.0007*X, .00035, X, 4)
         # Broad return between the bead and the pleat. Soften the
         # change of normal to the end face of the document holder.
         folds = []
-        for pt, span in zip(gusset, (.012, .021, .025, .015)):
-            folds.append([pt + u*X + v*span*Y for u, v in (
-                (.001, .12), (.0006, -.19), (-.002, -.65), (-.006, -1.),
-                (-.011, -1.), (-.012, .12))])
+        # Carry the broad side of the fold up to the jamb bead, then
+        # turn its bottom corner under the carpet lip beside the cup.
+        back = PEDAL + .001*np.array([[-445,301,-344], [-442,309,-403],
+                                       [-431,322,-491], [-421,351,-552]])
+        for pt, seam, end in zip(gusset, stitch, back):
+            folds.append([pt+.001*X, seam+.002*Y, seam, seam-.003*Y-.0005*X,
+                          end, end-.005*X, seam-.010*X, pt-.012*X])
         part("Pocket", "SlipSeams").loft(folds)
         # The pale bead is visible between the gusset and the threshold.
         part("DoorTrim", "PocketReturn").sweep(PEDAL + np.array([
@@ -180,8 +195,11 @@ def floor_outlet(part, side):
         edge = max(root + 27, min(457, 1000 * sill(station * .001, top * .001) - 30))
         profile.append((edge, top))
         loop = np.array([(side * a, station, b) for a, b in profile])
-        folds.append(PEDAL + .001 * np.vstack([loop, loop[::-1] + side * 3 * X])[::side])
-    part("Carpet").brow(folds, hard_sides=True)
+        # Carry the backing down under the ledge as well as outboard
+        # behind the vertical run to keep a gap over the full turn.
+        backing = loop[::-1] + side * 3 * X - 1.5 * Z
+        folds.append(PEDAL + .001 * np.vstack([loop, backing])[::side])
+    part("Carpet").brow(folds, hard_sides=True, parallel_back=True)
     if side < 0:
         # The end wraps behind the pocket instead of stopping in a
         # square cut through the visible pile. Bind the foot as well.
@@ -201,17 +219,17 @@ def floor_outlet(part, side):
         # Loose fibres above the exposed lip in 0406. The return
         # behind the card is fully buried once the two hems meet.
         rng = np.random.default_rng(4018)
-        for _ in range(17):
-            k = rng.integers(1, 5)
-            p = edge[k] + rng.random()*(edge[k+1]-edge[k]) + .003*X+.001*Z
-            v = rng.uniform(-.021, .021)*Y
-            h = rng.uniform(.002, .012)*Z
-            part("Slub", "Fray").sweep([p, p+.001*X+v+h,
-                p+.003*X+1.5*v+.52*h, p+.004*X+1.95*v-.003*Z], .00024, X, 4)
-        for p in (np.array([-.414, .429, -.332]), np.array([-.404, .451, -.348])):
+        for k in (3, 3, 3, 3, 4, 4, 4, 4, 4, 5, 5):
+            p = edge[k] + rng.random()*(edge[k+1]-edge[k])
+            along = rng.uniform(.016, .044) * (Y if k == 3 else rng.choice((-Y, Y)))
+            lift = rng.uniform(.006, .015)*Z
+            strand = [p, p+.34*along+.003*X+.65*lift,
+                      p+.74*along+.004*X+lift, p+along+.004*X+.48*lift]
+            part("Slub", "Fray").sweep(smooth_curve(strand, 7), .00017, X, 3)
+        for p in (np.array([-.414, .427, -.3235]), np.array([-.404, .452, -.3555])):
             n = unit(X-.36*Y+.15*Z)
-            part("SatinNickel", "HemCups").bar(p-.005*n, p, .0067, 12)
-            retaining_screw(part, p, n, .0045, seated=True)
+            part("SatinNickel", "HemCups").bar(p-.003*n, p, .00535, 12)
+            retaining_screw(part, p, n, .0035, seated=True)
 
 
 def extinguisher(assembly):
@@ -233,6 +251,27 @@ def extinguisher(assembly):
                                   (-.0205, .0337)], 32, True)
     cradle(part, c, along, radial)
     bottle_print(assembly, c, along, radial)
+    register = "Cabin/Extinguisher/Inspection"
+    assembly.metadata[register] = "Ivory", "display_surface", (), (
+        "INSPECTION RECORD     DATE     INITIALS     LOCATION\n"
+        "CONTAINER     SEAL     RETAINER     INDICATOR\n"
+        "SERVICE RECORD    DATE     TECHNICIAN    STATION\n"
+        "CARTRIDGE     VALVE     HANDLE     DISCHARGE TUBE\n"
+        "INSPECTED BY      SERVICE DATE      NEXT REVIEW")
+    # Continue the printed panel around the inboard quadrant. Long
+    # baselines follow the cylinder axis, across the join in the wrap.
+    rule = []
+    for a in np.linspace(.954, 1.65, 11):
+        n = np.cos(a)*radial - np.sin(a)*X
+        rule.extend([c+.0357*n+k*along for k in (-.0168,.049)])
+    # Size the atlas from the full width and height of the label.
+    order = [20,21,1,0,*range(2,20)]
+    faces = []
+    for j in range(0,20,2):
+        a,b,d,e = (order.index(j+t) for t in range(4))
+        faces.extend([(a,b,d), (b,e,d)])
+    assembly.meshes[register].add(np.array(rule)[order], faces)
+    assembly.uvs[register] = [(j % 2, (j//2)/10) for j in order]
     gauge_print(assembly, tray + [-.00503, .14725, -.51319])
     bottle_symbols(part, c, along, radial)
     discharge_head(part, tray + [-.00473, .14655, -.54339], c, along, radial)
@@ -375,8 +414,8 @@ def discharge_head(part, valve, c, along, radial):
         part("FuelCapRed", "Bottle").bar(lug - .014 * side * X, lug + .006 * side * X, .009, 14)
         part("Brushed").bar(lug + .006 * side * X, lug + .008 * side * X, .004, 12)
     part("Alloy").sweep(smooth_curve([valve + .015 * X + .015 * Y + .009 * Z,
-        valve + .021 * X + .014 * Z, valve + .049 * X - .018 * Y + .010 * Z,
-        valve + .044 * X - .050 * Y + .005 * Z,
+        valve + .021 * X + .014 * Z, valve + .046 * X - .033 * Y + .010 * Z,
+        valve + .046 * X - .056 * Y + .005 * Z,
         c + .039 * X + .067 * Y], 14), .005, Z, 8)
 
 
@@ -500,11 +539,15 @@ def scissor(part, hub):
     fork.sweep([base, base - .016*X + .011*Z, eye + .017*X,
                 base - .023*X + .047*Z, neck], .003, Y, 7)
     part("SatinNickel", "Pivot").bar(base - .01*Y, base + .014*Y, .0055, 14)
-    for d in (-.045, -.037):
+    for d in (-.053, -.044):
         p = hub + d*X + .013*Y
         q = p + .139*Z - .009*X
         part("HardRubber", "Sheathing").bar(p-.012*Z, q, .0044, 9)
-        part("Brushed", "Wire").bar(p - .004*Y, q - .004*Y, .0011, 7)
+        core = p - .0045*Y
+        part("Brushed", "Wire").bar(core, q - .0045*Y, .00115, 7)
+        if d == -.053:
+            low = core+.043*Z-.00275*X
+            part("CoveredSheet", "Ferrule").bar(low, low+.022*Z-.0014*X, .0035, 9)
 
 
 def linkage(part):
@@ -674,7 +717,7 @@ def thresholds(part, fixings, side, rim):
     a, b = rim[:, 1].min(), rim[:, 1].max()
     mid = (a+b)/2
     part("DoorTrim", "Sills").box((side*.494, mid, z), (.037, b-a, .014), .003, 2)
-    part("SillAlloy", "Threshold").box((side*.495, mid, z+.006), (.036, b-a, .0024))
+    part("SillAlloy", "Threshold").box((side*.4924, mid, z+.006), (.0412, b-a, .0024))
     # A single drilled flange, beyond the bound edge of the carpet.
     for y in np.arange(-.1074, b-.009, .0364):
         bore = np.array([side*.4972, y, z+.007])
@@ -682,9 +725,14 @@ def thresholds(part, fixings, side, rim):
             [(.00023,.00325),(.00062,.00265),(.00045,.00225)], 9, seated=True)
         fixings("AnodizedBlack", "Bores").bar(bore, bore+.00050*Z, .00232, 9)
     edge = np.array([(side*x,y,z+.005) for y,x in
-                     ((a,.475),(-.115,.475),(-.025,.471),(.097,.470), (b,.471))])
+                     ((a,.475),(-.115,.476),(-.025,.4737),(.097,.4726), (b,.471))])
     part("Binding", "Welt").sweep(edge, .0038, Z, 10)
-    part("DoorTrim", "WeltStitch").sweep(edge+.003*side*X+.002*Z, .00085, Z, 6)
+    # The inboard flange has its own aluminium turn and a narrow
+    # dark join 9 mm from the hole centres (0418). The welt follows
+    # the carpet while this folded edge stays straight.
+    part("DoorTrim", "WeltStitch").sweep(edge+.003*side*X+.0026*Z, .00085, Z, 6)
+    fixings("LinkGrey", "ThresholdFold").box((side*.48255, mid, z+.00725), (.011, b-a, .00058))
+    fixings("Retainer", "ThresholdJoin").box((side*.488, mid, z+.0073), (.0007, b-a, .00045))
     section(part("Carpet", "SillRiser"), [[(side*x,y,h) for x,h in (
         (.482,z-.005),(.477,z+.006),(.467,z-.001),(.438,installed_carpet(y)+.005),
         (.423,installed_carpet(y)-.002),(.44,installed_carpet(y)-.009))] for y in (a,b)])
@@ -707,13 +755,13 @@ def carpet_edges(part):
             rise = (.001 if side < 0 else .0015) if offset < .2 else .0084
             centre = PEDAL + (side * offset, -.040, -.577 + rise)
             for sign in (-1, 1):
-                p = centre + sign * .0163 * X
+                p = centre + sign * (.016 if offset < .2 else .01765) * X
                 part("Runner", "TrackLip").bar(p - .376*Y, p + .376*Y, .0011, 7)
                 part("Carpet", "CarpetTuck").box(p + sign * .004 * X - .005 * Z,
                                                  (.009, .751, .009 + rise), .002, 2)
                 # The rounded running surfaces overhang the inboard
                 # flange. Their worn edges hide part of the drilled row.
-                crown = centre + sign*.0069*X + .0111*Z
+                crown = centre + sign*(.008 if offset < .2 else .0056)*X + .0111*Z
                 part("Runner", "TrackLip").bar(crown-.374*Y, crown+.374*Y, .00215, 12)
 
 
@@ -732,6 +780,9 @@ def yarn_ends(part):
     # sunk into the backing. Split at the creases for flat face normals.
     base = centre - .00039 * Z
     flecks = np.stack([base - u - v, base + u, base - u + v, centre], axis=1)
+    # The loose loops belong to the upturned hem. Leave the floor
+    # beside that pocket to the woven carpet finish.
+    flecks = flecks[(x > -.355) | (y < .359)]
     facets = flecks[:, [(0, 2, 1), (0, 1, 3), (1, 2, 3), (2, 0, 3)]]
     part("Slub", "YarnEnds/Weave").add(facets, np.arange(facets.size//3).reshape(-1, 3))
 

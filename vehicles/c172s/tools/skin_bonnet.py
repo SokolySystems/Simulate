@@ -48,7 +48,7 @@ def dress(p, n):
     x, y, z = (1000*p).T
     u = abs(x)-z
     side = ease((350-u)/100)
-    w = side*ease((y-1024)/41)*ease((1885-y)/105)
+    w = side*ease((y-1029)/36)*ease((1885-y)/105)
     if not w.any():
         return
     # Retain the centre butt line. Elsewhere form along the diagonal
@@ -79,20 +79,29 @@ def install(assembly):
     shell = assembly.meshes["Airframe/NoseCowlingWhite"]
     for p, n in zip(shell.points, shell.normals):
         dress(p, n)
-    # The oval and both of its seal returns follow the same chart,
-    # even across the top corner of the cover. Keep the seal normals.
-    for path in ("ServiceDoor", "DoorSeal"):
-        fitting = assembly.meshes["Airframe/CowlHardware/"+path]
-        for p,n in zip(fitting.points, fitting.normals):
-            if path == "ServiceDoor":
-                dress(p, n)
-            else:
-                x,y,z = p.T
-                cut = (x<-.465)&(y>1.024)&(y<1.20)&(z>.116)
-                if cut.any():
-                    q = p[cut]
-                    dress(q, n[cut])
-                    p[cut] = q
+    cover = assembly.meshes["Airframe/CowlHardware/ServiceDoor"]
+    for p, n in zip(cover.points, cover.normals):
+        dress(p, n)
+    seal = assembly.meshes["Airframe/CowlHardware/DoorSeal"]
+    index = assembly.cover_return
+    p, n = seal.points[index], seal.normals[index]
+    dress(p, n)
+    outer, valley, inner = p.reshape(3, -1, 3)
+    # 0436 and 0462 show a 1.2 mm clearance measured along the
+    # formed skin. Project the inset along the local co-normal. The
+    # return sinks only a fraction of the gap, even on the steep side.
+    # The bottom arc lies outside the upper loft. Use the transverse
+    # chord of the actual two dressed edges there, not a continuation
+    # of the crown spline down the side of the aeroplane.
+    tangent = unit(np.roll(outer,-1,axis=0)-np.roll(outer,1,axis=0))
+    normal_out = unit(np.cross(inner-outer, tangent))
+    inset = outer + .00120*unit(np.cross(tangent,normal_out))
+    for sheet in cover.points:
+        rows, cols = np.nonzero(np.linalg.norm(sheet[:,None]-inner, axis=2)<1e-7)
+        sheet[rows] = inset[cols]
+    inner[:] = inset
+    valley[:] = .5*(inner+outer)-.00022*normal_out
+    n[:] = np.tile(normal_out, (3,1))
     # The screw heads are rigid. Translate each stack by its
     # seating displacement, keeping the countersink and drive concentric.
     screws = assembly.meshes["Airframe/CowlHardware/Fasteners"]
