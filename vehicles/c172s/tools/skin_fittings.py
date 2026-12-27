@@ -670,7 +670,7 @@ def hinge_spar(hw, p, station):
     # shelf below its swept lower edge, all dimensions here in metres.
     span, width = ((.045, .0482) if station > 1 else
                    (.0407, .0407) if station > .7 else (.038, .0362))
-    web = hw("ZincPrimer", "SparWell")
+    web = hw("ReturnPrimer", "SparWell")
     web.box(p+.039*Y-.0148*Z, (span,.002,.0556))
     skirt = hw("WellShadow", "WellLiner")
     skirt.box(p+.02275*Y-.042*Z, (width,.0335,.002))
@@ -680,7 +680,8 @@ def hinge_spar(hw, p, station):
         web.box(foot-.0105*Z-.001*Y, (.017,.002,.0016))
         # Doubler flanges on either side of the fixed strap, plainly
         # visible from above in 0476 and 0477. Bend at the rear edge.
-        plate = hw("WellPrimer", "WebReturn")
+        plate = (hw("ReturnPrimer", "WebReturn") if station > 1
+                 else hw("HeelSheet", "InnerWebReturn"))
         shelf = p + .009*side*X + .025*Y - .004*Z
         plate.box(shelf, (.0134,.0012,.024), .0016, 2, axes=(X,-Z,Y))
         plate.box(shelf-.011*Y-.0016*Z, (.013,.00115,.003))
@@ -691,7 +692,7 @@ def hinge_spar(hw, p, station):
             hw("BrakeCasting","SparBolts").bar(t,t-.002*Y,.00225,8,.0017)
     # The arm is one pressed strap with a rounded eye. Leave daylight
     # between the strap and the moving fork, but no path into the wing.
-    arm = hw("Patina", "PocketHanger")
+    arm = hw("RecessSteel", "PocketHanger")
     arm.box(p+.018*Y,(.014,.0029,.042),.004,3,axes=(Z,X,Y))
     # Folded edge of the two plies seen in 0474 and 0477.
     edge = hw("OldZinc", "BracketRivets")
@@ -764,7 +765,7 @@ def clevis_seat(hw, moving, p, q, station):
     # One continuous bent channel around the well, radiused at its
     # bottom corners. Fold the sides under the rolled nose. The long
     # overlap faces the inside of the closed stabilizer at full stroke.
-    wall = moving("WellPrimer","ClosingRibs")
+    wall = moving("ReturnPrimer","ClosingRibs")
     seal = moving("WellShadow","SocketFloor")
     span = width + .001
     u = span/2
@@ -809,15 +810,15 @@ def clevis_seat(hw, moving, p, q, station):
         # vertical balance gap. Both belong to the rotating side.
         sign = np.sign(q[0])
         tube = lip - (width/2 + .0005) * sign * X
-        moving("Enamel", "TubeEnd").revolve(tube, sign * X, [
+        moving("ReturnPrimer", "TubeEnd").revolve(tube, sign * X, [
             (-.003, .0317), (.0002, .0317), (.001, .0302), (.001, .027),
             (-.003, .027)], 24, True)
         moving("Oxide", "TipWell").box(q + .035 * sign * X - .008 * Z,
                                         (.006, .045, .022), .002, 3)
-        hw("Enamel", "TipReturn").box(p + .022 * Y + .028 * Z, (.048, .004, .005), .001, 3)
+        hw("ReturnPrimer", "TipReturn").box(p + .022 * Y + .028 * Z, (.048, .004, .005), .001, 3)
     # Fold the two thin ears onto a shallow channel on the elevator
     # spar, leaving the recess open between the ears and the arm.
-    bridge = moving("WellPrimer", "SocketHeel")
+    bridge = moving("ReturnPrimer", "SocketHeel")
     bridge.box(q-.0126*Y-.0038*Z, (.041,.0015,.009),.002,2,axes=(X,-Z,Y))
     bridge.box(q-.011*Y-.0054*Z, (.041,.0014,.004))
     # 0474 and 0477 show the rounded neck of the two lugs folded back
@@ -827,7 +828,7 @@ def clevis_seat(hw, moving, p, q, station):
     bridge.box(q-.0137*Y+.0004*Z, (.041,.0012,.006),.001,2,axes=(X,-Z,Y))
     for side in (-1,1):
         jaw = q + side*(.00345 if outer else .0033)*X
-        leaf = moving("WornCoat", "Clevis")
+        leaf = moving("RecessSteel", "Clevis")
         neck = .0238 if outer else .0215
         leaf.box(jaw-(neck/2-.00735)*Y, (.0134,gauge,neck),.0058,4,axes=(Z,X,Y))
         fold = jaw + .0067*Z
@@ -835,14 +836,17 @@ def clevis_seat(hw, moving, p, q, station):
         bridge.box(jaw+.002*side*X-.012*Y+.0008*Z,
                    (.0046,.0014,.012),.00125,2,axes=(X,-Z,Y))
         foot = q + .0129*side*X - .012*Y - .003*Z
-        moving("WellPrimer","SocketHeel").box(foot,(.016,.0014,.021),.0014,2)
+        # The rear leaves show through the two inboard mouths in
+        # 0451 and 0475. Keep the open central bearing visible from above.
+        heel = bridge if outer else moving("HeelSheet", "InnerHeel")
+        heel.box(foot,(.016,.0014,.021),.0014,2)
         # Small return at the ends of the pressed mounting flange.
         bridge.box(foot+.007*side*X+.0005*Y, (.0014,.003,.018))
         t = foot+.003*side*X+(.0045 if outer else .003)*Z
         moving("DullAlloy","HeelBolts").bar(t,t+.0026*Y,.0021,9,.0016)
         # The lower flange rolls up behind the leaf. A strip of old
         # sealant remains along the fastened edge.
-        web = moving("ZincPrimer", "SocketHeel")
+        web = bridge
         web.box(foot-.001*Y-.0125*Z,(.017,.006,.004))
         seam = moving("JointOil","KnuckleStain")
         seam.bar(foot-.0076*side*X+.0007*Y-.009*Z,
@@ -962,13 +966,20 @@ def dorsal_saddle(hw, side, section, fixed, wall, fin):
         a[:] = side*np.maximum(side*a, side*(q[18:-2, :, 0]+q[20:, :, 0])*.5)
         a = q[19:, 1:-1, 0]
         a[:] = side*np.maximum(side*a, side*(q[19:, :-2, 0]+q[19:, 2:, 0])*.5)
+    if side < 0:
+        # 0469 sees the rounded nose of this lap nearly end-on.
+        # 0473 constrains the setback between the two corner screws.
+        from skin_shoulder import ease
+        z = q[0, :, 2]
+        q[0, :, 1] -= .0065 * ease((.491 - z) / .045) * ease((z - .369) / .038)
     grid(hw("Enamel", "FinShoe"), q[:18], side > 0)
     grid(hw("Enamel", "Saddle"), q[17:], side > 0)
     hw("Seam", "ShoeSeam").sweep(q[:, 0], .0011, X, 6)
     hw("DoorSeal", "SaddleSeat").sweep(q[:, -1]-.00055*Z, .00072, Z, 5)
     hw("LapEdge", "ShoeSeamEdge").sweep(q[0], .0012, Y, 6)
     hw("Enamel", "ShoeFold").sweep(q[0]-.002*Y, .0015, Y, 6)
-    for p in q[0, [2, 13, 22]]:
+    # No centre screw through the cut on the port fairing in 0473.
+    for p in q[0, [2, 22] if side < 0 else [2, 13, 22]]:
         stud(hw("Fasteners", "ShoeBolts"), p, side*X, .005)
     for p in q[2:30:6, 1]:
         stud(hw("Fasteners", "SaddleScrews"), p, side*X, .004)
@@ -1003,7 +1014,13 @@ def root_sheet(moving, skin, pressed, side):
 
     # A separate rolled nose meets the top sheet in a thin straight lap.
     lap = moving("LapEdge", "InboardSeam")
-    grid(lap, [[skin.point((side * x, y), 1, .00026) for x in np.linspace(.081, .471, 166)]
+    # The lap approaches the first starboard cheek 5.8 mm farther
+    # forward in 0476. Follow the actual pressing to the pocket bank.
+    from skin_shoulder import ease
+    stations = np.linspace(.081, .488 if side > 0 else .471, 174)
+    advance = .0058 * ease((stations - .225) / .183) if side > 0 else np.zeros_like(stations)
+    grid(lap, [[skin.point((side * x, y + dy), 1, .00031)
+                for x, dy in zip(stations, advance, strict=True)]
                for y in (-.020, -.0192)], side < 0)
 
 
@@ -1014,11 +1031,11 @@ def lower_cross_pin(moving, side):
     axis = side * X
     arm = -.072 * Y - .030 * Z
     pin = arm + .056 * axis
-    lug = moving("Enamel", "RootLug")
+    lug = moving("BayPaint", "RootLug")
     lug.bar(.064 * axis, pin + .008 * axis, .010, 14)
     lug.bar(.093 * axis, pin + .049 * axis, .010, 14)
-    moving("Enamel", "RootSleeve").bar(pin, arm + .124 * axis, .017, 22)
-    moving("Enamel", "RootCollar").bar(pin, pin + .008 * axis, .019, 20)
+    moving("BayPaint", "RootSleeve").bar(pin, arm + .124 * axis, .017, 22)
+    moving("BayPaint", "RootCollar").bar(pin, pin + .008 * axis, .019, 20)
 
 
 def elevator_root(assembly, hw, moving, s):
@@ -1030,7 +1047,7 @@ def elevator_root(assembly, hw, moving, s):
         ELEV + .035 * s * X, p, .020, 22
     )
     hw("Oxide", "RootBush").bar(p, p + s * .005 * X, .021, 22)
-    hw("Enamel", "RootSleeve").bar(p + s * .005 * X, p + s * .013 * X, .019, 22)
+    hw("BayPaint", "RootSleeve").bar(p + s * .005 * X, p + s * .013 * X, .019, 22)
     moving("Enamel", "TorqueTube").bar(s * .053 * X, s * .135 * X, .0175, 28)
     # The yoke below the white sleeve sits in a shadowed recess
     # between the cheeks of the cone.
@@ -1040,13 +1057,13 @@ def elevator_root(assembly, hw, moving, s):
     hw("Oxide", "BearingShield").box(shield+.010*Z, (.032, .006, .045),
                                     .008, 3, axes=(Y,-X,Z), bevel=.001)
     for end in (.064, .092):
-        moving("Enamel", "RootRing").bar(s * end * X, s * (end + .009) * X, .020, 28)
+        moving("BayPaint", "RootRing").bar(s * end * X, s * (end + .009) * X, .020, 28)
     # The exposed fork is on the fixed side, below the root bearing.
     end = ELEV + .065 * s * X - .066 * Z - .002 * Y
     hw("Enamel", "RootLink").bar(end + .091 * Y - .025 * Z, end, .007, 18)
     # The visible short collar in 0450 is painted. Set the pin into
     # a recessed fork instead of leaving it hanging in the slot.
-    hw("Enamel", "RootSleeve").bar(end - .007 * X, end + .007 * X, .012, 18)
+    hw("BayPaint", "RootSleeve").bar(end - .007 * X, end + .007 * X, .012, 18)
     hw("BrakeSteel", "RootPivot").bar(end - .009 * X, end + .009 * X, .009, 18)
     stud(hw("Fasteners", "RootBolts"), end + s * .009 * X, s * X, .005)
 

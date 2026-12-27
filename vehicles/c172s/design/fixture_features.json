@@ -1,14 +1,14 @@
 {
   "sump_left": {
-    "source": "0431/0478 pair on port aft spar. B2\u201310 and A2\u20137 from the shared marks. Short rows by HB use 0431 heads 20-26, 0478 for the overlap check.",
+    "source": "0431/0478 pair on port aft spar. B2\u201310 and A2\u20137 from the shared marks. Short rows by HB use 0431 heads 20-27, 0478 for the overlap check.",
     "xy_mm": [
       [
-        -727.5,
-        -546
+        -711.65,
+        -545.04
       ],
       [
-        -768,
-        -546
+        -754.96,
+        -546.03
       ],
       [
         -802.24,
@@ -111,8 +111,8 @@
         -454.5
       ],
       [
-        -1012.2,
-        -480.2
+        -1014.64,
+        -486.55
       ]
     ]
   },

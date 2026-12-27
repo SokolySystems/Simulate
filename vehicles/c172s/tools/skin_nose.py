@@ -101,13 +101,10 @@ def oil_rim(margin):
 
 
 def latch(part, host):
-    """Recessed round slotted cam. The piano hinge is beneath the sheet."""
-    p, n = host.seat(.001 * np.array(OPENINGS["oil"]["cam_xy_mm"]), 1)
-    part("Oxide").revolve(p, n, [(-0.003, 0.013), (0.0008, 0.013)], 32)
-    part("Enamel").revolve(p, n, [(0.0006, 0.0117), (0.0016, 0.0117), (0.0019, 0.0107)], 32)
-    u = unit(np.cross(n, X + Y))
-    v = np.cross(n, u)
-    part("Oxide").box(p + 0.00195 * n, (0.015, 0.0006, 0.0016), 0.0006, 3, (u, n, -v))
+    """Flush push button with a narrow dark annular clearance, as seen in 0459."""
+    p, n = host.seat((.3967, 1.24045), 1)
+    part("Oxide").revolve(p, n, [(-.003, .01175), (.0008, .01175), (.001, .0114)], 40)
+    part("Enamel").revolve(p, n, [(.0006, .01025), (.0014, .01025), (.0019, .0098)], 40)
 
 
 def plating(assembly, side, upper, rows, shell):
@@ -134,7 +131,9 @@ def plating(assembly, side, upper, rows, shell):
                 line = rounded(*size, size[0] / 2, 12) + .001 * np.array(oval["center_yz_mm"])
             contours.append(np.array([host.point(q, out) for q in line]))
         outer, inner = contours
-        joint(part("DoorSeal"), outer, inner, normal)
+        # The fixed oil flange is 4 mm below the skin. Leave room
+        # between the seal bed and that ledge at the near tangent.
+        joint(part("DoorSeal"), outer, inner, normal, .00225 if side == 1 else .004)
         patch(
             lid,
             inner,
@@ -145,7 +144,6 @@ def plating(assembly, side, upper, rows, shell):
         )
         if side == 1:
             oil_flange(assembly, outer, host)
-            latch(leaf, host)
     elif side == 1:
         axis, out, box = 2, -1, (6, 16, 1, 16)
         host = Cast(temp, 2)
@@ -386,6 +384,10 @@ def inlet(part, side):
         for row,weight in zip(rings[1:],[.12,.33,.67,.92,1,1]):
             row[:,1] += tuck*(rings[1][:,1]-row[:,1])
             row[:,2] -= .001*weight*drop
+            # Ease the inner crown between the opposed 0438 and 0439 rays.
+            u = row[:,0]
+            row[:,2] += .001*weight*(.54*np.exp(-((u+.256)/.011)**2)
+                                      -.48*np.exp(-((u+.281)/.010)**2))
     grid(part("WhitePaint"), rings, side < 0, True)
     # Continue the split below the three screws along the inner return.
     # Including the diagonals keeps the bead on both triangles of each fold.
@@ -489,7 +491,7 @@ def cylinder_bank(part, side):
     # Parallel fins visible above the folded baffle in the port inlet.
     for i in range(26):
         x = side * (-.063 + i * .0051)
-        bank = part("Baffle", "CoolingFinsInner") if i < 12 else part("FinAlloy", "CoolingFins")
+        bank = part("WellShadow", "CoolingFinsInner" if i < 12 else "CoolingFins")
         bank.box(
             cooler + [x, .019, -.004], (.0019, .019, .139), .0006, 1
         )
@@ -497,15 +499,15 @@ def cylinder_bank(part, side):
                      [.193, 1.85, .025], [.199, 1.847, .079], [.194, 1.783, .14]])
     lead[:, 0] *= side
     part("HardRubber", "Harness").sweep(lead, .006, X, 9)
-    part("Heat", "Hose").sweep(lead + [.012 * side, -.012, .013], .009, X, 10)
+    part("WellShadow", "Hose").sweep(lead + [.012 * side, -.012, .013], .009, X, 10)
     for a, b in zip(lead, lead[1:]):
         for f in (.2, .5, .8):
             p = a + f * (b - a)
-            part("Oxide", "HarnessWrap").bar(p, p + .003 * unit(b - a), .007, 7)
+            part("ReturnPrimer", "HarnessWrap").bar(p, p + .003 * unit(b - a), .007, 7)
     tube = np.array([0.151 * side, 1.835, 0.131])
-    part("Heat").bar(tube, tube + side * 0.204 * X, 0.009, 16)
+    part("WellShadow", "CrossPipe").bar(tube, tube + side * 0.204 * X, 0.009, 16)
     for x in (0.183, 0.250):
-        part("Baffle").bar(tube + side * (x - 0.151) * X, tube + side * (x - 0.145) * X, 0.012, 16)
+        part("ReturnPrimer", "Clips").bar(tube + side * (x - 0.151) * X, tube + side * (x - 0.145) * X, 0.012, 16)
 
 
 def induction(part):
@@ -1000,6 +1002,10 @@ def accessories(assembly):
             section[:,1] += .006 * root * np.clip((.035-section[:,1])/.02,0,1)
             if span < .172:
                 seat_heel(section, span, s)
+            # Opposing views of the same blade separate axial rake
+            # from clock angle. Fade the rake in beyond the ferrule.
+            rake = np.clip((span-.192)/.395,0,1)
+            section += (.022*Y+s*.0046*Z)*rake*rake*(3-2*rake)
             rings.append(section)
         # Fair successive airfoils and the shear across the rolled heel.
         # Keep the socket seat inside the original circular envelope.

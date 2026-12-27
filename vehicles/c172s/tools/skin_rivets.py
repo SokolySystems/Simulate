@@ -382,7 +382,13 @@ def surveyed_laps(assembly, table):
         foot = .498
         for y in (-4.166,-4.162):
             lap(joint("LapEdge","DorsalJoint"),fin,hand,(y,foot),(y+.015,.759),.66,.012)
-        lap(seam, fin, hand, (-4.151,.759), (-3.908,.784), .76, .016)
+        # 0473 shows the line of domes just below the dorsal lap.
+        # Return the lap to the nose along the top of the row.
+        start,end = np.array([-4.151,.759]),np.array([-3.908,.784])
+        lap(seam,fin,hand,start,end,.76,.009)
+        heads = Fasteners(assembly.meshes["Airframe/Rivets/Tail"])
+        for t in np.linspace(.07,.93,8):
+            heads.head(*fin.seat(start+t*(end-start)-[0,.010],hand))
         for a,b in zip(path,path[1:]):
             lap(seam, fin, hand, a, b, .76, .016)
     diagonal_laps(assembly, fin, seam, rows)
