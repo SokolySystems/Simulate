@@ -100,6 +100,13 @@ expect_reject "a member path leaving the repository" 'leaves the repository' \
     append "$ws/crates/app/Cargo.toml" 'sibling = { path = "../../../Navigate" }'
 expect_reject "a tracked patch on a sibling" 'a tracked patch redirects a sibling' \
     append "$root" $'[patch."https://github.com/SokolySystems/Navigate.git"]\nnavigate-geodesy = { path = "crates/app" }'
+expect_reject "a patch of this repository that leaves it" "name the crate's folder in this repository" \
+    append "$root" $'[patch."https://github.com/SokolySystems/Simulate"]\nsim-core = { path = "../Simulate/crates/sim-core" }'
+expect_reject "a second copy of a crate of this repository" 'a second copy of sim-core' \
+    append "$lock" $'\n[[package]]\nname = "sim-core"\nversion = "0.1.0"\nsource = "git+https://github.com/SokolySystems/Simulate?rev='"$a#$a"'"'
+clean_ws
+append "$root" $'[patch."https://github.com/SokolySystems/Simulate"]\napp = { path = "crates/app" }'
+"$script" "$ws" > /dev/null || { echo "FAIL: a patch of this repository to itself was rejected"; exit 1; }
 expect_reject "a lock with two revisions of one repository" 'builds navigate from 2 revisions' \
     append "$lock" $'\n[[package]]\nname = "navigate-contract"\nversion = "0.1.0"\nsource = "git+https://github.com/SokolySystems/Navigate.git?rev='"$b#$b"'"'
 expect_reject "a lock with two owners of one repository" 'builds navigate from 2 sources' \

@@ -10,11 +10,15 @@
 #      is one line with that repository's `rev`.
 #   2. No `path` leaves the repository, and no tracked `[patch]` redirects a
 #      sibling: local co-development goes through scripts/use-local-siblings.sh,
-#      whose override lives in the git-ignored `.cargo/config.toml`.
+#      whose override lives in the git-ignored `.cargo/config.toml`. The one
+#      exception is this repository itself: siblings that depend on its crates
+#      build with the ones here.
 #   3. `Cargo.lock` builds each sibling repository from exactly one revision,
 #      the one the manifest pins; Cargo treats any other revision as a second
 #      copy of every crate in it.
-#   4. `Cargo.lock` holds no source-less package other than a workspace member:
+#   4. `Cargo.lock` takes no crate from this repository's own address: that would be
+#      a second copy, which the `[patch]` for a crate a sibling names prevents.
+#   5. `Cargo.lock` holds no source-less package other than a workspace member:
 #      such a package came from a path override, and committing that lock would
 #      break `--locked` builds everywhere else.
 # Usage: scripts/check-sibling-sources.sh [workspace-root]
@@ -29,6 +33,7 @@ import tomllib
 from pathlib import Path
 
 OWNERS = {"sokolysystems": "SokolySystems", "luofang34": "luofang34"}
+OWN = "simulate"
 REV = re.compile(r"[0-9a-f]{40}")
 SIBLING = re.compile(
     r"^(?:git\+)?https://github\.com/(SokolySystems|luofang34)/([^/?#]+?)(?:\.git)?/?(?:[?#].*)?$",
@@ -70,7 +75,12 @@ for path in manifests():
     with open(path, "rb") as f:
         manifest = tomllib.load(f)
     for source, table in manifest.get("patch", {}).items():
-        if sibling_repo(source):
+        if sibling_repo(source) == OWN:
+            for name, spec in table.items():
+                inside = (path.parent / spec.get("path", "..")).resolve()
+                if inside == root or not inside.is_relative_to(root):
+                    errors.append(f"{rel} [patch.\"{source}\"] {name}: name the crate's folder in this repository")
+        elif sibling_repo(source):
             errors.append(f"{rel} [patch.\"{source}\"]: a tracked patch redirects a sibling; "
                           "use scripts/use-local-siblings.sh")
     for where, deps in dependency_tables(manifest):
@@ -139,6 +149,11 @@ for package in lock.get("package", []):
     commit = source.rsplit("#", 1)[-1]
     locked.setdefault(repo, {}).setdefault(commit, []).append(package["name"])
 
+own = locked.pop(OWN, {})
+if own:
+    copies = ", ".join(sorted({name for names in own.values() for name in names}))
+    errors.append(f"Cargo.lock builds a second copy of {copies} from this repository's own address; "
+                  "add them to its [patch] in Cargo.toml")
 for repo, revs in sorted(locked.items()):
     bases = locked_bases.get(repo, set())
     if len(bases) > 1:

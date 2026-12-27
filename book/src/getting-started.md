@@ -55,8 +55,22 @@ first `cargo` command.
 ## Run the desktop cockpit
 
 ```sh
-cargo run -p simulate-app --release
+cargo run -p simulate --release
 ```
+
+This program has avionics from three sister projects. Pick their aircraft in the
+hangar of the Flight Hub, where the list names the avionics:
+
+| Aircraft | Avionics |
+|---|---|
+| Light single with two displays, a Cessna 172 | [Sim1000](https://github.com/SokolySystems/Sim1000) |
+| Cessna 172 in the livery N642SP | [Sim3X](https://github.com/luofang34/Sim3X) |
+| Citation Longitude | [Sim5000](https://github.com/luofang34/Sim5000) |
+
+At each start it writes the first of these aircraft into `simulate/aircraft` in your
+cache folder: `%LOCALAPPDATA%` on Windows, otherwise `$XDG_CACHE_HOME` or `~/.cache`.
+`cargo run -p simulate-app --release` runs the simulator without the avionics, as the
+browser build does.
 
 The window opens in free flight in the default aircraft. [Flying the
 Simulator](flying.md) covers the controls. Logging goes through `tracing`, and

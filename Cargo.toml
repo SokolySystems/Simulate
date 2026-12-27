@@ -25,6 +25,7 @@ members = [
     "apps/ironbird",
     "apps/link-replay",
     "apps/nav-trial",
+    "apps/simulate",
     "apps/simulate-app",
     "apps/wargame-harness",
     "crates/ccsds-ndm",
@@ -125,6 +126,7 @@ sim-input = { path = "crates/sim-input" }
 sim-link = { path = "crates/sim-link" }
 sim-link-host = { path = "adapters/sim-link-host" }
 sim-maplibre = { path = "adapters/sim-maplibre" }
+simulate-app = { path = "apps/simulate-app" }
 sim-navdata = { path = "adapters/sim-navdata" }
 sim-navaids = { path = "crates/sim-navaids" }
 sim-navigate = { path = "adapters/sim-navigate" }
@@ -213,6 +215,10 @@ pilotage-mavlink = { git = "https://github.com/SokolySystems/Pilotage", rev = "c
 pilotage-protocol = { git = "https://github.com/SokolySystems/Pilotage", rev = "cbbc7ec86731263464a43def062776ff8a48ade6" }
 syspack = { git = "https://github.com/SokolySystems/mbd", rev = "1b90e113cbec0e6aa4ba8e436dcd860add59c4eb" }
 maplibre = { git = "https://github.com/luofang34/maplibre-rs-experimental", rev = "59dae1cde95acbdf87e194048e195ff1826372a9", default-features = false, features = ["headless", "raster", "geojson", "experimental", "webgpu"] }
+sim1000-aircraft = { git = "https://github.com/SokolySystems/Sim1000", rev = "eb3190f2edd0f7f04b8529f1e2cd6919096984cb" }
+sim1000-simulate = { git = "https://github.com/SokolySystems/Sim1000", rev = "eb3190f2edd0f7f04b8529f1e2cd6919096984cb" }
+sim3x-simulate = { git = "https://github.com/luofang34/Sim3X", rev = "f871ad15eb613d2f9ca3f1119bbc6eae052a19bf" }
+sim5000-simulate = { git = "https://github.com/luofang34/Sim5000", rev = "bccb88a6f63367aa880129fce5056f1460eae1e8" }
 
 async-trait = "0.1"
 bytemuck = "1.25"
@@ -262,6 +268,31 @@ web-time = "1"
 wgpu = "30.0.1"
 winit = "0.30.13"
 zeroize = "1.9.1"
+
+# The avionics of apps/simulate and avionics-core name a revision of this repository. In this
+# workspace they build with the crates next door instead, whatever revision that is: a second copy
+# would be other types. One line for each crate that they name.
+[patch."https://github.com/SokolySystems/Simulate"]
+flightdeck-map = { path = "flightdeck/crates/flightdeck-map" }
+sim-aircraft-systems = { path = "crates/sim-aircraft-systems" }
+sim-atmosphere = { path = "crates/sim-atmosphere" }
+sim-avionics-bay = { path = "crates/sim-avionics-bay" }
+sim-avionics-panel = { path = "adapters/sim-avionics-panel" }
+sim-core = { path = "crates/sim-core" }
+sim-devices = { path = "crates/sim-devices" }
+sim-flight-chain = { path = "adapters/sim-flight-chain" }
+sim-geo = { path = "crates/sim-geo" }
+sim-gnss = { path = "crates/sim-gnss" }
+sim-indicate = { path = "adapters/sim-indicate" }
+sim-maplibre = { path = "adapters/sim-maplibre" }
+sim-navaids = { path = "crates/sim-navaids" }
+sim-navdata = { path = "adapters/sim-navdata" }
+sim-pack = { path = "crates/sim-pack" }
+sim-render = { path = "crates/sim-render" }
+sim-rf = { path = "crates/sim-rf" }
+sim-scenery = { path = "crates/sim-scenery" }
+sim-transponder = { path = "crates/sim-transponder" }
+simulate-app = { path = "apps/simulate-app" }
 
 # jsbsim-rs is at parity with C++ JSBSim's speed only with one codegen unit.
 [profile.release]

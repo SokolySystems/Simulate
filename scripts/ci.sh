@@ -124,7 +124,7 @@ run_lint_efb() {
     gate cargo clippy "${extra_flags[@]}" --target wasm32-unknown-unknown --locked -- -D warnings
     RUSTDOCFLAGS="-D missing_docs -D rustdoc::broken_intra_doc_links" \
         gate cargo doc "${extra_flags[@]}" --no-deps --locked
-    gate cargo check -p simulate-app --locked
+    gate cargo check -p simulate --locked
     run_static_gates
 }
 

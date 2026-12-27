@@ -20,7 +20,7 @@ in_scope = [
     "sim-apollo", "sim-hst", "sim-raketa", "sim-p38g",
     "sim-aviate", "sim-navdata", "sim-indicate", "sim-pilotage", "sim-navigate",
     "sim-flight-chain", "flightdeck-ownship", "flightdeck-link", "flightdeck-map", "flightdeck-core", "flightdeck-pilotage", "sim-maplibre", "sim-chain-trial", "sim-link-host",
-    "ironbird", "link-replay", "nav-trial", "wargame-harness", "simulate-app",
+    "ironbird", "link-replay", "nav-trial", "wargame-harness", "simulate-app", "simulate",
 ]
 no_out_of_scope_deps = false
 forbidden_external_transitive = false
@@ -110,6 +110,11 @@ allow_same_layer = false
 [[architecture.layers]]
 name = "apps"
 crates = ["ironbird", "link-replay", "nav-trial", "wargame-harness", "simulate-app"]
+allow_same_layer = false
+
+[[architecture.layers]]
+name = "program"
+crates = ["simulate"]
 allow_same_layer = false
 
 [[architecture.dep_closures]]

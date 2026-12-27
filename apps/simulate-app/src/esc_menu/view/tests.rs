@@ -270,8 +270,15 @@ fn hangar_npc_and_livery_controls_never_overlap_or_clip() {
     hub.status.hangar.livery_index = Some(0);
     hub.status.hangar.livery_name = Some("RF-94121".to_owned());
     hub.status.npc_count = 3;
+    let reason = "the light single is missing: ".to_owned() + &"its panel fits no more ".repeat(30);
+    hub.status.hangar.missing = vec![reason];
     hub.input(MenuInput::Tab(HubTab::Hangar));
     let view = hub.view();
+    let first = |text: &str| {
+        text.to_lowercase()
+            .starts_with("the light single is missing")
+    };
+    assert!(view.labels().iter().any(|label| first(&label.text)));
     assert!(view.find(WidgetId::SpawnGroundNpc).is_some());
     assert!(view.find(WidgetId::ClearNpcs).is_some());
     let boxes = text_boxes(&view);

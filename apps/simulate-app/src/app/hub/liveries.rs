@@ -15,17 +15,18 @@ impl FlightApp {
             let name = vehicle.aircraft_id.as_deref().and_then(avionics_of);
             name.map(str::to_owned)
         });
-        let avionics = avionics.collect();
+        let everywhere = HangarStatus {
+            avionics: avionics.collect(),
+            missing: self.desk.missing_aircraft().to_vec(),
+            ..HangarStatus::default()
+        };
         let Some(aircraft_id) = self
             .catalog
             .vehicles
             .get(self.esc_menu.vehicle())
             .and_then(|v| v.aircraft_id.as_deref())
         else {
-            return HangarStatus {
-                avionics,
-                ..HangarStatus::default()
-            };
+            return everywhere;
         };
         let session = self.flight.liveries();
         let chips: Vec<(String, String)> = session
@@ -52,7 +53,7 @@ impl FlightApp {
             liveries: chips,
             livery_index: active_idx,
             livery_name: active_name,
-            avionics,
+            ..everywhere
         }
     }
 

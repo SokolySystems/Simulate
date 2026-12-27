@@ -250,7 +250,7 @@ def compute_scope(
             efb_bridge = True
             # The map engine also draws the ground of the simulator.
             force_full_sim_maplibre = re.search(r"^[+-]maplibre\s*=", diff_text, re.MULTILINE) is not None
-        non_efb_toml = {p for p in toml_pkgs if p not in efb_crates and p not in {"sim-maplibre", "simulate-app"}}
+        non_efb_toml = {p for p in toml_pkgs if p not in efb_crates and p not in {"sim-maplibre", "simulate", "simulate-app"}}
         if non_efb_toml:
             touched_non_efb = True
         seed_packages.update(toml_pkgs)
@@ -300,7 +300,7 @@ def compute_scope(
 
     all_affected = transitive_closure(seed_packages, rev_deps)
     if has_efb and not touched_non_efb:
-        covered = efb_crates if force_full_sim_maplibre else efb_crates | {"sim-maplibre", "simulate-app"}
+        covered = efb_crates if force_full_sim_maplibre else efb_crates | {"sim-maplibre", "simulate", "simulate-app"}
         extra_non_efb = sorted(all_affected - covered)
         return {
             "mode": "efb",

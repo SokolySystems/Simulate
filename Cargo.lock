@@ -145,6 +145,28 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "683d7910e743518b0e34f1186f92494becacb047c7b6bf616c96772180fef923"
 
 [[package]]
+name = "alsa"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "812947049edcd670a82cd5c73c3661d2e58468577ba8489de58e1a73c04cbd5d"
+dependencies = [
+ "alsa-sys",
+ "bitflags 2.13.2",
+ "cfg-if",
+ "libc",
+]
+
+[[package]]
+name = "alsa-sys"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ad7569085a265dd3f607ebecce7458eaab2132a84393534c95b18dcbc3f31e04"
+dependencies = [
+ "libc",
+ "pkg-config",
+]
+
+[[package]]
 name = "android-activity"
 version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -365,6 +387,65 @@ dependencies = [
  "libm",
  "log",
  "world-atmosphere",
+ "world-core",
+ "world-geomag",
+]
+
+[[package]]
+name = "avionics-base"
+version = "0.1.0"
+source = "git+https://github.com/luofang34/avionics-core?rev=484c02bc0c0181267680a20d54d94697c9bb516c#484c02bc0c0181267680a20d54d94697c9bb516c"
+dependencies = [
+ "libm",
+ "serde",
+]
+
+[[package]]
+name = "avionics-plan"
+version = "0.1.0"
+source = "git+https://github.com/luofang34/avionics-core?rev=484c02bc0c0181267680a20d54d94697c9bb516c#484c02bc0c0181267680a20d54d94697c9bb516c"
+dependencies = [
+ "avionics-base",
+]
+
+[[package]]
+name = "avionics-scales"
+version = "0.1.0"
+source = "git+https://github.com/luofang34/avionics-core?rev=484c02bc0c0181267680a20d54d94697c9bb516c#484c02bc0c0181267680a20d54d94697c9bb516c"
+
+[[package]]
+name = "avionics-simulate"
+version = "0.1.0"
+source = "git+https://github.com/luofang34/avionics-core?rev=484c02bc0c0181267680a20d54d94697c9bb516c#484c02bc0c0181267680a20d54d94697c9bb516c"
+dependencies = [
+ "avionics-base",
+ "avionics-variation",
+ "cockpit-link",
+ "glam 0.33.12",
+ "sim-avionics-bay",
+ "sim-core",
+ "sim-geo",
+ "sim-gnss",
+ "sim-navaids",
+ "sim-transponder",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "avionics-systems"
+version = "0.1.0"
+source = "git+https://github.com/luofang34/avionics-core?rev=484c02bc0c0181267680a20d54d94697c9bb516c#484c02bc0c0181267680a20d54d94697c9bb516c"
+dependencies = [
+ "avionics-base",
+ "serde",
+]
+
+[[package]]
+name = "avionics-variation"
+version = "0.1.0"
+source = "git+https://github.com/luofang34/avionics-core?rev=484c02bc0c0181267680a20d54d94697c9bb516c#484c02bc0c0181267680a20d54d94697c9bb516c"
+dependencies = [
+ "avionics-base",
  "world-core",
  "world-geomag",
 ]
@@ -690,6 +771,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "cockpit-link"
+version = "0.1.0"
+source = "git+https://github.com/luofang34/avionics-core?rev=484c02bc0c0181267680a20d54d94697c9bb516c#484c02bc0c0181267680a20d54d94697c9bb516c"
+dependencies = [
+ "avionics-base",
+]
+
+[[package]]
+name = "cockpit-screen"
+version = "0.1.0"
+source = "git+https://github.com/luofang34/avionics-core?rev=484c02bc0c0181267680a20d54d94697c9bb516c#484c02bc0c0181267680a20d54d94697c9bb516c"
+dependencies = [
+ "cockpit-link",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "codespan-reporting"
 version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -802,6 +900,54 @@ dependencies = [
  "bitflags 1.3.2",
  "core-foundation",
  "libc",
+]
+
+[[package]]
+name = "coreaudio-rs"
+version = "0.14.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7d5d7dca3ebcf65a035582c9ad4385371a9d9ee6537474d2a278f4e1e475bb58"
+dependencies = [
+ "bitflags 2.13.2",
+ "libc",
+ "objc2-audio-toolbox",
+ "objc2-core-audio",
+ "objc2-core-audio-types",
+ "objc2-core-foundation",
+]
+
+[[package]]
+name = "cpal"
+version = "0.18.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6f02e8d0327b42d3e2e4ab2119af397344eb9fc54a34bf0ddeaa1277af8681f1"
+dependencies = [
+ "alsa",
+ "block2 0.6.2",
+ "coreaudio-rs",
+ "dasp_sample",
+ "futures-channel",
+ "futures-util",
+ "jni",
+ "js-sys",
+ "libc",
+ "mach2",
+ "ndk",
+ "ndk-context",
+ "num-derive",
+ "num-traits",
+ "objc2 0.6.5",
+ "objc2-audio-toolbox",
+ "objc2-avf-audio",
+ "objc2-core-audio",
+ "objc2-core-audio-types",
+ "objc2-core-foundation",
+ "objc2-foundation 0.3.2",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+ "windows",
+ "windows-core",
 ]
 
 [[package]]
@@ -1001,6 +1147,12 @@ dependencies = [
  "quote",
  "syn 3.0.9",
 ]
+
+[[package]]
+name = "dasp_sample"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0c87e182de0887fd5361989c677c4e8f5000cd9491d6d563161a8f3a5519fc7f"
 
 [[package]]
 name = "defmt"
@@ -1868,6 +2020,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "geometry-rs"
+version = "0.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "794fbaf8ce24464265e001a7a1dc819e401a303127c0cb714538e21ebe077c77"
+dependencies = [
+ "rtree_rs",
+]
+
+[[package]]
 name = "geozero"
 version = "0.15.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2012,6 +2173,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "37bfe73dc8ec21f54d181e5a60554327ec3f1c600c455a75ccbfc65d2106a6c4"
 dependencies = [
  "libm",
+]
+
+[[package]]
+name = "glass-instruments"
+version = "0.1.0"
+source = "git+https://github.com/luofang34/avionics-core?rev=484c02bc0c0181267680a20d54d94697c9bb516c#484c02bc0c0181267680a20d54d94697c9bb516c"
+dependencies = [
+ "avionics-scales",
+ "sim-glass",
 ]
 
 [[package]]
@@ -3664,6 +3834,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "mach2"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dae608c151f68243f2b000364e1f7b186d9c29845f7d2d85bd31b9ad77ad552b"
+
+[[package]]
 name = "maplibre"
 version = "0.1.0"
 source = "git+https://github.com/luofang34/maplibre-rs-experimental?rev=59dae1cde95acbdf87e194048e195ff1826372a9#59dae1cde95acbdf87e194048e195ff1826372a9"
@@ -4330,6 +4506,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "521739c6d2bac4aa25192232afe6841231376b2b26d4d9fae5ecf8ca5772e441"
 
 [[package]]
+name = "num-derive"
+version = "0.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ed3955f1a9c7c0c15e092f9c887db08b1fc683305fdf6eb6684f22555355e202"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "num-dual"
 version = "0.16.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4445,6 +4632,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "objc2-audio-toolbox"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6948501a91121d6399b79abaa33a8aa4ea7857fe019f341b8c23ad6e81b79b08"
+dependencies = [
+ "bitflags 2.13.2",
+ "libc",
+ "objc2 0.6.5",
+ "objc2-core-audio",
+ "objc2-core-audio-types",
+ "objc2-core-foundation",
+ "objc2-foundation 0.3.2",
+]
+
+[[package]]
+name = "objc2-avf-audio"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "13a380031deed8e99db00065c45937da434ca987c034e13b87e4441f9e4090be"
+dependencies = [
+ "bitflags 2.13.2",
+ "objc2 0.6.5",
+ "objc2-foundation 0.3.2",
+]
+
+[[package]]
 name = "objc2-cloud-kit"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4469,6 +4682,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "objc2-core-audio"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e1eebcea8b0dbff5f7c8504f3107c68fc061a3eb44932051c8cf8a68d969c3b2"
+dependencies = [
+ "dispatch2",
+ "objc2 0.6.5",
+ "objc2-core-audio-types",
+ "objc2-core-foundation",
+ "objc2-foundation 0.3.2",
+]
+
+[[package]]
+name = "objc2-core-audio-types"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5a89f2ec274a0cf4a32642b2991e8b351a404d290da87bb6a9a9d8632490bd1c"
+dependencies = [
+ "bitflags 2.13.2",
+ "objc2 0.6.5",
+]
+
+[[package]]
 name = "objc2-core-data"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4487,7 +4723,9 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2a180dd8642fa45cdb7dd721cd4c11b1cadd4929ce112ebd8b9f5803cc79d536"
 dependencies = [
  "bitflags 2.13.2",
+ "block2 0.6.2",
  "dispatch2",
+ "libc",
  "objc2 0.6.5",
 ]
 
@@ -4553,6 +4791,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e3e0adef53c21f888deb4fa59fc59f7eb17404926ee8a6f59f5df0fd7f9f3272"
 dependencies = [
  "bitflags 2.13.2",
+ "block2 0.6.2",
+ "libc",
  "objc2 0.6.5",
  "objc2-core-foundation",
 ]
@@ -5292,6 +5532,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "pqueue"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a2145d14f09d5fc7fe7134b556146599c2929af5b1f1e3a0ecc9d582a9b85e4d"
+
+[[package]]
 name = "presser"
 version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5904,6 +6150,21 @@ dependencies = [
  "num-traits",
  "serde",
  "smallvec",
+]
+
+[[package]]
+name = "rtrb"
+version = "0.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5974e397833d890f2f74963408e0d4a6cd8eda2f6a445ae06750291b5d7a997e"
+
+[[package]]
+name = "rtree_rs"
+version = "0.1.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7787960e978c1c675fd6b8eb7d56b9c7162aec55c41d368add6f3ff39251b96e"
+dependencies = [
+ "pqueue",
 ]
 
 [[package]]
@@ -6607,6 +6868,69 @@ dependencies = [
 ]
 
 [[package]]
+name = "sim-glass"
+version = "0.1.0"
+source = "git+https://github.com/luofang34/avionics-core?rev=484c02bc0c0181267680a20d54d94697c9bb516c#484c02bc0c0181267680a20d54d94697c9bb516c"
+dependencies = [
+ "indicate-instrument-glyphs",
+ "indicate-instrument-scene",
+ "indicate-instrument-state",
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "sim-glass-link"
+version = "0.1.0"
+source = "git+https://github.com/luofang34/avionics-core?rev=484c02bc0c0181267680a20d54d94697c9bb516c#484c02bc0c0181267680a20d54d94697c9bb516c"
+dependencies = [
+ "postcard",
+ "serde",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
+name = "sim-glass-maps"
+version = "0.1.0"
+source = "git+https://github.com/luofang34/avionics-core?rev=484c02bc0c0181267680a20d54d94697c9bb516c#484c02bc0c0181267680a20d54d94697c9bb516c"
+dependencies = [
+ "glam 0.33.12",
+ "serde_json",
+ "sim-core",
+ "sim-geo",
+ "sim-glass",
+ "sim-glass-view",
+ "sim-maplibre",
+ "sim-navdata",
+ "thiserror 2.0.21",
+ "web-time",
+ "wgpu",
+]
+
+[[package]]
+name = "sim-glass-screen"
+version = "0.1.0"
+source = "git+https://github.com/luofang34/avionics-core?rev=484c02bc0c0181267680a20d54d94697c9bb516c#484c02bc0c0181267680a20d54d94697c9bb516c"
+dependencies = [
+ "sim-glass",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "sim-glass-view"
+version = "0.1.0"
+source = "git+https://github.com/luofang34/avionics-core?rev=484c02bc0c0181267680a20d54d94697c9bb516c#484c02bc0c0181267680a20d54d94697c9bb516c"
+dependencies = [
+ "sim-glass",
+ "sim-indicate",
+ "sim-render",
+ "thiserror 2.0.21",
+ "tracing",
+ "wgpu",
+]
+
+[[package]]
 name = "sim-gnss"
 version = "0.1.0"
 dependencies = [
@@ -7185,6 +7509,276 @@ dependencies = [
 ]
 
 [[package]]
+name = "sim1000"
+version = "0.1.0"
+source = "git+https://github.com/SokolySystems/Sim1000?rev=eb3190f2edd0f7f04b8529f1e2cd6919096984cb#eb3190f2edd0f7f04b8529f1e2cd6919096984cb"
+dependencies = [
+ "avionics-base",
+ "avionics-scales",
+ "glass-instruments",
+ "sim-glass",
+ "sim1000-avionics",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "sim1000-aircraft"
+version = "0.1.0"
+source = "git+https://github.com/SokolySystems/Sim1000?rev=eb3190f2edd0f7f04b8529f1e2cd6919096984cb#eb3190f2edd0f7f04b8529f1e2cd6919096984cb"
+dependencies = [
+ "serde_json",
+ "sha2 0.11.1",
+ "sim-pack",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "sim1000-avionics"
+version = "0.1.0"
+source = "git+https://github.com/SokolySystems/Sim1000?rev=eb3190f2edd0f7f04b8529f1e2cd6919096984cb#eb3190f2edd0f7f04b8529f1e2cd6919096984cb"
+dependencies = [
+ "avionics-base",
+ "avionics-plan",
+ "avionics-scales",
+ "avionics-systems",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "sim1000-cockpit"
+version = "0.1.0"
+source = "git+https://github.com/SokolySystems/Sim1000?rev=eb3190f2edd0f7f04b8529f1e2cd6919096984cb#eb3190f2edd0f7f04b8529f1e2cd6919096984cb"
+dependencies = [
+ "avionics-base",
+ "avionics-variation",
+ "cockpit-link",
+ "cockpit-screen",
+ "sim-glass",
+ "sim-glass-screen",
+ "sim1000",
+ "sim1000-avionics",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
+name = "sim1000-simulate"
+version = "0.1.0"
+source = "git+https://github.com/SokolySystems/Sim1000?rev=eb3190f2edd0f7f04b8529f1e2cd6919096984cb#eb3190f2edd0f7f04b8529f1e2cd6919096984cb"
+dependencies = [
+ "avionics-base",
+ "avionics-simulate",
+ "pollster 0.4.0",
+ "sim-avionics-bay",
+ "sim-avionics-panel",
+ "sim-core",
+ "sim-glass",
+ "sim-glass-screen",
+ "sim-glass-view",
+ "sim-render",
+ "sim1000",
+ "sim1000-avionics",
+ "sim1000-cockpit",
+ "thiserror 2.0.21",
+ "tracing",
+ "wgpu",
+]
+
+[[package]]
+name = "sim3x"
+version = "0.1.0"
+source = "git+https://github.com/luofang34/Sim3X?rev=f871ad15eb613d2f9ca3f1119bbc6eae052a19bf#f871ad15eb613d2f9ca3f1119bbc6eae052a19bf"
+dependencies = [
+ "indicate-instrument-scene",
+ "serde",
+ "sim-glass",
+ "sim3x-avionics",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "sim3x-aircraft"
+version = "0.1.0"
+source = "git+https://github.com/luofang34/Sim3X?rev=f871ad15eb613d2f9ca3f1119bbc6eae052a19bf#f871ad15eb613d2f9ca3f1119bbc6eae052a19bf"
+dependencies = [
+ "avionics-base",
+ "avionics-simulate",
+ "glam 0.33.12",
+ "sim-atmosphere",
+ "sim-avionics-bay",
+ "sim-core",
+ "sim-geo",
+ "sim-indicate",
+ "sim-navaids",
+ "sim-rf",
+ "sim-transponder",
+ "sim3x-avionics",
+ "sim3x-stations",
+ "tracing",
+]
+
+[[package]]
+name = "sim3x-avionics"
+version = "0.1.0"
+source = "git+https://github.com/luofang34/Sim3X?rev=f871ad15eb613d2f9ca3f1119bbc6eae052a19bf#f871ad15eb613d2f9ca3f1119bbc6eae052a19bf"
+dependencies = [
+ "avionics-base",
+ "libm",
+ "serde",
+ "sim3x-lines",
+]
+
+[[package]]
+name = "sim3x-lines"
+version = "0.1.0"
+source = "git+https://github.com/luofang34/Sim3X?rev=f871ad15eb613d2f9ca3f1119bbc6eae052a19bf#f871ad15eb613d2f9ca3f1119bbc6eae052a19bf"
+
+[[package]]
+name = "sim3x-navdata"
+version = "0.1.0"
+source = "git+https://github.com/luofang34/Sim3X?rev=f871ad15eb613d2f9ca3f1119bbc6eae052a19bf#f871ad15eb613d2f9ca3f1119bbc6eae052a19bf"
+dependencies = [
+ "flate2",
+ "flightbag-core",
+ "flightdeck-map",
+ "i_overlay",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "sim-geo",
+ "sim-scenery",
+ "sim3x-avionics",
+ "thiserror 2.0.21",
+ "tracing",
+ "tzf-dist",
+ "tzf-rs",
+ "world-core",
+ "world-geomag",
+]
+
+[[package]]
+name = "sim3x-panel"
+version = "0.1.0"
+source = "git+https://github.com/luofang34/Sim3X?rev=f871ad15eb613d2f9ca3f1119bbc6eae052a19bf#f871ad15eb613d2f9ca3f1119bbc6eae052a19bf"
+dependencies = [
+ "image",
+ "pollster 0.4.0",
+ "serde",
+ "serde_json",
+ "sim-core",
+ "sim-glass",
+ "sim-glass-link",
+ "sim-glass-maps",
+ "sim-glass-view",
+ "sim-render",
+ "sim3x",
+ "sim3x-avionics",
+ "sim3x-navdata",
+ "thiserror 2.0.21",
+ "tracing",
+ "web-time",
+ "wgpu",
+]
+
+[[package]]
+name = "sim3x-simulate"
+version = "0.1.0"
+source = "git+https://github.com/luofang34/Sim3X?rev=f871ad15eb613d2f9ca3f1119bbc6eae052a19bf#f871ad15eb613d2f9ca3f1119bbc6eae052a19bf"
+dependencies = [
+ "pollster 0.4.0",
+ "sim-avionics-bay",
+ "sim-core",
+ "sim-geo",
+ "sim-glass",
+ "sim-glass-link",
+ "sim-glass-maps",
+ "sim-render",
+ "sim3x-aircraft",
+ "sim3x-avionics",
+ "sim3x-navdata",
+ "sim3x-panel",
+ "sim3x-speaker",
+ "simulate-app",
+ "thiserror 2.0.21",
+ "tracing",
+ "wasm-bindgen-futures",
+ "wgpu",
+]
+
+[[package]]
+name = "sim3x-sound"
+version = "0.1.0"
+source = "git+https://github.com/luofang34/Sim3X?rev=f871ad15eb613d2f9ca3f1119bbc6eae052a19bf#f871ad15eb613d2f9ca3f1119bbc6eae052a19bf"
+dependencies = [
+ "libm",
+ "sim3x-avionics",
+]
+
+[[package]]
+name = "sim3x-speaker"
+version = "0.1.0"
+source = "git+https://github.com/luofang34/Sim3X?rev=f871ad15eb613d2f9ca3f1119bbc6eae052a19bf#f871ad15eb613d2f9ca3f1119bbc6eae052a19bf"
+dependencies = [
+ "cpal",
+ "dasp_sample",
+ "rtrb",
+ "sim3x-avionics",
+ "sim3x-sound",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
+name = "sim3x-stations"
+version = "0.1.0"
+source = "git+https://github.com/luofang34/Sim3X?rev=f871ad15eb613d2f9ca3f1119bbc6eae052a19bf#f871ad15eb613d2f9ca3f1119bbc6eae052a19bf"
+dependencies = [
+ "sim3x-avionics",
+]
+
+[[package]]
+name = "sim5000"
+version = "0.1.0"
+source = "git+https://github.com/luofang34/Sim5000?rev=bccb88a6f63367aa880129fce5056f1460eae1e8#bccb88a6f63367aa880129fce5056f1460eae1e8"
+dependencies = [
+ "avionics-base",
+ "sim-glass",
+ "sim5000-avionics",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "sim5000-avionics"
+version = "0.1.0"
+source = "git+https://github.com/luofang34/Sim5000?rev=bccb88a6f63367aa880129fce5056f1460eae1e8#bccb88a6f63367aa880129fce5056f1460eae1e8"
+dependencies = [
+ "avionics-base",
+ "avionics-systems",
+]
+
+[[package]]
+name = "sim5000-simulate"
+version = "0.1.0"
+source = "git+https://github.com/luofang34/Sim5000?rev=bccb88a6f63367aa880129fce5056f1460eae1e8#bccb88a6f63367aa880129fce5056f1460eae1e8"
+dependencies = [
+ "avionics-base",
+ "avionics-simulate",
+ "pollster 0.4.0",
+ "sim-avionics-bay",
+ "sim-avionics-panel",
+ "sim-core",
+ "sim-glass",
+ "sim-glass-screen",
+ "sim-glass-view",
+ "sim-render",
+ "sim5000",
+ "sim5000-avionics",
+ "thiserror 2.0.21",
+ "tracing",
+ "wgpu",
+]
+
+[[package]]
 name = "simba"
 version = "0.10.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7217,6 +7811,20 @@ name = "simdutf8"
 version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e3a9fe34e3e7a50316060351f37187a3f546bce95496156754b601a5fa71b76e"
+
+[[package]]
+name = "simulate"
+version = "0.1.0"
+dependencies = [
+ "sim-core",
+ "sim1000-aircraft",
+ "sim1000-simulate",
+ "sim3x-simulate",
+ "sim5000-simulate",
+ "simulate-app",
+ "tempfile",
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "simulate-app"
@@ -8044,6 +8652,22 @@ name = "typenum"
 version = "1.20.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20"
+
+[[package]]
+name = "tzf-dist"
+version = "0.0.2026-f-fix1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6b92f19933440988bf380b11c2bf097c11d26e8dd4ffc145a2f4b2600f193859"
+
+[[package]]
+name = "tzf-rs"
+version = "2.3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f20ad5b1f4e2eb44bdae960464f345b5890d3b0963bd3cfca0250de7eac9e3f2"
+dependencies = [
+ "geometry-rs",
+ "rustc-hash 2.1.3",
+]
 
 [[package]]
 name = "uncased"

@@ -2,7 +2,10 @@
 
 use indicate_instrument_scene::HAlign;
 
-use super::{ADVANCE_PER_SIZE, HubView, MenuStatus, Palette, VEHICLE_ROWS, WidgetId, WidgetStyle};
+use super::word_wrap::wrap_words;
+use super::{
+    ADVANCE_PER_SIZE, HubView, MenuStatus, Palette, VEHICLE_ROWS, WidgetId, WidgetStyle, fit_chars,
+};
 use crate::controls::{CONTROLS, control_title, control_value};
 use crate::esc_menu::EscMenu;
 use crate::esc_menu::catalog::{HubCatalog, VehicleDescriptor, mode_label};
@@ -10,6 +13,8 @@ use crate::vehicles::FreeFlightVehicle;
 
 const LIST_W: f32 = 380.0;
 const ROW_H: f32 = 52.0;
+/// Line height of what is said about missing aircraft.
+const MISSING_LINE_H: f32 = 13.0;
 const PREVIEW_H: f32 = 304.0;
 const APPLY_W: f32 = 240.0;
 const CHIP_H: f32 = 34.0;
@@ -213,6 +218,20 @@ fn registry(
         let track = [x + LIST_W - 4.0, top, 3.0, h - 18.0];
         let fraction = menu.vehicle_scroll() as f64 / (count - VEHICLE_ROWS) as f64;
         view.bar(track, fraction, false, Palette::HINT);
+    }
+    let below = top + 4.0 + VEHICLE_ROWS as f32 * ROW_H;
+    missing_aircraft(view, status, [x + 14.0, below, y + h - below]);
+}
+
+/// Which aircraft could not be brought and why, in the `room` under the rows.
+fn missing_aircraft(view: &mut HubView, status: &MenuStatus, [x, y, room]: [f32; 3]) {
+    let width = LIST_W - 28.0;
+    let words = status.hangar.missing.join("  ");
+    let lines = wrap_words(&words, fit_chars(width, 9.5));
+    let fitting = (room / MISSING_LINE_H).max(0.0) as usize;
+    for (i, line) in lines.iter().take(fitting).enumerate() {
+        let at = [x, y + (i as f32 + 0.5) * MISSING_LINE_H];
+        view.text_fit(at, 9.5, Palette::WARN, width, line);
     }
 }
 

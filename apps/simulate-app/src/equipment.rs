@@ -24,6 +24,7 @@ pub struct Equipment {
     systems: SystemsMakers,
     package_dirs: Vec<PathBuf>,
     options: Vec<&'static str>,
+    missing: Vec<String>,
 }
 
 /// What a program installs, taken apart for those who install it.
@@ -36,6 +37,8 @@ pub(crate) struct Parts {
     pub(crate) systems: SystemsMakers,
     /// The folders of aircraft packages the program brings.
     pub(crate) package_dirs: Vec<PathBuf>,
+    /// Which aircraft the program could not bring, and why.
+    pub(crate) missing: Vec<String>,
 }
 
 impl Equipment {
@@ -66,6 +69,14 @@ impl Equipment {
         self
     }
 
+    /// Has the hangar say `what`: which aircraft the program was to bring but could not, and
+    /// why.
+    #[must_use]
+    pub fn with_missing_aircraft(mut self, what: String) -> Self {
+        self.missing.push(what);
+        self
+    }
+
     /// Has the simulator pass over the command-line option `name`, such as `--volume`, and
     /// the value after it: the program reads them itself.
     #[must_use]
@@ -81,6 +92,7 @@ impl Equipment {
             panels: self.panels,
             systems: self.systems,
             package_dirs: self.package_dirs,
+            missing: self.missing,
         }
     }
 

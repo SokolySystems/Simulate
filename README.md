@@ -32,13 +32,20 @@ Then run the commands in this README and in the book in Git Bash.
 ## Quick start
 
 ```sh
-cargo run -p simulate-app --release                      # desktop cockpit
+cargo run -p simulate --release                          # desktop cockpit, with avionics
+cargo run -p simulate-app --release                      # the same without them, quicker to build
 SIMULATE_OFFLINE_SCENERY=1 cargo run -p simulate-app --release   # no network
 cargo run --release -p ironbird -- --mode tier0-c172 --duration-s 30   # headless Aviate loop
 cargo run --release -p link-replay -- --preset zaragoza --duration-s 60   # native link flight
 cargo run --locked -p sim-airspace --example airspace     # offline NY/NJ pad experiment
 (cd apps/simulate-app && trunk serve --release)          # browser
 ```
+
+`simulate` is `simulate-app` with the avionics of
+[Sim1000](https://github.com/SokolySystems/Sim1000),
+[Sim3X](https://github.com/luofang34/Sim3X) and
+[Sim5000](https://github.com/luofang34/Sim5000) installed. The hangar in the Flight Hub
+names them beside the aircraft that has them. It takes the same options.
 
 Press `Esc` in the cockpit to open the Flight Hub. There you can pick an
 aircraft, an aerodrome, a scenario, and your controls, and rewind the flight.
@@ -135,6 +142,7 @@ key clips to `SIMULATE_FLOCK_CLIP_DIR`, or to the system's temporary folder if t
 | `ironbird` | `apps/ironbird` | Headless XIL, calibration, and design-estimation runner |
 | `link-replay` | `apps/link-replay` | Native headless simulation-link runner with persistent tile cache, offscreen wgpu terrain camera, and NEES/RNP telemetry recorder |
 | `nav-trial` | `apps/nav-trial` | Headless route navigation trial: Navigate's filter scored per sensor set |
+| `simulate` | `apps/simulate` | The desktop cockpit with the avionics of Sim1000, Sim3X and Sim5000 in their aircraft |
 | `simulate-app` | `apps/simulate-app` | Interactive cockpit for desktop and browser |
 | `wargame-harness` | `apps/wargame-harness` | Pure-Rust OMS VCRM checker, hardware-fabric benchmark, and multi-branch deterministic rollout harness |
 

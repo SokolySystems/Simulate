@@ -317,6 +317,8 @@ pub struct HangarStatus {
     pub livery_name: Option<String>,
     /// What the avionics installed in each airframe of the catalog are called, in its order.
     pub avionics: Vec<Option<String>>,
+    /// Which aircraft the program could not bring, and why.
+    pub missing: Vec<String>,
 }
 
 /// Current values for the cockpit controls.

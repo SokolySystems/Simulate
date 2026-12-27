@@ -11,7 +11,7 @@ cd "$repo_root"
 ./scripts/check-architecture.sh
 
 build_native() {
-    cargo build --release -p simulate-app
+    cargo build --release -p simulate
     case "$(uname -s)" in
         MINGW* | MSYS* | CYGWIN*)
             python3 scripts/fetch-dxc.py "${CARGO_TARGET_DIR:-target}/release"

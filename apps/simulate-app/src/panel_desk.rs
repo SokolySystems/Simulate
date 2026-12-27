@@ -29,6 +29,8 @@ pub(crate) struct PanelDesk {
     route: RouteExchange,
     /// When the traffic receiver last reported.
     heard: Option<SimInstant>,
+    /// Which aircraft the program could not bring, and why.
+    missing: Vec<String>,
 }
 
 impl PanelDesk {
@@ -42,8 +44,14 @@ impl PanelDesk {
         flight.equip(parts.makers)?;
         Ok(Self {
             waiting: InstalledPanels::new(parts.panels),
+            missing: parts.missing,
             ..Self::default()
         })
+    }
+
+    /// Which aircraft the program could not bring, and why.
+    pub(crate) fn missing_aircraft(&self) -> &[String] {
+        &self.missing
     }
 
     /// The panels, for the cockpit they are drawn in.
