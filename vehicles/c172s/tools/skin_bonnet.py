@@ -44,11 +44,10 @@ def normal(p):
 
 
 def dress(p, n):
-    """Hold the machined lips of both end joints and the port inspection door."""
+    """Hold both end joints. Use one loft through the inspection cover."""
     x, y, z = (1000*p).T
     u = abs(x)-z
     side = ease((350-u)/100)
-    side *= 1-ease((u-143)/48)*ease((1330-y)/180)
     w = side*ease((y-1024)/41)*ease((1885-y)/105)
     if not w.any():
         return
@@ -74,11 +73,38 @@ class Deck:
 def install(assembly):
     """Cut the formed sheet once, with a common rolled return on the fixed side."""
     from skin_features import oil_button, survey
+    from skin_mesh import stud
     from skin_nose import latch
 
     shell = assembly.meshes["Airframe/NoseCowlingWhite"]
     for p, n in zip(shell.points, shell.normals):
         dress(p, n)
+    # The oval and both of its seal returns follow the same chart,
+    # even across the top corner of the cover. Keep the seal normals.
+    for path in ("ServiceDoor", "DoorSeal"):
+        fitting = assembly.meshes["Airframe/CowlHardware/"+path]
+        for p,n in zip(fitting.points, fitting.normals):
+            if path == "ServiceDoor":
+                dress(p, n)
+            else:
+                x,y,z = p.T
+                cut = (x<-.465)&(y>1.024)&(y<1.20)&(z>.116)
+                if cut.any():
+                    q = p[cut]
+                    dress(q, n[cut])
+                    p[cut] = q
+    # The screw heads are rigid. Translate each stack by its
+    # seating displacement, keeping the countersink and drive concentric.
+    screws = assembly.meshes["Airframe/CowlHardware/Fasteners"]
+    pieces = np.vstack(screws.points)
+    for stack in pieces.reshape(-1, 146, 3):
+        centre = stack.mean(0, keepdims=True)
+        x, y, z = centre[0]
+        if x < -.465 and 1.024 < y < 1.20 and z > .116:
+            q = centre.copy()
+            dress(q, normal(q))
+            stack += q-centre
+    screws.points = list(np.split(pieces,np.cumsum(list(map(len,screws.points)))[:-1]))
     # The survey locates the rim in plan. Only the crown supplies heights.
     xy = np.array(DESIGN["rim_mm"])*.001
     forward = unit(np.roll(xy,-1,axis=0)-xy)
@@ -113,6 +139,10 @@ def install(assembly):
                                                field[-1,:0:-1],field[:0:-1,0]))
     radii = [r for _, kind, r, _ in survey().values() if kind == "button"]
     host = Cast(shell, 2)
+    # Only the final triangulated deck gives a flush seat in 0459.
+    for uv, kind, radius, xy in survey().values():
+        if xy and kind == "screw":
+            stud(screws, *host.seat(uv, 1), radius)
     for uv, radius in zip(DESIGN["seats_mm"], radii, strict=True):
         oil_button(part, host, np.array(uv)*.001, radius)
     latch(leaf, Cast(lid, 2), np.asarray(DESIGN["centre_mm"])*.001)

@@ -183,23 +183,35 @@ def floor_outlet(part, side):
         folds.append(PEDAL + .001 * np.vstack([loop, loop[::-1] + side * 3 * X])[::side])
     part("Carpet").brow(folds, hard_sides=True)
     if side < 0:
-        edge = PEDAL + np.array([[-407, 357, -498], [-410, 425, -508], [-411, 544, -515],
-                         [-411, 592, -525], [-407, 639, -517], [-402, 744, -508]]) * .001
-        part("Carpet", "CarpetReturn").loft([
-            [p, p - .012 * X, p - .012 * X - .048 * Z, p + .023 * X - .067 * Z][::-1]
-            for p in edge])
-        part("Carpet", "CarpetWelt").sweep(edge, .0018, X, 8)
+        # The end wraps behind the pocket instead of stopping in a
+        # square cut through the visible pile. Bind the foot as well.
+        edge = .001*np.array([[-443, 405, -347], [-426, 419, -329], [-414, 431, -324],
+                              [-410, 446, -323], [-410, 503, -321], [-411, 622, -334],
+                              [-411, 670, -344], [-407, 717, -336], [-402, 822, -327]])
+        rolls = []
+        for p in edge:
+            heel = p + .007*X - .392*Z - p[2]*Z
+            rolls.append([p-.008*X, heel-.010*X-.010*Z, heel+.012*X-.009*Z,
+                          heel+.007*X+.002*Z, heel, p-.026*Z+.004*X, p])
+        part("Carpet", "CarpetReturn").loft([row[::-1] for row in rolls])
+        welt = part("Binding", "CarpetWelt")
+        welt.sweep(edge, .0023, X, 7)
+        welt.sweep(np.array(rolls)[:5, 4], .0038, X, 7)
+        welt.bar(edge[2]+.002*X, rolls[2][4], .0038, 8)
         # Loose fibres above the exposed lip in 0406. The return
         # behind the card is fully buried once the two hems meet.
         rng = np.random.default_rng(4018)
         for _ in range(17):
-            k = rng.integers(0, 3)
-            p = edge[k] + rng.random()*(edge[k+1]-edge[k]) + .001*Z
+            k = rng.integers(1, 5)
+            p = edge[k] + rng.random()*(edge[k+1]-edge[k]) + .003*X+.001*Z
             v = rng.uniform(-.021, .021)*Y
             h = rng.uniform(.002, .012)*Z
             part("Slub", "Fray").sweep([p, p+.001*X+v+h,
                 p+.003*X+1.5*v+.52*h, p+.004*X+1.95*v-.003*Z], .00024, X, 4)
-        retaining_screw(part, edge[0] + .011 * Y - .025 * Z + .008 * X, X, .004, seated=True)
+        for p in (np.array([-.414, .429, -.332]), np.array([-.404, .451, -.348])):
+            n = unit(X-.36*Y+.15*Z)
+            part("SatinNickel", "HemCups").bar(p-.005*n, p, .0067, 12)
+            retaining_screw(part, p, n, .0045, seated=True)
 
 
 def extinguisher(assembly):
@@ -221,6 +233,7 @@ def extinguisher(assembly):
                                   (-.0205, .0337)], 32, True)
     cradle(part, c, along, radial)
     bottle_print(assembly, c, along, radial)
+    gauge_print(assembly, tray + [-.00503, .14725, -.51319])
     bottle_symbols(part, c, along, radial)
     discharge_head(part, tray + [-.00473, .14655, -.54339], c, along, radial)
 
@@ -319,16 +332,25 @@ def discharge_head(part, valve, c, along, radial):
                                      (.010, .015)], 28, True)
     end = valve - .0388 * X + .010 * Y + .004 * Z
     part("Retainer").bar(end + .002 * X, end - .001 * X, .0069, 16)
-    for t in np.linspace(-2.6, 2.6, 18):
+    for t in (-.2, 1.07, 2.78):
         r = np.cos(t) * X + np.sin(t) * Y
         part("Ivory").bar(gauge + .0091 * Z + .011 * r, gauge + .0091 * Z + .013 * r, .00036, 5)
+    part("ScaleGreen").sweep([gauge + .0092 * Z + .0114 * (np.cos(t)*X + np.sin(t)*Y)
+                              for t in np.linspace(.89, 1.24, 5)], .00066, Z, 6)
     part("Brass").revolve(gauge, Z, [(.009, .014), (.010, .014), (.010, .013),
                                      (.009, .013)], 24, True)
     part("Brass").bar(gauge + .009 * Z, gauge + .010 * Z, .006)
     part("Selector").bar(gauge + .010 * Z, gauge + .010 * Z + .006 * X + .011 * Y, .0007, 7)
-    part("Retainer").sweep(smooth_curve([valve + .0249 * X + .0316 * Z + .0006 * Y,
-        valve + .035 * X + .029 * Z + .008 * Y, valve + .025 * X + .031 * Y,
-        valve + .019 * X + .024 * Y], 16), .001, Z, 7)
+    # Safety wire loops back into the lever eye. Keep the crimp at
+    # the first bend and the red witness strip beside the nozzle.
+    wire = smooth_curve([valve + .0249*X + .0316*Z + .0006*Y,
+        valve + .035*X + .029*Z + .008*Y, valve + .033*X + .022*Y + .020*Z,
+        valve + .022*X + .024*Y + .009*Z], 16)
+    part("Retainer").sweep(wire, .001, Z, 7)
+    part("Retainer").sweep(wire-.0017*X+.001*Y, .00069, Z, 5)
+    part("Alloy").bar(wire[0]-.003*Z, wire[0]+.002*Z, .0028, 10)
+    part("Red", "SealTab").box(end-.004*X-.007*Y, (.010,.002,.003), .0004, 1)
+    part("Ivory").bar(end-.006*X-.008*Y-.0015*Z, end-.002*X-.008*Y+.0015*Z, .0006, 5)
     # The cast handle flares around the pivot and bends away from the shell.
     grip = (
         (-.0117, .027, .0025, .013, .010), (-.010, .027, .005, .016, .012),
@@ -372,13 +394,34 @@ def bottle_print(assembly, c, along, up):
             angle = (col - 8) * .127 - .07
             radial = np.cos(angle) * up - np.sin(angle) * X
             points.append(c + .0356 * radial + (.032 - .023 * i - .018 * edge) * along)
-            uv.append((col / 16, 1 - edge))
+            uv.append((1 - col / 16, edge))
         for col in range(16):
             a, b, d, e = (order.index(pair) for pair in
                           ((col, 0), (col + 1, 0), (col + 1, 1), (col, 1)))
             faces.extend([(a, b, d), (a, d, e)])
         assembly.meshes[path].add(points, faces)
         assembly.uvs[path] = uv
+
+
+def gauge_print(assembly, center):
+    """Three curved scales on the pressure gauge, printed between the boss and ticks."""
+    for j, (text, start, span, radius) in enumerate((
+            ("DRY CHEMICAL ONLY", -1.67, 2.35, .0116),
+            ("RECHARGE", 2.04, 1.39, .0089), ("OVERCHARGE", .12, 1.48, .0089))):
+        path = f"Cabin/Extinguisher/GaugeMark{j}"
+        assembly.metadata[path] = "GaugeInk", "display_surface", (), text
+        order = [(0,0),(12,0),(12,1),(0,1)] + [(i,k) for i in range(1,12) for k in range(2)]
+        points = []
+        for i, k in order:
+            t = start - span*(i/12.-.5)
+            r = radius + (.5-k)*.00195
+            points.append(center + .00958*Z + r*(np.cos(t)*X + np.sin(t)*Y))
+        faces = []
+        for i in range(12):
+            a,b,d,e = (order.index(q) for q in ((i,0),(i+1,0),(i+1,1),(i,1)))
+            faces.extend([(a,d,b),(a,e,d)])
+        assembly.meshes[path].add(points, faces)
+        assembly.uvs[path] = [(i/12., k) for i,k in order]
 
 
 def bead(part, p, q, radius):
@@ -392,23 +435,41 @@ def bead(part, p, q, radius):
 
 def firewall_looms(part):
     """0406, paired insulated runs tucked behind the down hose at the side return."""
-    # The white chafe plate laps the sidewall. The inboard clamp is at the
-    # firewall. Keep the two runs off the spiral reinforcement on the duct.
-    part("Insulation", "ChafePlate").box(
-        (-.432, .873, .082), (.005, .158, .075), .002, 1)
-    route = np.array([[-431, 852, 32], [-421, 886, 49], [-410, 932, 66],
-                      [-388, 961, 78], [-348, 979, 94], [-307, 997, 109]])
-    for lift, material in ((0, "BrownSteel"), (7, "Oxide")):
-        part(material, "FirewallLoom").sweep(.001*(route+lift*Z), .0036, Z, 8)
-    for a, b in ((1, 2), (4, 5)):
-        p = .001*(route[a]+3.5*Z)
-        part("Oxide", "LoomTie").bar(p, p+.006*unit(route[b]-route[a]), .008, 9)
-    # White lacing loops around the upper loom, visible above the elbow.
-    for n in range(5):
-        offset = .0029*n
-        feed = [[-.438, .806, .128], [-.429, .823, .056], [-.422, .857, .038],
-                [-.425, .894, .087], [-.417, .930, .105]]
-        part("Ivory", "PanelFeed").sweep(np.array(feed) + offset*X, .00155, X, 6)
+    # Brown harness below the white lacing. Clamps enclose the
+    # conductors, with a separate band near each side of the link.
+    route = .001*np.array([[-451, 868, 28], [-428, 914, 47], [-399, 945, 72],
+                           [-380, 956, 79], [-336, 962, 94], [-307, 962, 99],
+                           [-282, 966, 106], [-245, 970, 118]])
+    for lift, material in ((-4, "BrownSteel"), (0, "Oxide"), (4, "BrownSteel")):
+        part(material, "FirewallLoom").sweep(route + .001*lift*Z, .00225, Z, 6)
+    for a in (3, 4, 6):
+        p = route[a]
+        part("HardRubber", "LoomTie").bar(p, p+.004*unit(route[a+1]-p), .0067, 8)
+    feed = .001*np.array([[-445, 790, 15], [-447, 799, 30], [-445, 811, 47],
+                          [-439, 818, 64], [-413, 822, 82], [-392, 841, 114]])
+    for n in range(-4, 5):
+        fan = (.0025*X-.0021*Z+.0006*Y)*n
+        wires = feed + np.outer([.36, .73, 1., 1., 1., 1.], fan)
+        part("Ivory", "PanelFeed").sweep(wires, .00178, Y, 5)
+    sleeve = part("Cadmium", "FeedSleeve")
+    sleeve.bar(feed[0]-.017*Z, feed[0]+.006*Z, .0065, 12)
+    sleeve.bar(feed[0]-.016*Z, feed[0]-.016*Z-.023*X+.009*Y, .006, 10)
+    for a in (2, 4):
+        p = feed[a]
+        part("HardRubber", "TieWrap").bar(p, p+.004*unit(feed[a+1]-p), .015, 9)
+    # The lighter pair sits above the loom before passing under the
+    # large hose. A cinch wraps the outboard bend of the smaller hose.
+    pair = .001*np.array([[-446, 854, 29], [-432, 877, 44], [-414, 900, 61],
+                           [-401, 919, 73], [-389, 946, 82], [-380, 956, 79]])
+    for z in (0., .003):
+        part("Sleeve", "LoomPair").sweep(pair + z*Z, .00165, Z, 6)
+    sleeve.revolve((-.430, .911, .009), unit(X+1.65*Y-.44*Z), [
+        (-.003,.022), (-.003,.024), (.003,.024), (.003,.022)], 18, True)
+    # Faint inspection ruling on the foil, with a break at the seam.
+    for x in (-.352, -.208):
+        for z, width in ((.11,.012),(.105,.009),(.102,.011),(.063,.015),(.059,.009)):
+            p = np.array([x, .9964, z])
+            part("LinkGrey", "FoilMarks").bar(p, p+width*X-.0009*Z, .00032, 4)
 
 
 def scissor(part, hub):
@@ -454,12 +515,12 @@ def linkage(part):
     rng = np.random.default_rng(406)
     rim = []
     for x in np.linspace(-.440, -.006, 65):
-        z = -.155 + .0015 * np.sin(82 * x) + rng.uniform(-.0028, .0028)
-        rim.append([(x, .956, z + .008), (x, .943, z + .005), (x, .947, z - .007), (x, .959, z - .005)])
+        z = -.152 + .0025 * np.sin(82 * x) + rng.uniform(-.0048, .0048)
+        rim.append([(x, .956, z + .011), (x, .943, z + .008), (x, .947, z - .009), (x, .959, z - .005)])
     part("Insulation", "FoamEdge").loft(FIRE + rim)
-    for x in (-.412, -.150, -.054):
-        part("Alloy", "Channels").box(FIRE + (x, .948, -.141), (.024, .009, .121), .003, 2)
-        retaining_screw(part, FIRE + (x, .943, -.186), -Y, .003, seated=True)
+    for x in (-.412, -.148):
+        part("Alloy", "Channels").box(FIRE + (x, .948, -.082), (.024, .009, .106), .003, 2)
+        retaining_screw(part, FIRE + (x, .943, -.128), -Y, .003, seated=True)
     for x in (-.368, -.228, -.074):
         base = FIRE + [x, .950, -.147]
         part("LinkGrey").box(base+.004*Z, (.088, .012, .006), .002, 2)
@@ -620,8 +681,10 @@ def thresholds(part, fixings, side, rim):
         fixings("Alloy", "Bevels").revolve(bore, Z,
             [(.00023,.00325),(.00062,.00265),(.00045,.00225)], 9, seated=True)
         fixings("AnodizedBlack", "Bores").bar(bore, bore+.00050*Z, .00232, 9)
-    part("Binding", "Welt").bar([side*.475,a,z+.005],[side*.475,b,z+.005],.0038,12)
-    part("DoorTrim", "WeltStitch").bar([side*.478,a,z+.007],[side*.478,b,z+.007],.00085,7)
+    edge = np.array([(side*x,y,z+.005) for y,x in
+                     ((a,.475),(-.115,.475),(-.025,.471),(.097,.470), (b,.471))])
+    part("Binding", "Welt").sweep(edge, .0038, Z, 10)
+    part("DoorTrim", "WeltStitch").sweep(edge+.003*side*X+.002*Z, .00085, Z, 6)
     section(part("Carpet", "SillRiser"), [[(side*x,y,h) for x,h in (
         (.482,z-.005),(.477,z+.006),(.467,z-.001),(.438,installed_carpet(y)+.005),
         (.423,installed_carpet(y)-.002),(.44,installed_carpet(y)-.009))] for y in (a,b)])
@@ -799,4 +862,4 @@ def structure(assembly):
             y, w, z = np.array(a) + t * (np.array(b) - a)
             for side in ((-1, 1) if offset else (0,)):
                 center = np.array([side * w * offset, y, z])
-                boards.bar(center, center + .00065 * up, .044, 12)
+                boards.bar(center, center + .00065 * up, .044, 8)

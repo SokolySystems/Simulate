@@ -85,7 +85,8 @@ def _tailplane(x, y, z, part="tail"):
         "Elevator", "Bushing", "Clevis", "TorqueTube", "RootRing", "RootSeat",
         "RootBush", "RootSleeve", "BearingShield", "RootLink", "RootPivot",
         "RootBolts", "RootLug", "RootCollar", "PocketHanger", "Bond",
-        "WebReturn", "InnerWebReturn", "InnerHeel", "BracketRivets", "SparWell", "WellLiner", "SparBolts", "HangerBolts", "HingeNut", "HingeRace", "BronzeRace", "KnuckleStain",
+        "WebReturn", "InnerWebReturn", "InnerHeel", "BracketRivets", "SparWell",
+        "MiddleDoubler", "WellLiner", "SparBolts", "HangerBolts", "HingeNut", "HingeRace", "BronzeRace", "KnuckleStain",
         "SocketHeel", "HeelBolts", "PinEnd", "BrakeSteel", "Brushed", "Fasteners")
     horn = .024*_blend(a,1.32,1.54)*_blend(run,.035,.14)
     aft = _blend(run,-.06,-.235)

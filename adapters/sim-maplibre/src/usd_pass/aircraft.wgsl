@@ -327,6 +327,20 @@ fn shade(in: VertexOut, front: bool, printed: Surface, eye: vec3<f32>) -> vec3<f
             * (1.0 - roughness);
         reflected = mix(reflected, mix(0.5 * lining / PI, reflected, 0.6 * window), draw.sun.w);
     }
+    // Polished control sleeves resolve the dark floor, fascia and
+    // upper trim separately. The baked irradiance averages these into
+    // one pale lining. Restrict the directional occlusion to the turned
+    // metal finish and soften the sill reflection with the surface lobe.
+    if (draw.detail.x == -f32(RELIEF_HANDLED) && abs(draw.params.z - 0.006) < 0.00001 && metallic > 0.45) {
+        let up = normalize(draw.enu_from_part[2].xyz);
+        let fore = normalize(draw.enu_from_part[1].xyz);
+        let elevation = dot(up, mirrored);
+        let spread = 0.04 + 0.76 * roughness;
+        let sill = smoothstep(-0.14 - spread, -0.14 + spread, elevation);
+        let brow = smoothstep(0.48 - spread, 0.48 + spread, elevation);
+        let wall = 1.0 - smoothstep(0.18, 0.54, dot(fore, mirrored));
+        reflected *= 0.19 + wall * (0.18 * sill + 0.75 * (sill - brow));
+    }
     // Fresnel of a rough surface's reflection of its surroundings (Fdez-Aguera's fit).
     let env_f = f0 + (max(vec3<f32>(1.0 - roughness), f0) - f0) * pow(1.0 - n_dot_v, 5.0);
     // Baked occlusion shuts out sky and ground light, less in a pale recess than a dark

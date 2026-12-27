@@ -390,7 +390,7 @@ def caliper(fixed, axis):
     # The heat shield projects ahead of the disc in 0430. Its rolled edge is
     # eccentric, the axle hole stays concentric. Offsets and radii in metres.
     u, v, _ = frame(axis)
-    c, s = circle(72)
+    c, s = circle(56)
     rim = np.outer(c, u) + np.outer(s, v)
     section = ((.107, .031, 0.), (.107, .139, .0155), (.108, .140, .0155),
                (.109, .139, .0155), (.109, .031, 0.))
@@ -409,7 +409,9 @@ def caliper(fixed, axis):
     fixed("Brushed").bar(banjo - 0.004 * Z, banjo + 0.012 * Z, 0.0065, 10)
     fixed("Forging").bar(banjo - 0.002 * Y, banjo + 0.019 * Y, 0.006, 6)
     # Short ferrules and a saddle clamp on the elbow in 0430.
-    fixed("Brushed").bar(banjo-.009*Y, banjo+.003*Y, .0067, 6)
+    fixed("Brushed").bar(banjo-.009*Y, banjo+.003*Y, .0078, 6)
+    fixed("AxleSteel","CompressionNut").bar(banjo+.012*Y, banjo+.023*Y, .0082, 6)
+    fixed("Brushed").bar(banjo+.023*Y, banjo+.027*Y, .006, 10)
     fixed("Oxide").bar(banjo-.014*Y, banjo-.009*Y, .0055, 8)
     fixed("Oxide").box(.156*axis-.045*Y+.026*Z, (.009,.012,.013), .002, 2)
     fixed("Oxide").sweep(catmull_rom([

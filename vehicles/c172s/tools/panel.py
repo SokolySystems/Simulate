@@ -210,18 +210,15 @@ def deck_fittings(part):
     def on_deck(x, y, dz):
         return np.array([x, y, .001*coaming.height(1000*x, 1000*y)+dz])
 
-    port_seat, port_normal = coaming.turn(part)
-    seam = coaming.curve(coaming.SCREWS, 6)
-    part("HardRubber").sweep([on_deck(x*.001, (y+8)*.001, .0007)
-                              for x, y, _ in seam], .0012, Y, 6)
-    for i, (x, y, _) in enumerate(coaming.SCREWS):
-        if i == 0:
-            n = port_normal
-            p = port_seat + .00045*n
-        else:
-            p = on_deck(.001*x, .001*y, .0007)
-            slope = (coaming.height(x+1, y) - coaming.height(x-1, y))/2
-            n = (Z - slope * X) / np.hypot(1., slope)
+    coaming.turn(part)
+    seam = coaming.curve([(-511,657,395), (-499,676,402), *coaming.SCREWS], 6)
+    part("HardRubber").sweep([.001*np.array([x, y+6, z+1.1]) if x < -382 else
+                              on_deck(x*.001, (y+8)*.001, .0007)
+                              for x, y, z in seam], .00145, Y, 6)
+    for x, y, _ in coaming.SCREWS:
+        p = on_deck(.001*x, .001*y, .0013 if x < -400 else .0007)
+        slope = (coaming.height(x+1, y) - coaming.height(x-1, y))/2
+        n = (Z - slope * X) / np.hypot(1., slope)
         part("Washer").revolve(p, n, [(-.003, .0054), (.0006, .0057),
                                       (.0016, .0048), (.0016, .0031), (0, .0027)], 18, True)
         retaining_screw(part, p + .0005 * n, n, .0031, seated=True)
@@ -282,12 +279,14 @@ def demister(part, side):
             return np.array([x, y, .001*coaming.height(1000*x, 1000*y)+dz])
         # The port aperture bridges the falling plenum. Locate the
         # embossing from the fixed bead without touching the glass.
-        x = -.242 + u
+        x = -.234 + u
         lip = .001*coaming.retainer(1000*x)
-        return lip - coaming.DECK + (v-.015)*Y + (dz-.0007+.14*v)*Z
+        y = .878 + .014*u + v
+        z = .001*coaming.deck_top(1000*lip, 1000*y, coaming.deck_back(1000*x))
+        return np.array([x, y, z+dz+.00035]) - coaming.DECK
 
     loops = []
-    half = .062 if side > 0 else .073
+    half = .062 if side > 0 else .0795
     for u in np.linspace(-half, half, 22):
         width = .022 * np.sqrt(1 - (max(0., abs(u) - half + .009) / .0091)**2)
         depth = .003 if side > 0 else .024
@@ -297,8 +296,8 @@ def demister(part, side):
     span = .047 if side > 0 else .061
     part("BluedSteel").sweep([land(u, .002, .002) for u in np.linspace(-span, span, 14)],
                               .0016, Z, 8)
-    posts = (-.035, .037) if side > 0 else (-.045, .031)
-    offset = -.007 if side > 0 else .001
+    posts = (-.035, .037) if side > 0 else (-.049, .037)
+    offset = -.007 if side > 0 else .004
     ends = [land(u, offset, .010) for u in posts]
     part("BluedSteel").bar(*ends, .0018, 10)
     for u in posts:

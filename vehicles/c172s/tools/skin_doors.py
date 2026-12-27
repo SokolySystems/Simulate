@@ -162,7 +162,15 @@ def front(assembly, glass, wall, blank, side):
     grid(leaf("Enamel","EntryFold"),[edge-.003*n,back],side<0,True)
     grid(leaf("Enamel","EntryFlange"),[back,.38*back+.62*throat+.004*n],side<0,True)
     frame = loop(FRAME,(68,71,72,79))
-    window = form(inset(frame,18),side)
+    def reveal(d,h=0):
+        p = form(inset(frame,d),side,-h)
+        if side > 0 and d > 2:
+            # Inner return seen in 0399, 0403 and 0405. Hold the
+            # outer pressing, both tangent ends and the straight header.
+            t = np.interp(np.arange(10), [0,4,9], [0.,1.,0.])
+            p[:10,1:] += t[:,None]**2*(3-2*t[:,None])*[.0072,.0064]
+        return p
+    window = reveal(18)
     def section(y,z):
         return form(np.array([y,z])*1000,side)
     patch(leaf("WhitePaint","CabinStripe"),edge,[window],(1,2),side<0,section,.076)
@@ -170,13 +178,13 @@ def front(assembly, glass, wall, blank, side):
     patch(pane,window,(),(1,2),side<0,section,.094)
     trim = assembly.group("Airframe/Doors/"+hand+"/WindowSurrounds","cabin_exterior")
     def strip(material,profile):
-        rows = [form(inset(frame,d),side,-h) for d,h in profile]
+        rows = [reveal(d,h) for d,h in profile]
         grid(trim(material),rows,side<0,True)
     strip("DoorSeal", [(-1,-1),(-1,1),(2,1),(2,-1)])
     strip("WhitePaint", [(1,0),(1,3),(17,3),(17,-2)])
     strip("DoorSeal", [(16,0),(17,2),(23,1),(23,-3)])
     for name,p in (("opening",cut),("leaf",edge),("flange",throat),
-                   ("frame",form(frame,side)),("seal",form(inset(frame,23),side))):
+                   ("frame",form(frame,side)),("seal",reveal(23))):
         glass[name+hand] = p
     glass[side,"door"] = window[::side]
     return post

@@ -139,17 +139,17 @@ def fittings(assembly, part):
     # outboard to clear the left end of the breaker legend (0394).
     sections = []
     for z, face in ((-143, -479), (-28, -476), (-12, -475.8), (10, -476),
-                    (17, -482), (20, -485), (173, -485)):
+                    (17, -482), (20, -488), (173, -488)):
         section = [(-496, 590), (-495, 587), (-493, 586.5), (face - 3, 586.5),
-                   (face - 1, 587), (face, 589), (-483, 608), (-484, 617),
+                   (face - 1, 587), (face, 589), (-486 if z >= 20 else -483, 608), (-484, 617),
                    (-494, 617), (-496, 615)]
         sections.append([(x, y, z) for x, y in section])
     edge = part("Crackle", "LeftReturn")
     edge.loft(.001 * np.array(sections))
     # Vertical reveal behind the moulded air outlet. The rolled
     # inner edge overlaps the flat panel, just clear of the breaker bank.
-    edge.box((-.489, .594, .065), (.010, .016, .105), .0035, 3, bevel=.0015)
-    part("Panel", "PortReveal").box((-.484, .596, .059), (.012, .013, .095), .002, 3)
+    edge.box((-.490, .594, .065), (.008, .016, .105), .0035, 3, bevel=.0015)
+    part("Panel", "PortReveal").box((-.486, .610, .067), (.013, .006, .110), .0008, 3)
     # The exposed screw through the short corner strap in 0393.
     edge.box((-.494, .580, .119), (.021, .014, .044), .003, 3)
     retaining_screw(part, np.array([-.491, .573, .119]), -Y, .005, seated=True)
@@ -186,7 +186,17 @@ def fittings(assembly, part):
                       [.485, .608, .167], [.483, .605, .180]])
     flange.sweep(spine + [-.001, .007, 0], 1., Y, section=rounded(.014, .036, .003, 3))
     flange.sweep(spine + [.008, -.0015, 0], 1., Y, section=rounded(.019, .010, .004, 4))
-    retaining_screw(part, np.array([.487, .610, .123]), radius=.003, seated=True)
+    # The top fastening sits on a short ear turned aft over the
+    # outlet shoulder, well clear of the lower pair on the main fold.
+    ear = np.array([[.495, .609, .140], [.490, .591, .134],
+                    [.484, .575, .124], [.484, .572, .107], [.492, .593, .094]])
+    # Solid return into the jamb behind the ear. The open channel
+    # otherwise shows as two prongs against the light vacuum forming.
+    flange.loft([[(x, y, z) for y, z in [(.572, .108), (.575, .124),
+                  (.591, .134), (.611, .140), (.618, .093), (.595, .095)]]
+                 for x in (.496, .484)])
+    flange.sweep(ear, 1., X, section=rounded(.013, .005, .002, 2))
+    retaining_screw(part, np.array([.4875, .569, .109]), radius=.003, seated=True)
     washer(part, .50127, -.00304, .0038,
            .61687 - panel_sheet.setback(.50127, -.00304), boss=.004)
     washer(part, .504, .08985, .0038, .614 - panel_sheet.setback(.504, .08985))
@@ -455,11 +465,11 @@ def utility(assembly, part):
             t = np.arange(36) * (np.pi / 18)
             radial = np.outer(np.cos(t), X) + np.outer(np.sin(t), Z)
             teeth = np.where(np.arange(36) % 3, .0088, .0081)[:, None]
-            part("SatinNickel", "Collars").loft([p - d * Y + radial * r for d, r in
+            part("TurnedCollar", "Collars").loft([p - d * Y + radial * r for d, r in
                                                   ((.002, teeth), (.0048, teeth), (.0056, .0079))])
             part("Chrome").revolve(p, -Y, [(.005, .0072), (.006, .0072), (.007, .0058)], 24)
         tip = p - (.0177, .01818, .0257, .03699)[i] * Y
-        part("PolishedRod", "Spindles").bar(p, tip, .0032)
+        part("TurnedCollar", "Spindles").bar(p, tip, .0032)
         if i < 2:
             # Recessed silver end and radiused skirt, seen obliquely
             # in 0407. Keep the inner spindle on the measured axis.
@@ -609,10 +619,15 @@ def glovebox(assembly, part):
     # shut door and the pale inner edge turns towards the liner.
     shell.box((.372, .606, -.032), (.147, .009, .003), .0012, 1)
     part("Bone", "BoxLip").box((.372, .600, -.033), (.145, .003, .0019), .0008, 2)
+    # Fold the inner surface down from the front bead. The long
+    # horizontal undercut behind a square lip casts a spurious dark band.
+    header = [(598, -34.1), (598, -35.1), (598.6, -35.4), (599.2, -35.4),
+              (603, -39.6), (609, -42), (673, -42), (675, -35)]
+    shell.loft([[(x, .001*y, .001*z) for y, z in header] for x in (.299, .445)])
     rebate = part("Crackle", "BoxRebate")
-    rebate.box((.372, .594, -.030), (.151, .003, .002), .0007, 2)
-    part("HardRubber", "LidSeal").box((.372, .594, -.0319), (.146,.002,.0025), .0008, 2)
-    rebate.box((.372, .597, -.034), (.148, .001, .0032), .00035, 1)
+    rebate.box((.372, .594, -.0289), (.151, .003, .002), .0007, 2)
+    part("HardRubber", "LidSeal").box((.372, .594, -.0306), (.146,.002,.0025), .0008, 2)
+    rebate.box((.372, .597, -.033), (.148, .001, .0013), .00035, 1)
     for x in (.298, .446):
         rebate.box((x, .5945, -.070), (.004, .0025, .070), .0007, 2)
     rebate.box((.372, .5935, -.1055), (.15,.002,.006), .0008)
@@ -620,7 +635,7 @@ def glovebox(assembly, part):
     # The right ear is set into the jamb. It comes forward to the
     # opening before turning back along the side of the liner.
     for x, sign in ((.300, 1), (.446, -1)):
-        reach = 5.6 if sign < 0 else 2.
+        reach = 9.4 if sign < 0 else 2.
         section = [(0, 595), (reach, 595), (reach, 598), (reach-.8, 601),
                    (reach-.8, 605), (0, 606), (-.6, 603), (-.6, 597)]
         part("Retainer", "LinerClips").loft([
@@ -644,7 +659,7 @@ def glovebox(assembly, part):
     through = Y * np.cos(angle) + Z * np.sin(angle)
     up = np.cross(X, through)
     axes = (X, through, up)
-    moving("Crackle", "Lid").box(hinge + .0368 * up - .0025 * X, (.148, .0025, .0684),
+    moving("Crackle", "Lid").box(hinge + .037 * up - .0025 * X - .0023 * through, (.148, .0046, .069),
                                .003, 4, axes, .0008)
     # The alternating leaves rotate about a common pin, on the
     # lower fold of the bin. Only the odd leaves travel with the lid.
@@ -656,15 +671,16 @@ def glovebox(assembly, part):
         knuckle.revolve(a, X, [(0., .00123), (0., .00236),
                                 (.0195, .00236), (.0195, .00123)], 10, True)
         if j % 2:
-            knuckle.box(a + .00975 * X + .005 * up + .0014 * through,
-                        (.0195, .001, .008), axes=axes)
+            knuckle.box(a + .00975 * X + .0054 * up + .00037 * through,
+                        (.0195, .001, .0071), axes=axes)
         else:
             knuckle.box(a + .00975 * X + .005 * Y - .0016 * Z, (.0195, .008, .001))
     part("Alloy", "Keeper").box((.390, .604, -.037), (.015, .012, .003), .001, 2)
-    lock = hinge + .0523 * up
+    lock = hinge + .0523 * up - .0023 * through
     moving("BlackGloss", "Catch").bar(lock - .003 * through, lock, .009, 24)
     moving("BlackGloss", "Catch").box(lock - .005 * through, (.008, .007, .016), .0025, 4, axes, .002)
-    moving("SatinNickel", "Lock").bar(lock, lock + .002 * through, .0107, 24)
+    # The nickel flange bears on the inner skin, 2.3 mm from the mid-plane.
+    moving("SatinNickel", "Lock").bar(lock + .002 * through, lock + .0032 * through, .0107, 24)
     moving("BlackGloss", "Catch").bar(lock + .002 * through, lock + .021 * through, .0038, 16)
     moving("BlackGloss", "Catch").sweep([lock + .020 * through, lock + .022 * through + .009 * X,
                               lock + .017 * through + .015 * X, lock + .017 * through + .021 * X],
@@ -698,44 +714,36 @@ def knee_roll(part, side, pattern):
 
 
 def lower_fairleads(part):
-    """The two cable returns show beneath the mitres in 0395, 0396 and 0409."""
-    for side in (-1, 1):
-        # Inboard run under the panel, down around the sheave, then
-        # out below the bracket. The fork hides the outboard rim.
-        hub = np.array([.139 if side > 0 else -.130, .658, -.152])
-        part("SheaveMetal", "Fairlead").revolve(hub, -Y, [
-            (-.006,.021), (-.003,.021), (-.002,.019), (.002,.019),
-            (.003,.021), (.0055,.021), (.006,.0205), (.006,.0165),
-            (.005,.016), (.004,.015)], 24)
-        fork = hub + (.017 if side > 0 else .025)*side*X - .008*Y - .003*Z
-        # Reliefs on the lower edge of the stamped fork. Loft each
-        # station separately so the cap does not bridge a notch.
-        foot = [(-13, -18), (-12, -21), (-8, -21), (-6, -18), (-4, -18),
-                (-1, -21), (7, -21), (9, -19), (11, -21), (13, -20)]
-        length = .010 if side < 0 else .001
-        loops = [fork + .001*np.array([(x, -2, z), (x, 2, z),
-                                        (x, 2, 21), (x, -2, 21)]) -
-                 length*Z for x, z in foot]
-        part("ForkSteel", "SheaveFork").loft(loops)
-        pin = hub - .011*Y
-        part("Alloy", "FairleadPin").bar(pin, pin+.018*Y, .004, 10)
-        part("ForkSteel", "SheaveFork").bar(pin+.002*Y, fork+.013*Z,
-                                            .005, 8)
-        a = np.linspace(2.31, 1.46, 10)
-        arc = [hub+.020*(side*np.cos(t)*X-np.sin(t)*Z) for t in a]
-        # Cable enters from above the opposite edge, tangent to the
-        # forward groove, then leaves under the bracket.
-        cable = [arc[0]-.065*side*X+.059*Z, *arc, arc[-1]+.031*side*X+.00345*Z]
-        wire = part("HelixWire", "ControlCable")
-        wire.sweep(cable, .00131, Y, 6)
-        # The lower cable passes behind the flange, partly cropped in 0396.
-        if side > 0:
-            # 0396 and 0409 see the second run at different elevations.
-            # The tangent lines intersect well forward of the visible wheel.
-            wire.bar((.210, .728, -.186), (.039, .885, -.231), .00138, 6)
-        else:
-            wire.bar(hub+.005*X-.0215*Z+.003*Y,
-                     hub+.106*X-.030*Z+.003*Y, .0011, 6)
+    """Return below the glove-box mitre in 0395, 0396 and 0409."""
+    # Inboard run under the panel, down around the sheave, then
+    # out below the bracket. The fork hides the outboard rim.
+    hub = np.array([.139, .658, -.152])
+    part("SheaveMetal", "Fairlead").revolve(hub, -Y, [
+        (-.006,.021), (-.003,.021), (-.002,.019), (.002,.019),
+        (.003,.021), (.0055,.021), (.006,.0205), (.006,.0165),
+        (.005,.016), (.004,.015)], 24)
+    fork = hub + .017*X - .008*Y - .003*Z
+    # Reliefs on the lower edge of the stamped fork. Loft each
+    # station separately so the cap does not bridge a notch.
+    foot = [(-13, -18), (-12, -21), (-8, -21), (-6, -18), (-4, -18),
+            (-1, -21), (7, -21), (9, -19), (11, -21), (13, -20)]
+    loops = [fork + .001*np.array([(x, -2, z), (x, 2, z),
+                                    (x, 2, 21), (x, -2, 21)]) - Z*.001 for x, z in foot]
+    part("ForkSteel", "SheaveFork").loft(loops)
+    pin = hub - .011*Y
+    part("Alloy", "FairleadPin").bar(pin, pin+.018*Y, .004, 10)
+    part("ForkSteel", "SheaveFork").bar(pin+.002*Y, fork+.013*Z,
+                                        .005, 8)
+    a = np.linspace(2.31, 1.46, 10)
+    arc = [hub+.020*(np.cos(t)*X-np.sin(t)*Z) for t in a]
+    # Cable enters from above the opposite edge, tangent to the
+    # forward groove, then leaves under the bracket.
+    cable = [arc[0]-.065*X+.059*Z, *arc, arc[-1]+.031*X+.00345*Z]
+    wire = part("HelixWire", "ControlCable")
+    wire.sweep(cable, .00131, Y, 6)
+    # 0396 and 0409 see the second run at different elevations.
+    # The tangent lines intersect well forward of the visible wheel.
+    wire.bar((.210, .728, -.186), (.039, .885, -.231), .00138, 6)
 
 
 def lower_panel(assembly, part):

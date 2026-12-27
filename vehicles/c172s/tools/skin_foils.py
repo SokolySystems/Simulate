@@ -352,7 +352,9 @@ def socket_rim(x):
     The stepped cheek fold leaves the bearing off centre in its window.
     """
     if x > 1.4:
-        return .0022, .0545, .0281
+        # 0474. Open the outer cheek all the way to the rolled edge.
+        # Keep the inboard limit 25.05 mm from the pin.
+        return .00315, .0564, .0281
     if x > .65:
         return .0017, .0435, .029
     return -.004, .0445, .0315
@@ -371,7 +373,11 @@ def elevator_sections(left, right, s):
         t, heights = np.array(sorted(rows)).T
         for dx in (-width - .002, -width, width, width + .002):
             cheek = center + offset + dx
-            rows = [(x, h) for x, h in rows if abs(x-cheek) > .00105]
+            if cheek > right-.00105:
+                # Carry the outer fold through the remaining narrow
+                # land in two equal pitches up to the balance rib.
+                cheek = (center+offset+width+right)/2
+            rows = [(x, h) for x, h in rows if x == right or abs(x-cheek) > .00105]
             rows.append((cheek, np.interp(cheek, t, heights)))
     for x, h in sorted(rows):
         center = min(CLEVISES, key=lambda c: abs(x-c))
@@ -382,7 +388,7 @@ def elevator_sections(left, right, s):
 def inner_edge(aft):
     """Inboard cut from 0451 and 0475, with room for the swept rudder."""
     return np.interp(aft, [0, .038, .18, .26, .36, .434, .547],
-                     [.077, .079, .136, .173, .210, .237, .273])
+                     [.077, .079, .126, .155, .198, .233, .273])
 
 
 def rib_start(x):
@@ -429,6 +435,11 @@ def elevator(assembly, s, hand):
                 # Short return into the aperture. The bearing remains exposed
                 # between folded cheeks even with the elevator on its stop.
                 shape[6:13, 1] = -setback + 0.002 * np.cos(np.arange(-3, 4) * np.pi / 8)
+            if x > HORN-.0022:
+                # The 0474 outer land rolls into the balance rib.
+                # Taper the return into the full land behind the hem.
+                run = np.clip((shape[:, 1]+.056)/.038, 0., 1.)
+                shape[:, 0] += s*.79*(HORN-x)*run**2*(3.-2.*run)
             rows.append(shape)
         if not trim:
             rolled_edge(part, rows[first:], s)
@@ -481,6 +492,13 @@ def elevator(assembly, s, hand):
         taper *= np.clip((row[:, 1]-row[0, 1])/.013, 0, 1)
         row[:, 2] += h * taper * np.sign(np.arange(len(row)) - len(row)//2)
         row[:, 2] -= np.interp(row[:, 1], [-.36, -.09, .02, .161], [.001, .027, .025, .006])
+    # At the balance end the rear skin runs straight onto the last
+    # rib. Seat the top tangent on the same section behind the pocket.
+    edge = rows[-1][13:]
+    for p in tip[0][len(tip[0])//2:]:
+        if p[1] < -.031 and p[2] > .003:
+            p[0] = s * HORN
+            p[2] = np.interp(p[1], edge[::-1,1], edge[::-1,2])
     foil(part("WhitePaint", "BalanceHorn"), tip, s < 0, pressings=dies)
     cap_edge(part, s)
 

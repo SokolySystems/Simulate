@@ -55,6 +55,7 @@ FINISHES.update(
         "Carbon": ((.009, .008, .008), .02, .91),
         "QuarterSeal": ((.215, .224, .236), .0, .64),
         "BayPaint": ((.175, .162, .15), .04, .71),
+        "Phosphor": ((.84,.68,.08), .02, .5),
         "ChippedRed": ((.178,.012,.025), .01, .46),
         "Rivet": ((0.618, 0.629, 0.650), 0.155, 0.315),
         "Baffle": ((0.065, 0.066, 0.068), 0.34, 0.51),
@@ -101,6 +102,7 @@ FINE = ("BeamGlass", "BeaconLight", "TailLight",
         "OilButtons", "LapJoints", "DoorSeal", "DoorRebates", "CuffBoltsLeft",
         "CuffBoltsRight", "WireScreen", "BladeDiamonds", "Knuckles", "HingePins",
         "AxleCollar", "WearBands", "InflationLeft", "CuffLapLeft", "CuffLapRight", "SparLaps",
+        "ChinButtons", "SplitHead", "Connectors", "PlateFields", "Phosphor",
         "QuarterLap", "BoardingTread", "RootSleeve", "RootBead", "InboardSeam",
         "SaddleScrews", "CuffRivetsLeft", "CuffRivetsRight", "SaddleScrewsDark",
         "GroundTrimRivets", "HingeWeb", "HingeHem", "RootRing", "RootCollar",
@@ -210,6 +212,7 @@ def build(output, inside=None):
     skin_roll.ceiling(assembly.meshes)
     import skin_bonnet
     skin_bonnet.install(assembly)
+    skin_nose.chin_heads(assembly)
     skin_rivets.tail_ports(assembly)
     skin_rivets.cap_rows(assembly)
     skin_fittings.lift_struts(assembly)

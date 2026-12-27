@@ -255,3 +255,7 @@ ControlSurfaces/Rudder/Pressings,70,ControlSurfaces/Rudder/Surface,1,-287.652,81
 ControlSurfaces/Rudder/Pressings,69,ControlSurfaces/Rudder/Surface,1,-271.424,778.187,0452,0452.rud69
 ControlSurfaces/Rudder/Pressings,68,ControlSurfaces/Rudder/Surface,1,-255.213,740.223,0452,0452.rud68
 ControlSurfaces/Rudder/Pressings,67,ControlSurfaces/Rudder/Surface,1,-239.016,701.948,0452,0452.rud67
+ControlSurfaces/Elevator/Pressings,-27,ControlSurfaces/Elevator/Surface,1,-168.2,-264.1,0450,0450.inner0
+ControlSurfaces/Elevator/Pressings,-28,ControlSurfaces/Elevator/Surface,1,-209.1,-98.3,0450,0450.inner1
+ControlSurfaces/Elevator/Pressings,-29,ControlSurfaces/Elevator/Surface,1,-219.8,-160.5,0450,0450.inner2
+ControlSurfaces/Elevator/Pressings,-30,ControlSurfaces/Elevator/Surface,1,-230.6,-222.8,0450,0450.inner3

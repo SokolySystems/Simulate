@@ -148,6 +148,79 @@ def post_lap(assembly):
             normals[active] = unit(n)
             z[active] -= drop(a,b,c)
 
+    saddle(assembly.meshes)
+    dorsal_return(assembly.meshes)
+
+
+def dorsal_return(meshes):
+    """Turn the dorsal flange onto the crown, ending under the shoe.
+
+    In 0448 and 0473 the lip is only a few millimetres outside the
+    upright. It spreads toward the nose in 0453, then runs out before
+    the forward cone panel in 0447. Project onto the finished crown.
+    """
+    from skin_mesh import Cast, grid
+    from skin_shoulder import ease
+
+    crown = Cast(meshes["Airframe/TailCone"], 2)
+    y = np.linspace(-4.138, -3.035, 78)
+    fade = ease((-y-3.035)/.32)
+    width = .061 + (.001 + .044*(y+4.138))*fade
+    profile = [(0., -.00010), (.00023, .00042), (.00068, .00047), (.00133, -.00009)]
+    for hand in (-1, 1):
+        strips = [[crown.point((hand*(x+d), v), 1, h*f-.00010*(1-f))
+                   for x, v, f in zip(width, y, fade)] for d, h in profile]
+        grid(meshes["Airframe/LapJoints"], strips, hand > 0)
+
+
+def saddle(meshes):
+    """Carry the port shoulder, its shoe and the joint along the 0473 sight lines.
+
+    The 0469 intersections require 26–29 mm of additional breadth. Fade
+    back to the original section at the stabilizer and above the fold.
+    """
+    from skin_features import fair_section
+    from skin_shoulder import ease
+
+    def form(p):
+        x, y, z = p.T
+        if y.min() > -3.6 or y.max() < -4.76 or z.max() < .366 or x.min() > -.045:
+            return p
+        width = ease((-x-.045)/.107)*ease((x+.38)/.17)
+        height = ease((z-.366)/.026)*ease((.484-z)/.066)
+        run = np.exp(-((y+4.14)/.194)**2)*ease((.58-abs(y+4.14))/.19)
+        weight = width*height*run
+        return p + weight[:,None]*np.array([-.0277,.0098,.0122])
+
+    fair_section(meshes, [k[9:] for k in meshes if k.startswith("Airframe/")], form)
+    # Short lap runs and fasteners interpolate a curved shoulder differently
+    # from the coarser cone tessellation. Seat each one on the final triangles.
+    from skin_mesh import Cast
+    cone = Cast(meshes["Airframe/TailCone"])
+    def station(y):
+        # 0469 and 0473 resolve a straight lap along the rising cone
+        # below the bolt row. It finishes under the shoe, not on the fold.
+        return .3635-.062*(y+3.88)
+
+    for q in meshes["Airframe/LapJoints"].points:
+        if np.max(q[:,0]) > -.09 or q[:,1].min() > -3.67 or q[:,2].min() < .30:
+            continue
+        for line,h,rise in zip(q.reshape(4,-1,3),(-.00010,.00068,.00075,.00023),(0.,.00016,.00075,.00108)):
+            for p in line:
+                weight = ease((-p[1]-3.78)/.12)
+                p[2] += weight*(station(p[1])+rise-p[2])
+                p[0] = cone.point(p[1:],-1,h)[0]
+    for group in meshes["Airframe/Rivets/Cone"].points:
+        if len(group) % 25:
+            continue
+        for head in group.reshape(-1,25,3):
+            c = head[:8].mean(0)
+            if c[0] < -.09 and c[1] < -3.67 and c[2] > .30:
+                weight = ease((-c[1]-3.78)/.12)
+                target = c[1:].copy()
+                target[1] += weight*(station(c[1])+.009-c[2])
+                head += cone.point(target,-1,-.00020)-c
+
 
 def spring_line(assembly):
     """Seat the leg and the brake line under the boot without moving the axle.
@@ -258,6 +331,27 @@ def painted_heads(assembly):
             triangles = face+np.arange(pick.sum())[:,None,None]*25
             part.add(points[pick],triangles,normals[pick])
         assembly.meshes[root+key] = plain
+    # 0446. Exposed undercoat in the maroon and blue stripes just
+    # ahead of the baggage jamb. Carry N172SP's undamaged paint.
+    for src, lands, z0, z1 in (
+        (parent("Rivet","Coat_3_1"),parent("Rivet","Coat_0_1"),.013,.061),
+        (parent("Rivet","Coat_2_0"),assembly.meshes[root+"BaggageHeads"],.092,.140),
+    ):
+        for group, field in zip(src.points, src.normals):
+            for p,n in zip(group.reshape(-1,25,3),field.reshape(-1,25,3)):
+                x,y,z = p[24]
+                if not (x < 0 and -1.186 < y < -1.10 and z0 < z < z1):
+                    continue
+                # The stripe lies 0.55 mm under the crown. Dip the
+                # centre behind it, leaving a narrow ring around the dome.
+                u = n[24]
+                o = p[24] - .00039*u
+                v = unit(p[8:24] - p[8:24].mean(0))
+                t = np.arange(16)
+                r = .00575 + .00048*np.cos(5*t*np.pi/8 + 100*y)
+                q = np.vstack((o+.00735*v[::2]-.00055*u,
+                               o+v*r[:,None],o-.00031*u))
+                lands.add(q[None],face,np.broadcast_to(u,(1,25,3)).copy())
 
 
 def trailing_bow(assembly):
