@@ -77,6 +77,13 @@ def post(part, rims, side, hand):
                                     (.541,.385,.342), front[4]], 9)[:-1], front[4:]))
         rear = np.vstack((bezier([(.486,.290,.285), (.487,.290,.306),
                                    (.502,.304,.330), rear[4]], 9)[:-1], rear[4:]))
+    if side < 0:
+        # Overlap the straight inboard welt. The lower end lands on
+        # the shoulder of the kick return at the fixed sill joint.
+        z = rear[:, 2]
+        hem = np.clip((.606-z)/.076,0.,1.)
+        rear[:, 1] += hem*(.310-.232*(z-.294)-rear[:, 1])
+        rear[:, 0] += hem*(-.487-rear[:, 0])
     chord = front - rear
     along = unit(np.gradient((front + rear)*.5, axis=0))
     normal = side*unit(np.cross(along, chord))

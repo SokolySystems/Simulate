@@ -8,19 +8,20 @@ from surfaces import X, Y, Z, rounded, smooth_curve, unit
 
 def track(part, p, side):
     """A rolled tee with a broad polished crown above the mounting flange."""
-    part("Runner", "Rails").box(p, (.035, .754, .010), .002, 3, bevel=.001)
+    # Roll the outside tee over a narrower mounting flange. At
+    # the bottle the opposite edge is wide enough for the recesses.
+    extra = -.009 if abs(p[0]) > .2 else .004 if side > 0 else 0.
+    part("Runner", "Rails").box(p-.5*extra*side*X, (.035+extra, .754, .010),
+                                .002, 3, bevel=.001)
     part("Alloy").box(p + .006*Z, (.007, .747, .009), .001)
-    part("Runner", "RailHead").box(p + .010*Z, (.015, .750, .006), .002, 3, bevel=.0013)
+    part("Runner", "RailHead").box(p + .010*Z, (.0172 if abs(p[0]) < .2 else .014, .750, .006), .002, 3, bevel=.0013)
     groove = p + .0051*Z + side*.010*X
     part("Scuffed", "TrackGroove").box(groove, (.004, .748, .00045), .0002)
-    rng = np.random.default_rng(418 if abs(p[0]) < .2 else 419)
-    for _ in range(9):
-        u, v = rng.uniform([-.006, -.375], [.006, .295])
-        a = p + u*X + v*Y + .013*Z
-        part("Brushed", "Polish").bar(a, a + rng.uniform(.009, .078)*Y, .00013, 5)
     if abs(p[0]) < .2:
-        # The inboard flange has dark open holes interleaved with flush fasteners.
-        for j, y in enumerate(np.linspace(-.345, .345, 27)):
+        # Full pitch of scalloped recesses on the passenger flange
+        # (0418). The crown covers the outer edge of each depression.
+        stations = np.arange(-13, 14)*.0254+.011 if side > 0 else np.linspace(-.345, .345, 27)
+        for j, y in enumerate(stations):
             c = p + y*Y + .005*Z - side*.011*X
             c[1] = survey_y(c[1] + FLOOR_FRAME[1], c[2] + FLOOR_FRAME[2]) - FLOOR_FRAME[1]
             if p[0] < 0:
@@ -28,10 +29,12 @@ def track(part, p, side):
                 if j % 2 == 0:
                     seat = c + side*.0025*X
                     part("Scuffed", "TrackHoles").bar(seat, seat+.00025*Z, .0015, 8)
-            elif j % 2:
-                part("Brushed", "RailPins").bar(c, c+.00025*Z, .00195, 8)
             else:
-                part("Scuffed", "TrackHoles").bar(c, c+.00025*Z, .00195, 8)
+                seat = c-.004*X+.0011*Y
+                # Flush heads alternate with open holes. The rolled
+                # web hides the back arc from this low angle.
+                recess = part("BluedSteel", "RailPins") if j % 2 else part("Scuffed", "TrackHoles")
+                recess.revolve(seat, Z, [(-.00025, .006), (.00034, .006)], 8, seated=True)
 
 
 def truck(part, c, side, inner):
@@ -39,20 +42,46 @@ def truck(part, c, side, inner):
     c = c - (.011 if inner else .003)*Y
     if inner and side > 0:
         c += .006*Y - .006*X - .002*Z
-    part("Scuffed", "Shoes").box(c+.003*Y, (.029, .050, .018), .003, 1, bevel=.0015)
+    # The channel flares into a short, folded toe. The two inner
+    # runners have different clearances beside the bottle bracket.
+    shoe = part("Scuffed", "Shoes")
+    reach = .024 if inner and side > 0 else .028
+    foot = c + (.002 if inner else .003)*Y
+    sections = []
+    for y, w, h in ((-.025,.017,.011), (-.023,.024,.015), (-.019,.028,.017),
+                    (.010,.029,.018), (reach-.006,.032,.022),
+                    (reach-.002,.029,.020), (reach,.022,.014)):
+        # The pressed lip is broader on the side away from the latch.
+        # The pin and the slot underneath stay centred on the runner.
+        flare = np.clip((y+.022)/.032, 0., 1.)
+        extra = flare * (.011 if inner and side > 0 else .022 if not inner else 0.)
+        if inner and side < 0:
+            extra = .0152*flare
+        if not inner and side < 0:
+            extra *= .794
+        u, v = rounded(w+extra, h, .002, 1).T
+        sections.append(foot + y*Y + np.outer(u+side*extra*.5, X) - np.outer(v, Z))
+    if side < 0 and inner:
+        for row in sections:
+            row[:, 1] += .386*np.minimum(0., row[:, 0]-foot[0])
+    shoe.loft(sections)
     top = c + .156*Z - .055*Y + side*(.029 if inner else .024)*X
     if inner and side > 0:
         top += .016*X
-    part("FramePaint", "Legs").sweep([c, top], 1., X, section=rounded(.023, .032, .002, 2))
+    base = c if inner else c+.011*side*X
+    part("FramePaint", "Legs").sweep([base, top], 1., X, section=rounded(.023, .032, .002, 2))
     for sign in (-1, 1):
         cheek = c + .012*sign*X
         path = [(-21,-7),(18,-7),(20,3),(11,17),(-10,23),(-21,10)]
+        if inner:
+            # The folded vertical end covers the full front of the slide.
+            path = [(-21,-7),(22,-7),(23,13),(15,23),(-10,23),(-21,10)]
         part("FramePaint", "FootEars").loft([
             [cheek + .001*(x*X+y*Y+z*Z) for y,z in path] for x in (-1.5,1.5)])
         pin = cheek + sign*.001*X - (.012 if inner else .001)*Y + .005*Z
         part("Brushed", "FootBolts").revolve(pin, sign*X, [(0,.0045),(.004,.0045)], 7, seated=True)
-    edge = c + .010*side*X + .014*Y
-    part("Alloy", "LegWear").bar(edge, edge+.25*(top-c), .00055, 5)
+    edge = base + .010*side*X + .014*Y
+    part("Alloy", "LegWear").bar(edge, edge+.25*(top-base), .00055, 5)
 
 
 def crank(part, rod, angle):
@@ -63,7 +92,7 @@ def crank(part, rod, angle):
     # In 0418 the first straight moves inboard, then the grip returns
     # towards the seat centre. Hold short tangents either side of the bend.
     points = [(0, 0), (62, -8), (80, -11), (87, -11), (96, -6),
-              (146, 31), (157, 37), (165, 38)]
+              (146, 32), (157, 36), (165, 37)]
     arm = smooth_curve([pivot+.001*(u*forward-v*X) for u,v in points], 24)
     part("FramePaint", "Crank").sweep(arm, 1., up, section=rounded(.014, .0165, .003, 2))
     part("BluedSteel").bar(pivot-.014*X, pivot+.037*X, .010)
@@ -72,7 +101,7 @@ def crank(part, rod, angle):
     # The grip turns freely on its fore-and-aft stub at the second bend.
     tip = arm[-1]
     part("Retainer", "Grip").revolve(tip, forward, [
-        (-.005, .008), (-.002, .011), (.017, .011), (.020, .010)], 16)
+        (-.001, .008), (.002, .010), (.017, .010), (.020, .0096)], 16)
     part("Alloy", "GripCap").revolve(tip, forward, [
         (.019, .0101), (.021, .0101), (.022, .009), (.021, .008)], 16)
 
@@ -82,17 +111,20 @@ def release(part, rod):
     part("Alloy").bar(rod-.145*X, rod+.145*X, .004)
     for sign in (-1, 1):
         part("Retainer").bar(rod+sign*.128*X, rod+sign*.061*X, .005)
-    handle = rod + np.sign(rod[0])*.025*X - .008*Y + .049*Z
+    handle = rod + np.sign(rod[0])*.026*X - .008*Y + .045*Z
     axis = unit(X + .03*Y + .08*Z)
     part("FramePaint", "Spool").revolve(handle, axis, [
-        (-.043,.015), (-.040,.016), (-.027,.010), (-.020,.009),
-        (.020,.009), (.027,.010), (.040,.016), (.043,.015)], 18)
+        (-.043,.015), (-.042,.016), (-.041,.0163), (-.039,.016),
+        (-.038,.0148), (-.028,.0103), (-.020,.009), (.020,.009),
+        (.028,.0103), (.038,.0148), (.039,.016), (.041,.0163),
+        (.042,.016), (.043,.015)], 16)
     part("Brushed", "ReelBand").bar(handle-.005*axis, handle+.005*axis, .0107, 16)
-    part("Brushed", "ReelBand").box(handle-.004*Y+.046*Z, (.011,.003,.096), .001, 2,
+    part("SocketSteel", "ReelBand").box(handle+.003*X-.003*Y+.046*Z, (.0095,.002,.096), .001, 2,
                                      (X, unit(Y+.31*Z), unit(Z-.31*Y)))
-    part("Brushed").bar(handle-.033*X, rod-.094*X-.030*Y+.050*Z, .002, 8)
+    pivot = rod + np.sign(rod[0])*.094*X - .024*Y + .077*Z
+    part("Brushed").bar(handle + np.sign(rod[0])*.033*X, pivot, .002, 8)
     # The retaining strap turns back under the rod behind the grip.
-    foot = rod - .044*X
+    foot = rod - .065*X
     part("BluedSteel").sweep([rod+.064*X, foot-.005*Z, foot+.004*Z,
                               handle-.006*Z], .0028, Y, 8)
     part("BluedSteel").bar(rod+.055*X, handle+.029*X, .0025, 8)
@@ -113,20 +145,40 @@ def support(part, x, station, crank_angle):
     release(part, rod)
     if side < 0:
         crank(part, rod, crank_angle)
+        # Cross strap on the outboard upright below the cushion.
+        tab = np.array([-.3925, front-.024, -.4718])
+        part("FramePaint", "LatchTab").box(tab, (.074,.018,.021), .005, 2)
+        bolt = tab+.010*Y
+        part("Alloy", "TabBolt").revolve(bolt, Y, [
+            (-.002,.0056), (0.,.0056), (.0006,.004), (.001,.001)], 12)
+        for d in (X, Z):
+            face = bolt+.00086*Y
+            part("Scuffed", "Cross").bar(face-.003*d, face+.003*d, .00047, 5)
+        # Fold the latch back under the upright at the retaining pin.
+        part("FramePaint", "LatchTab").sweep(
+            [tab-.012*X, tab-.018*X-.027*Z, tab-.003*X-.030*Z, tab+.003*X-.007*Z],
+            .0022, Y, 8)
     else:
         # The black box behind the inboard foot and the cable hanging
         # below the cross rod appear in 0419. Depth follows the rail.
-        box = np.array([.246, -.065, -.526])
-        part("Scuffed").box(box, (.098, .046, .069), .005, 3, bevel=.003)
-        part("Retainer").box(box + .024 * Y, (.088, .004, .058), .001, 2)
-        plug = box + .049 * X + .007 * Y
-        part("Brass").bar(plug, plug + .005 * X, .006, 12)
-        lead = [plug, (.301, -.046, -.542), (.315, -.037, -.528), (.365, -.008, -.458)]
-        part("Runner").sweep(smooth_curve(lead, 20), .0025, Z, 8)
+        bolt = np.array([.1515, front+.0165, -.47822])
+        across = unit(X+.60*Y)
+        normal = unit(np.cross(Z, across))
+        axes = (across, normal, Z)
+        box = bolt-.016*across-.017*normal
+        part("Scuffed").box(box, (.063, .030, .031), .003, 2, axes, .002)
+        part("FramePaint", "BoxCover").box(box+.016*normal, (.063,.002,.029), .001, 2, axes)
+        part("SocketSteel", "BoxPivot").bar(bolt-.001*normal, bolt+.002*normal, .005, 10)
+        plug = box+.031*across+.006*normal
+        part("Brass").bar(plug, plug+.002*across, .009, 12)
+        part("Cadmium", "BoxTab").box(box+.033*across+.013*normal, (.006,.007,.024), .001, 2, axes)
+        lead = [plug, plug+.013*X-.009*Z, plug+.041*X+.029*Z,
+                plug+.066*X+.046*Z]
+        part("Runner").sweep(smooth_curve(lead, 14), .0025, Z, 8)
         cable = [rod - .12 * X, (.221, front+.009, -.556), (.235, front+.036, -.566),
                  (.206, front+.044, -.566), (.255, front+.038, -.56), (.32, front+.019, -.545),
-                 (.365, -.013, -.529), plug]
-        part("Yoke").sweep(smooth_curve(cable, 38), .0022, Z, 8)
+                 (.299, front+.052, -.535), plug+.006*X-.028*Z, plug]
+        part("Yoke").sweep(smooth_curve(cable, 30), .0022, Z, 8)
         part("Retainer").bar(rod - .105 * X, rod - .072 * X, .007, 10)
     # Recess the stamped pan under the rolled apron, including the
     # inboard turn visible either side of the extinguisher in 0419.

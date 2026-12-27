@@ -187,18 +187,14 @@ def flight_lead(assembly, slide, pitch, wheel_turn, *, swivel=0., gathered=False
     axis = np.array([-.231, .536, .015])
     joints = [pitch, ("roll", axis, Y, wheel_turn, False)]
     part = assembly.group("Cabin/Controls/Pilot", "cockpit_control", joints)
-    # Centre line from the locked shaft views 0394 and 0410. Coordinates
-    # are relative to the socket at the forward stop, in millimetres.
+    # Path between the sockets at the forward stop (0394). Drop
+    # below the breakers before turning back under the casting.
     path = axis + .001 * smooth_curve([
-        (0.0, 0.0, 0.0), (1.76, -11.11, -2.7),
-        (-10.42, -36.16, -13.47), (-27.76, -60.43, -24.97),
-        (-42.09, -85.64, -30.0), (-52.8, -103.88, -34.57),
-        (-57.85, -112.9, -46.4), (-55.15, -119.06, -63.64),
-        (-54.2, -122.0, -85.6), (-40.0, -128.0, -102.4),
-        (-23.0, -131.0, -90.0), (-11.0, -130.0, -74.0),
-        (-5.0, -125.0, -62.0), (-1.0, -115.8, -51.0),
-        (3.0, -113.8, -35.0), (1.79, -108.9, -17.97),
-        (0.0, -93.0, 0.0),
+        (0,0,0), (1,-11,-5), (-2,-23,-12), (-6,-45,-19),
+        (-17,-66,-29), (-28,-79,-42), (-32,-85,-58),
+        (-33.8,-94,-81), (-20,-100,-97), (-9,-102,-102),
+        (9,-104,-89), (13,-104,-65), (10,-103,-38),
+        (3,-104,-17), (0,-93,0),
     ], 628)
     if gathered:
         # Locked at the back stop, the loose turns lie fore and aft,
@@ -208,10 +204,6 @@ def flight_lead(assembly, slide, pitch, wheel_turn, *, swivel=0., gathered=False
             (2,-70,-52), (4,-85,-68), (6,-101,-79),
             (17,-114,-83), (28,-116,-75), (26,-115,-52),
             (18,-113,-33), (3,-106,-14), (0,-93,0)], 628)
-    elif not swivel:
-        # Keep the flying loop forward of the deep web at full left
-        # roll. Ease the turns between the stationary end ferrules.
-        path[:,1] += .030*np.sin(np.linspace(0., np.pi, len(path)))**2
     # Transport the winding frame through the bend. The open turns
     # expose the back of the same jacket. There is no second white cord.
     tangent = unit(np.gradient(path, axis=0))
@@ -221,10 +213,13 @@ def flight_lead(assembly, slide, pitch, wheel_turn, *, swivel=0., gathered=False
         guide = unit(guide - np.dot(guide, direction)*direction)
         u[j] = guide
     distance = np.r_[0., np.cumsum(np.linalg.norm(np.diff(path,axis=0),axis=1))]
-    theta = 2*np.pi*distance/.0053
+    free = not (swivel or gathered)
+    theta = 2*np.pi*distance/(.0062 if free else .0053)
     radial = u*np.cos(theta[:,None]) + np.cross(tangent,u)*np.sin(theta[:,None])
     # The first two turns neck down into the sliding grommet.
     radius = np.interp(distance, [0., .008, .016], [.00395, .0041, .00470])
+    if free:
+        radius += np.interp(distance, [0., .015, .062, .206, .245], [0.,0.,.0025,.0025,0.])
     wire = path + radius[:, None] * radial
     if swivel:
         # Rotate the entire winding about the two sockets, including its
@@ -264,24 +259,33 @@ def passenger_lead(slide):
     clip.revolve(socket, neck, [(-.002, .0095), (0., .0102), (.003, .009),
                                  (.0225, .0075), (.025, .0075)], 12)
     path = smooth_curve([
-        socket, (.26391, .44423, .022), (.24983, .44154, .00992),
-        (.23870, .45161, -.01006), (.23272, .47737, -.01902),
-        (.22909, .50123, -.01067), (.23113, .52132, .00532),
-        (.2387, .537, .015), (.2387, .545, .015)
-    ], 200)
+        socket, (.267, .445, .022), (.252, .442, .009),
+        (.239, .451, -.010), (.235, .464, -.017),
+        (.230, .483, -.0174), (.228, .503, -.008),
+        (.228, .519, .0035), (.234, .529, .012),
+        (.2387, .535, .015), (.2387, .543, .015)
+    ], 240)
     distance = np.r_[0., np.cumsum(np.linalg.norm(np.diff(path, axis=0), axis=1))]
-    stations = np.linspace(0., distance[-1], round(distance[-1]/.00485)*4 + 1)
-    coil = np.stack([np.interp(stations, distance, col) for col in path.T], axis=1)
+    # Turns close up at the panel. Sample the valley, crown and both shoulders
+    # of each bead and restore the curved normals across its crown.
+    pitch = np.interp(path[:, 1], [.46, .532], [.00422, .00308])
+    turns = np.r_[0., np.cumsum(np.diff(distance)/pitch[1:])]
+    phase = np.arange(0, turns[-1], .25)
+    coil = np.stack([np.interp(phase, turns, col) for col in path.T], axis=1)
     curve = np.vstack([coil, [.2387, .690, .015]])
-    radius = np.interp(curve[:, 1], [.469, .486, .506, .525, .537],
-                       [.0085, .00765, .0068, .0059, .0059])
-    radius += .00083 * np.cos(np.arange(len(curve))*np.pi/2) * np.clip((.534-curve[:, 1])/.012, 0, 1)
+    radius = np.interp(curve[:, 1], [.462, .489, .510, .535],
+                       [.0080, .0070, .0057, .00512])
+    wave = np.r_[2*np.pi*phase, 0.]
+    depth = np.clip((.536-curve[:, 1])/.008, 0., 1.)
+    radius -= .00052 * np.cos(wave) * depth
     mesh = slide("FlexNickel", "ColumnLoom")
-    mesh.sweep(curve, radius, X, 10)
-    rings = mesh.points[0].reshape(len(curve),10,3)
+    facets = 11
+    mesh.sweep(curve, radius, X, facets)
+    rings = mesh.points[0].reshape(len(curve), facets, 3)
     radial = unit(rings-curve[:,None,:])
-    around = np.cross(unit(np.gradient(curve,axis=0))[:,None,:],radial)
-    mesh.normals[0] = unit(np.cross(around,np.gradient(rings,axis=0))).reshape(-1,3)
+    tangent = unit(np.gradient(curve,axis=0))
+    slope = .85 * np.sin(wave) * depth
+    mesh.normals[0] = unit(radial-(slope[:,None]*tangent)[:,None,:]).reshape(-1,3)
 
 
 def yoke(assembly, fixed, side, column_travel, wheel_turn, *, parked_lead=False):
@@ -298,19 +302,19 @@ def yoke(assembly, fixed, side, column_travel, wheel_turn, *, parked_lead=False)
 
     column_y = .607 if side < 0 else .612
     root = np.array([x, column_y, .049])
-    # Pilot has a pressed, worn bearing plate. Only the other side
-    # has the long drawn socket visible in 0409.
+    # The pilot ferrule is nearly end-on in 0393 and 0420.
+    # Its tapered barrel and the rolled mouth are exposed in 0394.
     bearing = [
         (-.002,.0234), (.001,.0234), (.002,.0226), (.003,.0218),
         (.030,.0171), (.034,.0168), (.035,.0162), (.035,.0139),
         (.034,.0135), (-.002,.0135)] if side > 0 else [
-        (-.002,.0227), (.001,.023), (.003,.0225), (.005,.021),
-        (.007,.0177), (.009,.0164), (.010,.0159), (.010,.014),
-        (.009,.0137), (-.002,.0137)]
+        (-.002,.0227), (.001,.0229), (.002,.0227), (.004,.0214),
+        (.025,.0178), (.029,.0173), (.030,.0166), (.030,.0147),
+        (.029,.0142), (-.002,.0142)]
     fixed("DrawnMetal" if side > 0 else "SocketSteel",
           "ColumnSocket" if side > 0 else "PilotSocket").revolve(
         root, -Y, bearing, 28, True)
-    bush = root - (.031 if side > 0 else .006)*Y
+    bush = root - (.031 if side > 0 else .023)*Y
     fixed("Spiral", "ColumnBoot").revolve(bush, -Y, [
         (0.,.0138), (.004,.0145), (.005,.0140), (.005,.0128), (0.,.0128)], 20, True)
     # 0396, 0409 and 0411 locate the four fasteners of the passenger
@@ -390,7 +394,7 @@ def wheel_pad(group, wheel, center, side):
         wheel.revolve(center + .012 * Y, Y, [(0, .018), (.014, .019), (.022, .015)], 24)
     else:
         shield += np.outer(height, .002 * Z)
-        shield[:, 0] -= .0036
+        shield[:, 0] -= .0036 + .0034*np.clip(-u/.023, 0., 1.)
     shield = hub_sections(wheel, hub, shield, side)
     group("HubLeather").loft(shield)
     pad_pressing(group, hub + (.00044 if side < 0 else .00347)*Y)
@@ -614,7 +618,10 @@ def grip_section(center, hand, side, station, dimensions):
         if hand > 0:
             cap += .001*(0, 0, 2, 5, 5, 5, 5, 4, 2, 0)[station]*X
         if hand > 0:
-            width -= (5, 3, 2, 1, 0, 0, 0, 0, 0, 0)[station]
+            # The casting thickens toward the hub and drops at
+            # the lower fillet without lowering the outer elbow.
+            cap -= .001*(3., 3., 1.8, .6, 0., 0., 0., 0., 0., 0.)[station]*Z
+            width -= (2, 1, 1, 1, 0, 0, 0, 0, 0, 0)[station]
         else:
             width += (7, 5, 3, 1, 0, 0, 0, 0, 0, 0)[station]
     if side < 0 and turn > 0:
@@ -631,7 +638,7 @@ def grip_section(center, hand, side, station, dimensions):
         tangent = unit((1 - turn) * tangent + turn * along)
         across = (1 - turn) * across - turn * plane
         across = unit(across - np.dot(across, tangent) * tangent)
-        cap += turn * np.array([-.000218, .000581, -.000808])
+        cap += turn * np.array([-.000218, .000581, -.003508])
         width -= 9.5 * np.sin(1.8 * turn)
         depth -= 4.5 * np.sin(1.9 * turn)
     if side > 0 and hand < 0:
@@ -751,8 +758,22 @@ def power_controls(assembly, fixed, fascia, power_travel, flap_step):
         # The origins and the whole 62 mm slide are shared with the old
         # mechanism. Leave some bright shaft between grip and barrel at full in.
         mount = np.array([x, .596, height])
-        nut = fixed("DrawnMetal" if finish == "Yoke" else "BrightCollar", "Collars")
-        nut.revolve(mount, -Y, [(0,.016),(.001,.0167),(.0055,.0167),(.007,.015)], 6)
+        nut = fixed("TurnedCollar" if finish == "Yoke" else "BrightCollar", "Collars")
+        # Separate flats and rolled shoulders of the hex. Averaging
+        # across adjacent flats gave the nut a circular highlight.
+        phase = np.arange(7) * np.pi / 3 + (0. if finish == "Yoke" else .31)
+        hexagon = np.outer(np.cos(phase), X) + np.outer(np.sin(phase), Z)
+        hexagon[-1] = hexagon[0]
+        # The mixture packing has a smaller hex and the bore is slightly
+        # off centre between the flats. Keep the shaft and travel coaxial.
+        if finish != "Yoke":
+            hexagon = .911*hexagon - .062*X
+        for j in range(6):
+            rim = np.array([mount - y*Y + r*hexagon[j:j+2] for y,r in
+                            [(0,.016),(.001,.0167),(.0055,.0167),(.007,.015),(.007,.0115),(0,.0115)]])
+            nut.add(rim, [(0,1,2),(1,3,2),(2,3,4),(3,5,4),
+                          (4,5,6),(5,7,6),(6,7,8),(7,9,8),
+                          (8,9,10),(9,11,10),(10,11,0),(11,1,0)])
         barrel = fixed("TurnedNickel" if finish == "Yoke" else "BrightCollar", "Barrel")
         if finish == "Yoke":
             # 0407 shows one narrow band of teeth behind a smooth end
@@ -770,7 +791,7 @@ def power_controls(assembly, fixed, fascia, power_travel, flap_step):
             grip = center - .0548 * Y
         else:
             barrel.revolve(mount, -Y, [
-                (.006,.0125),(.014,.0124),(.016,.0118),(.019,.010),
+                (.006,.0117),(.014,.01155),(.016,.0110),(.019,.0096),
                 (.022,.007),(.0245,.007),(.0255,.0065),(.0256,.00355),(.006,.00355)
             ], 28, True)
             grip = center - .0702 * Y
@@ -778,7 +799,7 @@ def power_controls(assembly, fixed, fascia, power_travel, flap_step):
         if finish != "Yoke":
             barrel.revolve(mount, -Y, [(.0254, .0051), (.0259, .0047),
                                        (.0261, .0043), (.0259, .0032)], 32, True)
-        group("PolishedRod" if finish == "Yoke" else "WhiteChrome", "Chrome").bar(grip, mount, radius, 32)
+        group("WhiteChrome", "Chrome").bar(grip, mount, radius, 32)
         # Burnished tracks cut lengthwise by the packing. Keep the marks
         # on the sliding shafts so they disappear into the bush at full in.
         for a, start, length in ((.45, .029, .019), (2.4, .033, .013), (3.5, .028, .011)):
@@ -930,10 +951,15 @@ def microphone(assembly, fixed, fascia):
     for side in (-1, 1):
         bracket.box(p + side * .012 * right - .032 * up, (.004, .026, .027),
                     .002, 3, basis, bevel=.001)
+    # Rake the case back under the grille. The front edge of a level
+    # case buried the lowest five slots at the pilot's viewing angle.
+    def seat(z, v):
+        return np.clip((z-.040)/.017, 0., 1.) * (.515*v + .00135)
+
     # Thin front face, deep rounded back and narrow heel.
     body = fixed("BlackGloss", "Microphone")
     body.loft([
-        p + z * up + np.outer(u + .0027*np.clip(u/.012, 0, 1)*(z > 0), right) + np.outer(v, inward)
+        p + np.outer(z + seat(z, v), up) + np.outer(u + .0027*np.clip(u/.012, 0, 1)*(z > 0), right) + np.outer(v, inward)
         for z, w, d in ((-.060, .014, .013), (-.057, .016, .018), (-.008, .023, .021),
                         (.027, .029, .024), (.052, .034, .025), (.057, .032, .024))
         for u, v in [rounded(w, d, .004, 4).T]
@@ -950,12 +976,18 @@ def microphone(assembly, fixed, fascia):
         body.bar(q - .006 * right, q + .006 * right, .00053, 6)
     # D-section chrome cap with parallel slots all the way to the lip.
     t = np.linspace(0, np.pi, 17)
-    rim = top + np.outer(.014 * np.cos(t), right) + np.outer(.019 * np.sin(t) - .010, inward + .28 * up)
-    fixed("SatinNickel", "MicCap").loft([rim, rim + .0009 * up])
-    for y in np.linspace(-.009, .0075, 12):
-        w = .0134 * np.sqrt(1 - ((y + .010) / .019)**2)
-        q = top + y * inward + (.00091 + .28 * y) * up
-        fixed("HardRubber", "MicSlots").bar(q - w * right, q + w * right, .00039, 6)
+    # Triangulated leading corners and apex. The slots follow the
+    # tilted cap over the front bevel of the handset, clear of its shell.
+    def crown(t):
+        return (top - .00074*X - .0032*up + .0007*inward
+                + (.0225*t-.0115)*inward + .0115*t*up)
+
+    rim = np.array([crown(np.sin(a)) + .014*np.cos(a)*right for a in t])
+    fixed("SatinNickel", "MicCap").loft([rim-.0012*up, rim+.0009*up])
+    for t in np.linspace(.04, .95, 13):
+        w = .0134 * np.sqrt(1 - t*t)
+        q = crown(t) + .001*up
+        fixed("HardRubber", "MicSlots").bar(q - w*right, q + w*right, .00039, 6)
     # Handset nameplate on the sloping face beside the trim wheel.
     plate = p + .041 * up - .01265 * inward
     fixed("HardRubber", "MicPlate").box(plate, (.018, .00045, .008), .0008, 2, basis)
@@ -1021,16 +1053,17 @@ def pedestal(assembly, fixed, fascia):
          "CATEGORY ARE CONTAINED IN THE PILOTS OPERATING HANDBOOK AND FAA\n"
          "APPROVED AIRPLANE FLIGHT MANUAL.\n"
          "NORMAL CATEGORY - NO ACROBATIC MANEUVERS INCLUDING SPINS APPROVED.",
-         .023, -.3094, .104, .028),
+         .023, -.3131, .104, .028),
         ("Utility", "UTILITY CATEGORY - NO ACROBATIC MANEUVERS APPROVED\n"
-         "EXCEPT THOSE LISTED IN THE PILOTS OPERATING HANDBOOK.\n"
-         "BAGGAGE COMPARTMENT AND REAR SEAT MUST NOT BE OCCUPIED.\n"
-         "SPIN RECOVERY - OPPOSITE RUDDER - FORWARD ELEVATOR -\n"
-         "NEUTRALIZE CONTROLS.\n"
+         "                   EXCEPT THOSE LISTED IN THE PILOTS\n"
+         "                   OPERATING HANDBOOK. BAGGAGE AND\n"
+         "                   REAR SEAT MUST NOT BE OCCUPIED.\n"
+         "SPIN RECOVERY - OPPOSITE RUDDER - FORWARD\n"
+         "                   ELEVATOR - NEUTRALIZE CONTROLS.\n"
          "FLIGHT INTO KNOWN ICING CONDITIONS PROHIBITED.\n"
          "THIS AIRPLANE IS CERTIFIED FOR THE FOLLOWING FLIGHT\n"
          "OPERATIONS AS OF DATE OF ORIGINAL AIRWORTHINESS CERTIFICATE\n"
-         "DAY - NIGHT - VFR - IFR", .023, -.3489, .104, .051),
+         "DAY - NIGHT - VFR - IFR", .023, -.3538, .104, .048),
         ("Shutoff", "FUEL SHUTOFF\nPULL OFF", .045, -.443, .034, .010),
     ):
         upper = name == "Jack"

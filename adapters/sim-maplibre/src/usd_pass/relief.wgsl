@@ -14,6 +14,14 @@ const RELIEF_LEATHER: i32 = 9;
 const RELIEF_TWEED: i32 = 10;
 const RELIEF_SHEARLING: i32 = 11;
 const RELIEF_CRACKLE: i32 = 12;
+// Exact f32 grain pitches reserved within the corresponding relief family.
+// The C172 author rejects other users of these pairs (surfaces.py).
+const POLISHED_SLEEVE_M: f32 = 0.006;
+const WHEEL_HIDE_M: f32 = 0.00104;
+const COAMING_HIDE_M: f32 = 0.00102;
+const FOLDED_VINYL_M: f32 = 0.00118;
+const BENCH_HIDE_M: f32 = 0.0038;
+
 // Pitch of leather's pores as a share of that of its dimples (assumed).
 const PORE_SHARE: f32 = 0.045;
 
@@ -64,37 +72,90 @@ fn pile_layer(p: vec3<f32>, spacing: f32, footprint: f32) -> vec3<f32> {
     return (fibres - vec3<f32>(0.5)) / (1.0 + 0.58 * ratio * ratio);
 }
 
-// The local tangent plane cuts the same volume on the top and the apron.
-// Broad lean, curl and loose tips have independent phases. A lock bends
-// the finer fibres without removing them from its crest or its hollow.
+// One tipped lock per staggered site in the fleece volume. Slicing the
+// volume keeps the same scale as the cushion turns under at the apron.
+fn lock_pair(p: vec3<f32>) -> mat2x3<f32> {
+    let cell = floor(p);
+    var a = vec3<f32>(4.0);
+    var b = a;
+    for (var i = 0; i < 27; i++) {
+        let k = cell + vec3<f32>(f32(i % 3), f32(i / 3 % 3), f32(i / 9)) - 1.0;
+        let q = fract(k * vec3<f32>(0.1031, 0.1030, 0.0973));
+        let s = q + vec3<f32>(dot(q, q.yxz + 33.33));
+        let site = k + 0.13 + 0.74 * fract((s.xxy + s.yzz) * s.zyx);
+        let d = p - site;
+        if (dot(d, d) < dot(a, a)) {
+            b = a;
+            a = d;
+        } else if (dot(d, d) < dot(b, b)) {
+            b = d;
+        }
+    }
+    return mat2x3<f32>(a, b);
+}
+
+// The touching flanks follow the difference of the two nearest distances.
+// Their shallow channel runs out at each rounded cap. Dimensions in mm.
 fn shearling(finish: Finish, local: vec3<f32>, n: vec3<f32>, pixel: f32) -> Finish {
     var out = finish;
-    let view = normalize(-(draw.enu_from_part * vec4<f32>(local, 1.0)).xyz);
-    let mu = dot(view, finish.normal);
-    let rim = 1.0 / (1.0 + 12.0 * mu * mu);
+    let pos = (draw.enu_from_part * vec4<f32>(local, 1.0)).xyz;
+    let range = length(pos);
+    let facing = dot(normalize(-pos), finish.normal);
     let p = 1000.0 * local;
-    let bed = pile_layer(p, 9.3, pixel);
-    let locks = pile_layer(p + 2.1 * bed, 3.65, pixel);
-    let q = p + 1.35 * cross(n, locks);
-    let curl = pile_layer(q, 1.58, pixel);
-    let tips = q + 0.37 * cross(n, curl);
-    let lint = pile_layer(tips, 0.73, pixel);
-    let strands = pile_layer(tips, 0.36, pixel);
-    let ends = pile_layer(tips, 0.18, pixel);
-    let lean = 0.32 * bed + 0.24 * locks + 0.20 * curl;
-    let slope = lean + 0.09 * lint + 0.07 * strands + 0.05 * ends;
-    let tangent = slope - dot(slope, n) * n;
-    let tilt = (draw.enu_from_part * vec4<f32>(tangent, 0.0)).xyz;
-    out.normal = normalize(finish.normal + tilt);
-    let fibres = 0.43 * locks + 0.52 * curl + 0.46 * lint + 0.35 * strands + 0.29 * ends;
-    let loft = dot(fibres, vec3<f32>(0.57, -0.59, 0.57));
-    let fall = dot(bed, vec3<f32>(0.63, 0.54, -0.56));
-    // Two light paths through the same fibres. A grazing view sees more
-    // tips. Extinction along the beam is stronger than for diffuse fill.
-    let thickness = 1.78 * loft * exp(1.35 * bed.y) + 0.82 * fall;
-    out.beam_access = 1.31 / (1.0 + 1.34 * exp(-1.23 * thickness));
-    out.albedo *= (1.54 + 0.94 * rim) / (1.0 + 0.56 * exp(-0.62 * thickness));
-    out.roughness = 0.96 - 0.09 / (1.0 + 6.0 * pixel * pixel);
+    let curl = pile_layer(p, 24.0, pixel);
+    let lay = normalize(vec3<f32>(0.51, 0.67, -0.54) + 1.25 * curl);
+    let broad = 0.215 * curl.y + 0.165 * curl.z;
+    let resolve = (1.0 - smoothstep(0.78, 1.63, range)) / (1.0 + 0.41 * pixel * pixel);
+    let rim = 1.0 - facing * facing;
+    out.albedo *= (1.0 + broad) * (1.0 + 0.23 * rim * rim);
+    out.beam_access = 0.93;
+    out.roughness = 0.94;
+    if (resolve > 0.0) {
+        let pitch = 4.82;
+        // Stretch along the lay without rotating the coordinate system
+        // about a distant origin. The short warp bends the boundary.
+        let axis = normalize(vec3<f32>(0.51, 0.67, -0.54));
+        let fold = pile_layer(p, 3.3, pixel);
+        let fuzz = pile_layer(p, 0.88, pixel);
+        let q = p - 0.26 * dot(p, axis) * axis + 7.6 * curl
+              + 3.26 * fold + 2.40 * fuzz + 1.86 * pile_layer(p, 0.42, pixel);
+        let pair = lock_pair(q / pitch);
+        let a = pair[0];
+        let b = pair[1];
+        let da = sqrt(dot(a, a) + 0.0025);
+        let db = sqrt(dot(b, b) + 0.0025);
+        let gap = db - da;
+        // Where locks lean across one another, loose tips bridge the
+        // divide. Keep the full crease where they part.
+        let normal = normalize(a - b);
+        let lean = dot(lay, normal);
+        let parting = (1.0 - 0.97 * lean * lean) * (0.56 + 0.43 * sin(5.6 * fold.y + 2.1 * curl.z));
+        let width = 0.35;
+        let groove = exp(-gap * gap / (width * width));
+        let cap = exp(-2.5 * dot(a, a));
+        // h = 0.54 * cap - 0.28 * parting * groove. Project its gradient into the cloth.
+        let slope = (-2.7 * cap * a + (0.56 * parting * gap * groove / (width * width))
+                    * (b / db - a / da)) / pitch;
+        // Millimetre wisps leave the crest at a slight angle, then lie
+        // along the nap. Keep the natural variation of the cap normals.
+        let tips = fuzz - dot(fuzz, lay) * lay;
+        let g = slope - 0.26 * dot(slope, axis) * axis + 0.46 * tips;
+        let tilt = (draw.enu_from_part * vec4<f32>(g - dot(g, n) * n, 0.0)).xyz;
+        out.normal = normalize(finish.normal - resolve * tilt);
+        // A 5% streak along the tuft interior. The free ends scatter
+        // more diffusely than the flanks. Preserve the spatial mean.
+        let fibre = a * pitch - 1.98 * fuzz + 1.2 * fold;
+        let strand = value_noise((fibre - 0.77 * dot(fibre, lay) * lay) / 0.48) - 0.5;
+        let hair = 0.05 * sin(7.0 * strand) * (1.0 - groove) / (1.0 + pixel * pixel);
+        let body = 0.22 * (cap - 0.54) - 0.116 * parting * (groove - 0.60);
+        out.albedo *= 1.0 + resolve * (body + hair);
+        // At opposition exposed tips return more light than the fibre
+        // ends tucked between locks. This varies the area within the
+        // scattering lobe, separately from visibility of the source.
+        out.fibre_return = resolve * (0.75 + 0.25 * facing * facing)
+                         * (1.23 * (cap - 0.54) - 0.74 * parting * (groove - 0.60) + 2.36 * hair);
+        out.beam_access = 0.93 - 0.11 * resolve * (parting * groove - 0.30);
+    }
     return out;
 }
 
@@ -335,7 +396,7 @@ fn relieved(finish: Finish, kind: i32, pitch: f32, local: vec3<f32>, local_norma
         out.albedo *= 1.0 + 0.05 * worn + 0.10 * pores;
         // Rear seat hide. In the deep channel below the lap belt,
         // the two cushions screen one another from diffuse light.
-        if (pitch > 0.0037 && pitch < 0.0039) {
+        if (pitch == BENCH_HIDE_M) {
             let tuck = 1.0 - smoothstep(-0.964, -0.888, local.y);
             let foot = 1.0 - smoothstep(-0.262, -0.191, local.z);
             out.albedo *= 1.0 - 0.57 * tuck * foot;
@@ -374,7 +435,7 @@ fn relieved(finish: Finish, kind: i32, pitch: f32, local: vec3<f32>, local_norma
     }
     // The wheel pad has a vertical draw in the hide. The handled
     // crown bleaches gradually across its full width, even at a distance.
-    let pad = kind == RELIEF_LEATHER && abs(pitch - 0.00104) < 0.000005;
+    let pad = kind == RELIEF_LEATHER && pitch == WHEEL_HIDE_M;
     if (pad) {
         let crown = select(0.274, 0.287, local.x < 0.0);
         let rub = value_noise(p * 0.26);
@@ -386,10 +447,24 @@ fn relieved(finish: Finish, kind: i32, pitch: f32, local: vec3<f32>, local_norma
     if (near <= 0.0) {
         return out;
     }
-    let grain = kind == RELIEF_LEATHER && pitch < 0.003;
+    let vinyl = kind == RELIEF_LEATHER && pitch == FOLDED_VINYL_M;
+    let grain = pad || vinyl || (kind == RELIEF_LEATHER && pitch == COAMING_HIDE_M);
     if (grain) {
-        let hide = select(p, p * vec3<f32>(1.05, 0.96, 0.24), pad);
-        return pebble(out, hide, facing, select(near, 0.46 * near, pad), pitch > 0.00112 && pitch < 0.00122);
+        if (pad) {
+            // Compression across the leather draw interrupts the tall
+            // folds. Retain a fine pore at the crown, under the scuff.
+            let warp = value_noise(p * 0.095) - 0.5;
+            let q = p + vec3<f32>(warp * 2.7, 0.0, warp * 4.2);
+            let draw_fold = value_noise(q * vec3<f32>(0.83, 0.51, 0.13));
+            let cross_fold = value_noise(q * vec3<f32>(0.15, 0.46, 0.57) + vec3<f32>(18.0));
+            let ridge = 0.59 * draw_fold + 0.41 * cross_fold;
+            let slope = vec3<f32>(draw_fold - 0.5, warp * 0.5, (cross_fold - 0.5) * 0.58);
+            let bend = (draw.enu_from_part * vec4<f32>(slope, 0.0)).xyz;
+            out.normal = normalize(out.normal + 0.17 * near * bend);
+            out.albedo *= 1.0 + 0.31 * near * (ridge - 0.5);
+            return pebble(out, q * vec3<f32>(0.85, 0.81, 0.67), facing, 0.125 * near, false);
+        }
+        return pebble(out, p, facing, near, vinyl);
     }
     let enamel = kind == RELIEF_CRACKLE && pitch <= 0.001;
     let strength = select(relief_strength(kind), vec2<f32>(0.196, 0.061), enamel);
