@@ -1,6 +1,7 @@
 //! `Indicate` HWD (`indicate-instrument-hmd`), conformal HUD (`indicate-instrument-hud`),
 //! PFD/HSI (`indicate-instrument-panels`), and 3D Volume (`indicate-instrument-volumes`) emitter.
 
+mod device;
 mod screen;
 mod state;
 mod state_dynamics;
@@ -135,6 +136,7 @@ pub fn verified_glyph_pack() -> VerifiedGlyphPack {
 #[derive(Clone, Debug)]
 pub struct InstrumentSuite {
     screen: ScreenView,
+    readings: flightdeck_ownship::telemetry::Readings,
     was_compact: bool,
     hud_vertical_fov_rad: f32,
     hud_design_frame: DesignFrame,
@@ -158,6 +160,7 @@ impl InstrumentSuite {
     pub fn new() -> Self {
         Self {
             screen: ScreenView::default(),
+            readings: Default::default(),
             was_compact: false,
             hud_vertical_fov_rad: 52.0_f32.to_radians(),
             hud_design_frame: HUD_DESIGN,
@@ -220,10 +223,11 @@ impl InstrumentSuite {
         now_ms: u64,
     ) {
         let policy = FreshnessPolicy::default();
-        let true_data = resolve(
+        let mut true_data = resolve(
             &build_aircraft_state_with_approach(ownship, now_ms, planet, true, approach_sel),
             &policy,
         );
+        self.readings = device::apply(&mut true_data, ownship);
         let body_from_view =
             screen::compute_body_from_view_or_fpv(ownship, camera_view, self.fpv_look_offset_deg);
         let approach_runway = approach_sel.map(|a| a.hud_runway);
@@ -236,6 +240,10 @@ impl InstrumentSuite {
         );
         self.last_true_data = Some(true_data);
         self.last_hud_ctx = Some(hud_ctx);
+    }
+
+    pub(crate) fn readings(&self) -> flightdeck_ownship::telemetry::Readings {
+        self.readings
     }
 
     /// Updates `last_hud_ctx` camera alignment and terrain height immediately after `set_camera_view_pose`.
@@ -353,6 +361,7 @@ impl InstrumentSuite {
             approach_runway,
             ground_elev_m,
         );
+        self.readings = Default::default();
         let hud_frame = self.hud_design_frame;
         let hud_scene = self.draw_screen(&true_data, &hud_ctx, hud_frame)?;
         self.last_true_data = Some(true_data);

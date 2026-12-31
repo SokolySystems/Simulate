@@ -140,6 +140,18 @@ impl FlightDeckSession {
         &mut self,
         now_ms: u64,
     ) -> Result<FlightDeckFrameSnapshot, FlightDeckError> {
+        self.render_pad_frame_at(now_ms, now_ms)
+    }
+
+    /// Predict only device attitude to display time. Sensor validity and replay use the frame clock.
+    ///
+    /// # Errors
+    /// Propagates source evaluation errors.
+    pub fn render_pad_frame_at(
+        &mut self,
+        now_ms: u64,
+        presentation_ms: u64,
+    ) -> Result<FlightDeckFrameSnapshot, FlightDeckError> {
         self.last_render_ms = now_ms;
         self.apply_due_gps(now_ms);
         let start_ms = *self.mode_started_ms.get_or_insert(now_ms);
@@ -148,7 +160,8 @@ impl FlightDeckSession {
         if self.ownship.identity.is_none() {
             self.ownship.identity = self.resolved_ownship_identity().0;
         }
-        let fused_own = self.local_ownship(now_ms);
+        let mut fused_own = self.local_ownship(now_ms);
+        self.pad_readings(&mut fused_own, now_ms, presentation_ms);
         let extra_ids = self.active_ownship_identities();
         let route_label = self.effective_route_label();
         let eye_override = self.active_eye_override_for(&fused_own);
@@ -179,6 +192,7 @@ impl FlightDeckSession {
             ground_elevation_msl_m,
             now_ms,
         );
+        fused_own.readings = self.instruments.readings();
         self.publish_ownship(&fused_own);
 
         Ok(FlightDeckFrameSnapshot {

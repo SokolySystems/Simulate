@@ -232,14 +232,21 @@ impl Indication {
     /// A delayed receiver poll can withdraw expired observations, never change
     /// the tape reference or manufacture a transition between HUD frames.
     pub fn status_at(&self, now: u64) -> Self {
+        self.status_with_hold(now, None)
+    }
+
+    /// Retain only the exact GPS observation still supported by motion evidence.
+    pub fn status_with_hold(&self, now: u64, held_ms: Option<u64>) -> Self {
         let mut out = self.clone();
         let stale = |t: u64| now.checked_sub(t).is_none_or(|age| age > FRESH_MS);
-        if out.observed_ms.is_some_and(stale) {
+        if out.observed_ms.is_some_and(stale)
+            && !(out.class == Class::Msl && out.observed_ms == held_ms)
+        {
             out.observed_ms = None;
             out.feet = None;
             out.notice = None;
         }
-        if out.gps_ms.is_some_and(stale) {
+        if out.gps_ms.is_some_and(stale) && out.gps_ms != held_ms {
             out.gps_ms = None;
             out.gps_ft = None;
             out.notice = None;
@@ -312,9 +319,20 @@ impl Altimeter {
 
     /// Resolve one frame. Hysteresis changes the suggestion, never a pilot's choice.
     pub fn frame(&mut self, i: &Inputs) -> Indication {
+        self.frame_with_hold(i, None)
+    }
+
+    /// Permit a stationary GPS observation for display and pressure loss fallback only.
+    pub fn frame_with_hold(&mut self, i: &Inputs, held_ms: Option<u64>) -> Indication {
         self.observe_phase(i.phase);
         let pa = fresh(i.panel, i.now);
-        let gps = fresh(i.gps, i.now);
+        let gps = fresh(i.gps, i.now).or_else(|| {
+            i.gps.filter(|(t, v)| {
+                Some(*t) == held_ms
+                    && v.is_finite()
+                    && i.now.checked_sub(*t).is_some_and(|age| age <= 30_000)
+            })
+        });
         if let Some((time, ft)) = pa {
             self.above = ft >= if self.above { 17_800. } else { 18_000. };
             self.last_pressure = Some(time);
@@ -329,7 +347,9 @@ impl Altimeter {
             None => Class::Msl,
         };
         let local = class == Class::Baro;
-        let checking = self.check.update(preview.filter(|_| local), gps, i);
+        let checking = self
+            .check
+            .update(preview.filter(|_| local), fresh(i.gps, i.now), i);
         let mut notice = None;
         let mut reading = match class {
             Class::Baro => preview,

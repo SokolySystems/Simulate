@@ -47,7 +47,7 @@ struct PadAircraftViewButtons: View {
                 if showsHud {
                     Toggle("Return after a glance", systemImage: "arrow.uturn.backward.circle", isOn: $look.returnsByItself)
                 }
-                if controller.panelStatus.imuActive {
+                if controller.panelStatus.imuActive && controller.panelStatus.mountCaged && controller.latestFrame?.readings.offerLevel != true {
                     Button("Set level as mounted now", systemImage: "level") { _ = controller.cageAttitudeZero() }
                 }
             }

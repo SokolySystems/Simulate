@@ -247,7 +247,17 @@ fn ipad_own_gnss_backup_drives_ownship_when_external_garmin_and_gdl90_disconnect
         1_050,
     );
 
-    // Even 12 seconds later (stationary iOS CoreLocation coalescing), `OWN GPS` remains valid!
+    // Core Location may coalesce stationary fixes only while the IMU confirms rest.
+    for t in (1020..=12500).step_by(20) {
+        session.ingest_device_imu(
+            DeviceImuSample {
+                gyro_screen_rps: Vec3::default(),
+                specific_force_screen_g: Vec3::new(0., 0., 1.),
+                magnetic_heading_deg: Some(231.),
+            },
+            t,
+        );
+    }
     let snap = session.render_frame(12_500).expect("snap");
     assert!(snap.ownship.gnss_valid);
     assert_eq!(snap.ownship.cabin_pressure_altitude_ft, Some(155.));

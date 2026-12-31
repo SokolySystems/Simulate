@@ -184,9 +184,51 @@ pub struct PanelDynamics {
     pub lateral_mps2: Option<f32>,
 }
 
+/// Usability of an individual displayed value. A hold never changes its clock.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Freshness {
+    /// Absent or expired.
+    #[default]
+    Lost = 0,
+    /// Within the normal age limit.
+    Fresh = 1,
+    /// Stationary device with continuous inertial evidence.
+    Held = 2,
+}
+
+/// Immutable decisions for the current instrument and dock frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Readings {
+    /// Track requires a usable vector in addition to scalar speed.
+    pub track: Freshness,
+    /// Position driving the navigation view.
+    pub position: Freshness,
+    /// Scalar ground speed, independent of course availability.
+    pub speed: Freshness,
+    /// Altitude selected for the tape.
+    pub height: Freshness,
+    /// Selected GPS height has a reported error greater than 30 metres.
+    pub uncertain_height: bool,
+    /// A lost height is solely an expired, stationary phone or tablet observation.
+    pub expired_device_height: bool,
+    /// Speed came from this device.
+    pub device: bool,
+    /// No air data source has supplied indicated airspeed.
+    pub no_ias: bool,
+    /// Pilot calibration was invalidated by a screen change.
+    pub mount_dropped: bool,
+    /// Manual level action is available.
+    pub offer_level: bool,
+    /// Unconfirmed mount on the ground, unsuitable for extreme-attitude warnings.
+    pub ground_auto: bool,
+}
+
 /// Complete ownship navigation and attitude snapshot with explicit validity flags.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct OwnshipState {
+    /// Presentation state, independent of sensor timestamps.
+    pub readings: Readings,
     /// Resolved display only. Never used as a navigation or traffic height.
     pub altimetry: Option<std::sync::Arc<crate::altimetry::Indication>>,
     /// Latest GNSS latitude in degrees (retained even if `gnss_valid == false` for diagnosis).

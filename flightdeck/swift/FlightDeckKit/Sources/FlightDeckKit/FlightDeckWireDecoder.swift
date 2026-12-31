@@ -9,7 +9,7 @@ public enum FlightDeckWireError: Error, Equatable, Sendable {
     case invalidUtf8
 }
 
-/// Decodes a complete `FDKF` v1 binary snapshot into an ``FlightDeckFrame``.
+/// Decodes a complete `FDKF` v1–v5 binary snapshot into an ``FlightDeckFrame``.
 public func decodeFlightDeckFrame(
     _ bytes: UnsafeBufferPointer<UInt8>,
     generation: UInt32
@@ -19,7 +19,7 @@ public func decodeFlightDeckFrame(
         throw FlightDeckWireError.invalidMagic
     }
     let version = try r.readU32()
-    guard version == 1 || version == 2 || version == 3 || version == 4 else {
+    guard version == 1 || version == 2 || version == 3 || version == 4 || version == 5 else {
         throw FlightDeckWireError.unsupportedVersion(version)
     }
     let modeRaw = try r.readU8()
@@ -42,7 +42,7 @@ public func decodeFlightDeckFrame(
     let (ownshipPhase, traffic) = try decodeTraffic(&r, version: version)
     let instruments = try decodeInstruments(&r, hwdCompactMode: hwdCompactMode)
 
-    return FlightDeckFrame(
+    var frame = FlightDeckFrame(
         generation: generation,
         sourceMode: TelemetrySourceMode(rawValue: modeRaw) ?? .gdl90LiveUdp,
         blend: blend,
@@ -55,6 +55,19 @@ public func decodeFlightDeckFrame(
         ownshipPhase: ownshipPhase,
         instruments: instruments
     )
+    if version >= 5 {
+        frame.readings = PadReadings(
+            track: PadReadingState(rawValue: try r.readU8()) ?? .lost,
+            position: PadReadingState(rawValue: try r.readU8()) ?? .lost,
+            speed: PadReadingState(rawValue: try r.readU8()) ?? .lost,
+            height: PadReadingState(rawValue: try r.readU8()) ?? .lost,
+            approximate: try r.readU8() == 1,
+            offerLevel: try r.readU8() == 1,
+            levelDropped: try r.readU8() == 1,
+            tapeMetres: try r.readOptF64()
+        )
+    }
+    return frame
 }
 
 /// Decodes an `FDKG` v1 binary glyph pack into ``InstrumentGlyphPack``.

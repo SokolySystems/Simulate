@@ -424,6 +424,8 @@ final class PadMapHostView: UIView {
     /// (zero GPU attachment reallocation required).
     var onVisibleBoundsChange: ((PadMapHostView, PadSyncResizeMTKView) -> Void)?
 
+    var onGeometry: ((UIWindowScene) -> Void)?
+
     private var lastHostBoundsSize: CGSize = .zero
     private var lastDisplayScale: CGFloat = 0.0
     private var activeCanvasSize: CGSize = .zero
@@ -443,7 +445,7 @@ final class PadMapHostView: UIView {
         expandToScreenOnDrag: Bool = true,
         settleDelaySeconds: TimeInterval = 0.65
     ) {
-        self.metalView = PadSyncResizeMTKView(frame: .zero, device: nil)
+        self.metalView = PadSyncResizeMTKView(frame: .zero, device: MTLCreateSystemDefaultDevice())
         self.overscanBucketPt = overscanBucketPt
         self.expandToScreenOnDrag = expandToScreenOnDrag
         self.settleDelaySeconds = settleDelaySeconds
@@ -456,7 +458,7 @@ final class PadMapHostView: UIView {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) {
-        self.metalView = PadSyncResizeMTKView(frame: .zero, device: nil)
+        self.metalView = PadSyncResizeMTKView(frame: .zero, device: MTLCreateSystemDefaultDevice())
         self.overscanBucketPt = 256.0
         self.expandToScreenOnDrag = true
         self.settleDelaySeconds = 0.65
@@ -478,12 +480,14 @@ final class PadMapHostView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        if let scene = window?.windowScene { onGeometry?(scene) }
         updateCanvasLayout(forceNotifyIfScaleChanged: false)
     }
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        guard window != nil else { return }
+        guard let scene = window?.windowScene else { return }
+        onGeometry?(scene)
         updateCanvasLayout(forceNotifyIfScaleChanged: true)
     }
 
@@ -734,7 +738,7 @@ struct MaplibreMetalView: UIViewRepresentable {
     let camera: PadMapCamera
     @Binding var showHudOverlay: Bool
     @Binding var effectiveZoom: Double
-    @Binding var isSvsGlanceHudActive: Bool
+    let hudWidth: CGFloat
     let onCanvasInteraction: () -> Void
     var onTapBlankMap: (() -> Void)? = nil
     /// Latitude, longitude and height of the ground there.
@@ -791,6 +795,9 @@ struct MaplibreMetalView: UIViewRepresentable {
         }
         view.onTouchDown = { [weak coordinator] in coordinator?.handleTouchDown() }
         camera.onRequest = { [weak coordinator] in coordinator?.noteInteractiveActivity() }
+        hostView.onGeometry = { [weak coordinator] scene in
+            coordinator?.parent.controller.updateSensorGeometry(scene, opening: false)
+        }
         coordinator.attach(to: view)
         return hostView
     }
@@ -802,10 +809,13 @@ struct MaplibreMetalView: UIViewRepresentable {
         #if FLIGHTDECK_PERF_TRACE
         context.coordinator.recordUpdateUIViewCall()
         #endif
+        context.coordinator.syncFrameClock(uiView.metalView)
         context.coordinator.noteHostStateChanged()
     }
 
     static func dismantleUIView(_ uiView: PadMapHostView, coordinator: Coordinator) {
+        coordinator.stopClock()
+        uiView.onGeometry = nil
         uiView.cancelPendingSettle()
         uiView.onCanvasResize = nil
         uiView.onVisibleBoundsChange = nil
@@ -1042,6 +1052,15 @@ struct MaplibreMetalView: UIViewRepresentable {
             ifrHigh: nil
         )
         private var commandQueue: MTLCommandQueue?
+        private var hudQueue: MTLCommandQueue?
+        private var hudMonitor: PadHudMonitor?
+        private var hudPainter: PadHudPainter?
+        private var hudUnavailable = false
+        private var svsClock: CADisplayLink?
+        private var targetTime: CFTimeInterval?
+        private var hudVisible: Bool {
+            parent.primaryMode == .svs && parent.svsSubMode == .fpv && parent.showHudOverlay
+        }
         private var mapPixelWidth: UInt32 = 0
         private var mapPixelHeight: UInt32 = 0
         private var mapPixelRatio: Double = 0.0
@@ -1566,6 +1585,19 @@ struct MaplibreMetalView: UIViewRepresentable {
 
         func attach(to view: MTKView) {
             view.delegate = self
+            hudMonitor = PadHudMonitor(layer: view.layer)
+            syncFrameClock(view)
+            if let device = view.device {
+                hudQueue = device.makeCommandQueue()
+                let atlas = parent.controller.glyphAtlas
+                Task { [weak self] in
+                    let painter = await Task.detached(priority: .userInitiated) {
+                        try? PadHudPainter(device: device, atlas: atlas)
+                    }.value
+                    self?.hudPainter = painter
+                    self?.hudUnavailable = painter == nil
+                }
+            }
             if let (pxW, pxH) = Self.targetDrawableDimensions(for: view) {
                 ensureMapConfigured(width: pxW, height: pxH, for: view)
             }
@@ -2630,6 +2662,88 @@ struct MaplibreMetalView: UIViewRepresentable {
             }
         }
 
+        // Drive the entire SVS canvas from one display link to obtain its target timestamp.
+        // In map mode MTKView continues to own the adaptive refresh clock.
+        func syncFrameClock(_ view: MTKView) {
+            hudMonitor?.setVisible(hudVisible)
+            let svs = parent.primaryMode == .svs
+            guard svs != (svsClock != nil) else { return }
+            view.isPaused = svs
+            if svs {
+                let link = CADisplayLink(target: self, selector: #selector(drawSvs(_:)))
+                link.preferredFramesPerSecond = maxInteractiveFps(for: view)
+                link.add(to: .main, forMode: .common)
+                svsClock = link
+            } else {
+                stopClock()
+            }
+        }
+
+        func stopClock() {
+            svsClock?.invalidate()
+            svsClock = nil
+            hudMonitor?.setVisible(false)
+        }
+
+        @objc private func drawSvs(_ link: CADisplayLink) {
+            guard let view = metalView, view.window != nil else { return }
+            let rate = maxInteractiveFps(for: view)
+            if link.preferredFramesPerSecond != rate { link.preferredFramesPerSecond = rate }
+            targetTime = link.targetTimestamp
+            view.draw()
+            targetTime = nil
+        }
+
+        private func encodeHud(
+            _ frame: FlightDeckFrame?, in view: MTKView, texture: MTLTexture,
+            command: MTLCommandBuffer
+        ) -> Bool {
+            guard hudVisible, let hudMonitor else { return true }
+            guard let hudPainter else {
+                if hudUnavailable { hudMonitor.failed() }
+                return false
+            }
+            let visible = hostView?.bounds.size ?? view.bounds.size
+            let ratio = CGFloat(texture.height) / max(view.bounds.height, 1)
+            let room = CGSize(
+                width: parent.hudWidth,
+                height: max(visible.height - 2 * max(visible.height * 0.10, 24), 1)
+            )
+            let fov = HudRegistration.fieldOfViewRad(
+                fittedInto: room, over: visible, viewFieldOfViewRad: 62 * .pi / 180
+            )
+            let scene = frame.flatMap {
+                parent.controller.padHudFrame(generation: $0.generation, fieldOfView: Float(fov))
+            }
+            return hudMonitor.draw(
+                scene, painter: hudPainter, into: texture, command: command,
+                room: CGSize(width: room.width * ratio, height: room.height * ratio), clear: false
+            )
+        }
+
+        private func hudOnly(_ frame: FlightDeckFrame?, in view: MTKView) {
+            guard hudVisible else { return }
+            // A single unavailable drawable or command buffer earns no health
+            // credit. The independent watchdog detects sustained starvation.
+            guard let drawable = view.currentDrawable, let command = hudQueue?.makeCommandBuffer() else { return }
+            // A drawable may still contain an earlier flight picture. Always initialize
+            // it, including during pipeline startup and producer or validation faults.
+            let background = MTLRenderPassDescriptor()
+            background.colorAttachments[0].texture = drawable.texture
+            background.colorAttachments[0].loadAction = .clear
+            background.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 1)
+            background.colorAttachments[0].storeAction = .store
+            guard let encoder = command.makeRenderCommandEncoder(descriptor: background) else {
+                hudMonitor?.failed()
+                return
+            }
+            encoder.endEncoding()
+            (view.layer as? CAMetalLayer)?.presentsWithTransaction = false
+            guard encodeHud(frame, in: view, texture: drawable.texture, command: command) else { return }
+            command.present(drawable)
+            command.commit()
+        }
+
         // MARK: - Adaptive 60 Hz -> Idle Metal & Overlay Render Loop
 
         func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
@@ -2703,6 +2817,12 @@ struct MaplibreMetalView: UIViewRepresentable {
                 )
             }
 
+            if let scene = view.window?.windowScene {
+                parent.controller.updateSensorGeometry(
+                    scene, opening: parent.primaryMode == .svs && lastSvsPrimaryMode != .svs
+                )
+            }
+            let presentationMs = UInt64(max(targetTime ?? nowMedia, nowMedia) * 1000)
             if parent.primaryMode != lastSvsPrimaryMode || parent.svsSubMode != lastSvsSubMode {
                 lastSvsPrimaryMode = parent.primaryMode
                 lastSvsSubMode = parent.svsSubMode
@@ -2728,13 +2848,6 @@ struct MaplibreMetalView: UIViewRepresentable {
                 yawDeg: renderedSvsLookOffset.yawDeg,
                 pitchDeg: renderedSvsLookOffset.pitchDeg
             )
-            if parent.isSvsGlanceHudActive != svsLookSpring.isGlanceHudActive {
-                let nextGlanceActive = svsLookSpring.isGlanceHudActive
-                Task { @MainActor [weak self] in
-                    self?.parent.isSvsGlanceHudActive = nextGlanceActive
-                }
-            }
-
             let liveMoving = parent.controller.isLiveTelemetryActive
             let stepInterval: CFTimeInterval
             if parent.primaryMode == .svs || parent.followMode != .free || liveMoving || parent.controller.isPreviewingTrack {
@@ -2748,16 +2861,20 @@ struct MaplibreMetalView: UIViewRepresentable {
                 #if FLIGHTDECK_PERF_TRACE
                 thermalStepCalls += 1
                 let tStepStart = CACurrentMediaTime()
-                frame = parent.controller.stepPadFrame(nowMs: nowMs)
+                frame = parent.controller.stepPadFrame(nowMs: nowMs, presentationMs: presentationMs)
                 perfStepNs = UInt64(max((CACurrentMediaTime() - tStepStart) * 1_000_000_000.0, 0.0))
                 #else
-                frame = parent.controller.stepPadFrame(nowMs: nowMs)
+                frame = parent.controller.stepPadFrame(nowMs: nowMs, presentationMs: presentationMs)
                 #endif
             } else {
                 frame = parent.controller.liveRenderFrame ?? parent.controller.latestFrame
             }
 
-            guard let mapPtr else { return }
+            guard let mapPtr else {
+                parent.controller.setCameraViewPose(active: false)
+                hudOnly(frame, in: view)
+                return
+            }
             syncAvailableMemoryIfNeeded(mapPtr: mapPtr, nowMedia: nowMedia)
 
             let svsTerrainActiveNow = isSvsTerrainActive(layers: configuredLayers ?? parent.layers)
@@ -3040,7 +3157,7 @@ struct MaplibreMetalView: UIViewRepresentable {
             #if FLIGHTDECK_PERF_TRACE
             let tBlitStart = CACurrentMediaTime()
             #endif
-            let useSyncTransaction = (parent.primaryMode == .map) || isResizingNow || panelChanged
+            let useSyncTransaction = parent.primaryMode == .map
             if rawTexPtr != nil,
                let metalLayer = view.layer as? CAMetalLayer,
                metalLayer.presentsWithTransaction != useSyncTransaction {
@@ -3049,10 +3166,13 @@ struct MaplibreMetalView: UIViewRepresentable {
                 metalLayer.presentsWithTransaction = useSyncTransaction
                 CATransaction.commit()
             }
-            if let rawTexPtr,
+            if rawTexPtr == nil && hudVisible {
+                hudOnly(activeFrame, in: view)
+            } else if let rawTexPtr,
                let srcTex = Unmanaged<AnyObject>.fromOpaque(rawTexPtr).takeUnretainedValue() as? MTLTexture,
                let commandQueue,
                let drawable = view.currentDrawable,
+               !hudVisible || (srcTex.width == drawable.texture.width && srcTex.height == drawable.texture.height),
                let cmdBuf = commandQueue.makeCommandBuffer(),
                let blit = cmdBuf.makeBlitCommandEncoder() {
                 let dstTex = drawable.texture
@@ -3072,6 +3192,8 @@ struct MaplibreMetalView: UIViewRepresentable {
                     )
                 }
                 blit.endEncoding()
+                // Never present new terrain alone if all HUD slots are still in flight.
+                guard encodeHud(activeFrame, in: view, texture: dstTex, command: cmdBuf) else { return }
                 readBackdrop(of: srcTex, with: cmdBuf)
                 if useSyncTransaction {
                     cmdBuf.commit()
@@ -3108,6 +3230,8 @@ struct MaplibreMetalView: UIViewRepresentable {
                 lastRenderedDrawableSize = view.drawableSize
                 lastRenderedPixelRatio = mapPixelRatio
                 lastRenderedCover = shownCover
+            } else if hudVisible {
+                hudOnly(activeFrame, in: view)
             }
 
             if let overlayView = trafficOverlayView, let activeFrame {
@@ -3613,13 +3737,12 @@ struct MaplibreMetalView: UIViewRepresentable {
                 let fpvFloor = (ownDemM ?? 0.0) + 2.2
                 eyeAltM = max(rawAltM, fpvFloor)
                 viewHeadingDeg = Self.normalizeDegrees(baseHeadingDeg + lookOffset.yawDeg)
-                let aircraftPitch = hasOwnPosition ? (ownship?.pitchDeg ?? 0) : 0
+                let aircraftPitch = ownship?.pitchDeg ?? 0
                 pitchDeg = lookOffset.pitchDeg == 0
                     ? aircraftPitch
                     : min(max(aircraftPitch + lookOffset.pitchDeg, -89.9), 89.9)
-                // Without a position the view is synthetic (departure or map center): the device
-                // IMU then measures the iPad on a desk, not an aircraft, so keep the view level.
-                rollDeg = hasOwnPosition ? (ownship?.rollDeg ?? 0.0) : 0.0
+                // A substitute eye position must still share the HUD's attitude.
+                rollDeg = ownship?.rollDeg ?? 0
                 eyeOffsetFromOwnEnu = SIMD3<Float>(0, 0, Float(eyeAltM - rawAltM))
             }
 

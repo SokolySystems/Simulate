@@ -168,3 +168,55 @@ pub unsafe extern "C" fn flightdeck_session_probes_allowed(
     cfg!(feature = "staging-env")
         && unsafe { session.as_ref() }.is_some_and(|s| s.probes_allowed(now_ms))
 }
+
+/// Notify the device mount of an opening (0), quarter turn (-1/+1) or display change (2).
+///
+/// # Safety
+/// The session must be null or a live, exclusively borrowed session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn flightdeck_session_device_view_changed(
+    session: *mut FlightDeckSession,
+    turn: i8,
+) {
+    // SAFETY: The caller exclusively owns this session.
+    if let Some(s) = unsafe { session.as_mut() } {
+        s.device_view_changed(turn);
+    }
+}
+
+/// Attach the reported vertical accuracy to the fix at the given sensor time.
+///
+/// # Safety
+/// The session must be null or a live, exclusively borrowed session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn flightdeck_session_device_accuracy(
+    session: *mut FlightDeckSession,
+    time: u64,
+    metres: f64,
+) {
+    // SAFETY: The caller exclusively owns this session.
+    if let Some(s) = unsafe { session.as_mut() } {
+        s.device_vertical_accuracy(time, metres);
+    }
+}
+
+/// Render at the current observation time with a separate predicted presentation time.
+///
+/// # Safety
+/// The session must be null or a live, exclusively borrowed session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn flightdeck_session_pad_presentation(
+    session: *mut FlightDeckSession,
+    now: u64,
+    presentation: u64,
+) -> super::FlightDeckByteBuffer {
+    use super::FlightDeckByteBuffer;
+    // SAFETY: The caller exclusively owns this session.
+    let Some(s) = (unsafe { session.as_mut() }) else {
+        return FlightDeckByteBuffer::empty();
+    };
+    match s.render_pad_frame_at(now, presentation) {
+        Ok(frame) => FlightDeckByteBuffer::from_vec(flightdeck_core::encode_frame_snapshot(&frame)),
+        Err(_) => FlightDeckByteBuffer::empty(),
+    }
+}

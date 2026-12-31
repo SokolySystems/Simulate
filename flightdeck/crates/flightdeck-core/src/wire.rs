@@ -1,6 +1,6 @@
 //! Deterministic little-endian binary wire serializer for crossing the Rust-to-Swift (`iPadOS` / `visionOS`) bridge.
 //!
-//! Encodes [`FlightDeckFrameSnapshot`] (`FDKF` v2) and [`VerifiedGlyphPack`] (`FDKG` v1) into single
+//! Encodes [`FlightDeckFrameSnapshot`] (`FDKF` v5) and [`VerifiedGlyphPack`] (`FDKG` v1) into single
 //! contiguous `Vec<u8>` buffers so Swift decodes 3D meshes, 3D airspaces, multi-source `world-surveillance`
 //! traffic (with WGS-84 coordinates, ENU offsets, and provenance), HWD strokes, and `Indicate` scenes in one pass.
 
@@ -13,17 +13,17 @@ use flightdeck_ownship::error::FlightDeckError;
 
 /// Magic header bytes for an encoded [`FlightDeckFrameSnapshot`].
 pub const FRAME_WIRE_MAGIC: &[u8; 4] = b"FDKF";
-/// Wire schema version for [`encode_frame_snapshot`] (`v4` adds `ownship_phase`, per-target `display_tier`, `visible_in_filter`, and `altitude_tag`).
-pub const FRAME_WIRE_VERSION: u32 = 4;
+/// Wire schema version for [`encode_frame_snapshot`] (v5 appends display freshness, mount state and tape value).
+pub const FRAME_WIRE_VERSION: u32 = 5;
 /// Magic header bytes for an encoded [`VerifiedGlyphPack`].
 pub const GLYPH_WIRE_MAGIC: &[u8; 4] = b"FDKG";
 /// Wire schema version for [`encode_glyph_pack`].
 pub const GLYPH_WIRE_VERSION: u32 = 1;
 
-/// Summary header decoded from the front of an `FDKF` v2 frame buffer.
+/// Summary header decoded from the front of an `FDKF` v5 frame buffer.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DecodedFrameHeader {
-    /// Wire version (`2`).
+    /// Wire version (`5`).
     pub version: u32,
     /// Source mode code (`0..=6`).
     pub source_mode_code: u8,
@@ -33,7 +33,7 @@ pub struct DecodedFrameHeader {
     pub passthrough_fraction: f32,
 }
 
-/// Serializes a complete [`FlightDeckFrameSnapshot`] into the `FDKF` v2 binary format.
+/// Serializes a complete [`FlightDeckFrameSnapshot`] into the `FDKF` v5 binary format.
 #[must_use]
 pub fn encode_frame_snapshot(snap: &FlightDeckFrameSnapshot) -> Vec<u8> {
     let mut out = Vec::with_capacity(65_536);
@@ -61,10 +61,26 @@ pub fn encode_frame_snapshot(snap: &FlightDeckFrameSnapshot) -> Vec<u8> {
     );
     encode_traffic_section(&mut out, &snap.traffic, snap.ownship_phase);
     encode_instruments_section(&mut out, snap);
+    let own = &snap.ownship;
+    let r = own.readings;
+    out.extend_from_slice(&[
+        r.track as u8,
+        r.position as u8,
+        r.speed as u8,
+        r.height as u8,
+        u8::from(r.uncertain_height),
+        u8::from(r.offer_level),
+        u8::from(r.mount_dropped),
+    ]);
+    let height = own.altimetry.as_ref().map_or_else(
+        || own.navigation_height_m(),
+        |a| a.feet.map(|ft| ft * crate::FEET_TO_METRES),
+    );
+    push_opt_f64(&mut out, height);
     out
 }
 
-/// Validates and reads the leading header of an `FDKF` v2 binary buffer.
+/// Validates and reads the leading header of an `FDKF` v5 binary buffer.
 ///
 /// # Errors
 ///
