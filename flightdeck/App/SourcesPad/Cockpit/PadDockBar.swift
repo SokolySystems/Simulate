@@ -9,6 +9,7 @@ struct PadDockBar: View {
     @Binding var isPlanPresented: Bool
     @Binding var isReceiverPresented: Bool
 
+    @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.padLayoutContext) private var layoutContext
 
     var body: some View {
@@ -21,25 +22,20 @@ struct PadDockBar: View {
                         camera.move(to: PadMapCameraMove(to: .wholeGlobeDefault))
                     }
                 }
-                if layoutContext.isCompact {
-                    HStack(spacing: PadStyle.Space.small) {
-                        link
-                        Spacer(minLength: PadStyle.Space.small)
-                        PadDockOwnship(controller: controller)
-                    }
-                    plan
-                } else {
-                    HStack(spacing: PadStyle.Space.small) {
+                let stacked = layoutContext.isCompact || textSize.isAccessibilitySize
+                let layout = stacked
+                    ? AnyLayout(VStackLayout(spacing: PadMetrics.controlSpacing))
+                    : AnyLayout(HStackLayout(alignment: .bottom, spacing: PadMetrics.controlSpacing))
+                layout {
+                    HStack(spacing: PadMetrics.controlSpacing) {
                         link
                         plan
-                        PadDockOwnship(controller: controller)
                     }
+                    PadDockOwnship(controller: controller)
                 }
             }
         }
         .frame(maxWidth: 1080)
-        // The bar floats over the map and has to leave most of it free.
-        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
 
     private var link: some View {
@@ -95,43 +91,116 @@ private struct PadDockLink: View {
     }
 }
 
-/// Speed, altitude and track, or that there is no position.
+/// The presentation anchor survives a change of layout when the screen folds.
 private struct PadDockOwnship: View {
     let controller: FlightDeckController
+    @State private var isOpen = false
+    @AppStorage("sokoly.efb.altimeterUnit") private var unit: AltimeterUnit = .inHg
 
     var body: some View {
-        let frame = controller.latestFrame
-        HStack(spacing: PadStyle.Space.medium) {
-            if let frame, frame.readings.position != .lost || frame.readings.speed != .lost || frame.readings.height != .lost {
-                let status = frame.readings
-                let speed = status.speed == .lost ? nil : frame.ownship.groundSpeedKt
-                let height = status.height == .lost ? nil : status.tapeMetres
-                PadDockValue(
-                    label: status.speed == .held ? "GS held" : "GS",
-                    value: speed.map { String(format: "%.0f kt", $0) }
-                )
-                PadDockValue(
-                    label: status.height == .held ? "Alt held" : "Altitude",
-                    value: height.map { (status.approximate ? "≈" : "") + altitude($0) }
-                )
-                PadDockValue(
-                    label: status.track == .held ? "Track held" : "Track",
-                    value: status.track == .lost ? nil : frame.ownship.groundTrackTrueDeg.map(PadFormat.course)
-                )
+        let tape = controller.hudAltimetry
+        let wantsWeather = isOpen || tape?.setting != nil
+        VStack(alignment: .trailing, spacing: PadMetrics.controlSpacing) {
+            if let tape {
+                PadAltimeterLine(controller: controller, tape: tape, unit: unit) { isOpen = true }
+            }
+            if UIDevice.current.userInterfaceIdiom == .pad {
+                box(tape)
+                    .popover(isPresented: $isOpen, arrowEdge: .bottom) {
+                        PadBaroDial(controller: controller, unit: $unit)
+                            .frame(idealWidth: 420, idealHeight: 620)
+                            .presentationCompactAdaptation(.popover)
+                    }
             } else {
-                Text("No position").font(.padDetail).foregroundStyle(.secondary)
+                box(tape)
+                    .sheet(isPresented: $isOpen) {
+                        PadBaroDial(controller: controller, unit: $unit)
+                            .padSheetHeights([.fraction(0.38), .large])
+                            .presentationCompactAdaptation(.sheet)
+                    }
             }
         }
-        .fixedSize()
-        .padding(.horizontal, PadStyle.Space.large)
-        .frame(minHeight: PadStyle.target)
-        .padGlass(isInteractive: false)
-        .accessibilityElement(children: .combine)
+        .task(id: wantsWeather) {
+            guard wantsWeather else { return }
+            while !Task.isCancelled {
+                await controller.refreshAltimeterWeather(pageOpen: isOpen)
+                do { try await Task.sleep(for: .seconds(10)) } catch { return }
+            }
+        }
+        .transaction { $0.animation = nil }
     }
 
-    private func altitude(_ meters: Double) -> String {
-        controller.primaryBody == .earth
-            ? PadFormat.feet(meters / 0.3048) : String(format: "%.0f m", meters)
+    private func box(_ tape: HudAltimetry?) -> some View {
+        let values = DockValues(controller: controller, tape: tape, unit: unit)
+        return Button { isOpen = true } label: {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: PadStyle.Space.medium) {
+                    values.speed
+                    values.height
+                    values.track
+                }
+                .fixedSize()
+                VStack(spacing: PadStyle.Space.tight) {
+                    Text(values.height.label).font(.padNote).foregroundStyle(.secondary)
+                    Text(values.height.value ?? "–").font(.padDetail.weight(.semibold))
+                    HStack(spacing: PadStyle.Space.large) {
+                        values.speed
+                        values.track
+                    }
+                }
+                .multilineTextAlignment(.center)
+                .padding(.vertical, PadStyle.Space.small)
+            }
+            .padDockButton()
+        }
+        .buttonStyle(.plain)
+        .disabled(tape == nil)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Ownship")
+        .accessibilityValue(values.spoken)
+        .accessibilityHint(tape == nil ? "" : "Opens the altimeter")
+    }
+}
+
+@MainActor
+private struct DockValues {
+    let speed: PadDockValue
+    let height: PadDockValue
+    let track: PadDockValue
+    let spoken: String
+
+    init(controller: FlightDeckController, tape: HudAltimetry?, unit: AltimeterUnit) {
+        let frame = controller.latestFrame
+        let status = frame?.readings
+        speed = PadDockValue(
+            label: status?.speed == .held ? "GS held" : "GS",
+            value: status?.speed == .lost ? nil : frame?.ownship.groundSpeedKt.map { String(format: "%.0f kt", $0) }
+        )
+        track = PadDockValue(
+            label: status?.track == .held ? "Track held" : "Track",
+            value: status?.track == .lost ? nil : frame?.ownship.groundTrackTrueDeg.map(PadFormat.course)
+        )
+        if let tape {
+            let label = tape.altitudeLabel(unit: unit, device: PadDevice.name)
+            let held = status?.height == .held && tape.source == .gps
+            let approximate = status?.approximate == true && tape.source == .gps
+            height = PadDockValue(
+                label: held ? "\(label) held" : label,
+                value: status?.height == .lost ? nil : tape.feet.map { (approximate ? "≈" : "") + PadFormat.feet($0) }
+            )
+        } else {
+            // Only replay and other bodies use the non-altimeter frame value.
+            let replay = controller.isPreviewingTrack
+            let earth = controller.primaryBody == .earth
+            let metres = status?.height == .lost || (earth && !replay) ? nil : status?.tapeMetres
+            height = PadDockValue(label: "Altitude", value: metres.map {
+                earth ? PadFormat.feet($0 / 0.3048) : String(format: "%.0f m", $0)
+            })
+        }
+        let source = tape?.source == .panel ? "Panel" : nil
+        let note = tape?.note(device: PadDevice.name)
+        spoken = [speed.label, speed.value ?? "–", source, height.label, height.value ?? "–",
+                  track.label, track.value ?? "–", note].compactMap { $0 }.joined(separator: ", ")
     }
 }
 

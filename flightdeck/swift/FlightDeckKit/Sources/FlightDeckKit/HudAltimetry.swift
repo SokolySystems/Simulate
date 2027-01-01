@@ -3,6 +3,11 @@ import flightdeck_ffiFFI
 
 /// One complete decision from the same frame as the HUD tape.
 public struct HudAltimetry: Decodable, Equatable, Sendable {
+    /// Origin of the indicated value, independent of the selected reference.
+    public enum Source: String, Decodable, Sendable {
+        case panel, device, gps
+    }
+
     /// The reference attached to the current value.
     public enum Reference: String, Decodable, Sendable {
         case baro = "BARO"
@@ -15,6 +20,21 @@ public struct HudAltimetry: Decodable, Equatable, Sendable {
         case check = "Check altimeter setting"
         case lost = "Baro lost, showing GPS"
         case missing = "Baro lost"
+        case cabin = "Cabin pressure differs from outside, showing GPS"
+        case cabinNoGps = "Cabin pressure differs from outside, GPS unavailable"
+        case panelLost
+        case pressureDifference
+
+        /// Each action identifies exactly the note that was shown.
+        public var acknowledgement: AltimeterAction? {
+            switch self {
+            case .cabin: .acknowledgeCabin
+            case .cabinNoGps: .acknowledgeCabinNoGps
+            case .panelLost: .acknowledgeLoss
+            case .pressureDifference: .acknowledgeDifference
+            default: nil
+            }
+        }
     }
 
     /// The same reference in the two dial units.
@@ -31,6 +51,9 @@ public struct HudAltimetry: Decodable, Equatable, Sendable {
         public let hpa: Double
         public let observed: Int64
         public let distanceNm: Double
+        public let ageMinutes: UInt64?
+        public let token: Int32?
+        public let inUse: Bool?
     }
 
     /// Surveyed field under the aircraft on the ground.
@@ -41,6 +64,20 @@ public struct HudAltimetry: Decodable, Equatable, Sendable {
         public let inHg: Double
     }
 
+    public let source: Source
+    public let panelFt: Double?
+    public let deviceFt: Double?
+    public let cabinFt: Double?
+    public let panelSupported: Bool?
+    public let panelDifferenceFt: Double?
+    public let deviceDifferenceFt: Double?
+    public let gpsDifferenceFt: Double?
+    public let offsetChange: Bool?
+    public let differenceFt: Double?
+    public let reports: [Station]
+    public let weatherArea: MapArea?
+    public let weatherReason: String?
+    public let offerToken: Int32?
     public let reference: Reference
     public let feet: Double?
     public let setting: Setting?
@@ -55,13 +92,20 @@ public struct HudAltimetry: Decodable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case reference = "class"
+        case source, panelFt, deviceFt, cabinFt, panelSupported, panelDifferenceFt, deviceDifferenceFt
+        case gpsDifferenceFt, differenceFt, offsetChange, reports, weatherArea, weatherReason, offerToken
         case feet, setting, gpsFt, station, offer, offerStd, field, notice, dial, previewFt
     }
 
     static func decode(_ data: Data) -> Self? {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
-        return try? decoder.decode(Self.self, from: data)
+        guard let tape = try? decoder.decode(Self.self, from: data),
+              (tape.source == .gps) == (tape.reference == .msl),
+              tape.reference != .baro || tape.setting?.standard == false,
+              tape.source != .device || tape.setting != nil,
+              tape.notice != .pressureDifference || tape.differenceFt != nil else { return nil }
+        return tape
     }
 }
 
@@ -101,6 +145,12 @@ public enum AltimeterAction: UInt8, Sendable {
     case stepInches = 4
     case stepHpa = 5
     case useGps = 6
+    case acknowledgeLoss = 7
+    case acknowledgeDifference = 8
+    case reportInches = 9
+    case reportHpa = 10
+    case acknowledgeCabin = 11
+    case acknowledgeCabinNoGps = 12
 }
 
 /// Read inside the frame lock and publish outside it. Unchanged frames allocate nothing.
@@ -151,6 +201,8 @@ extension PanelAndSurveillanceStatus {
 
 extension ConnextRecordingState {
     mutating func observeAltimetry(_ tape: HudAltimetry?, cabin: CabinDetails?) {
+        altitude_source = tape?.source.rawValue
+        gps_supports_panel = tape?.panelSupported
         baro_setting_hpa = tape?.setting?.hpa
         baro_standard = tape?.setting?.standard
         cabin_behaviour = cabin?.behaviour.rawValue

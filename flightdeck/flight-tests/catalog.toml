@@ -282,7 +282,7 @@ where = "flight"
 how = "Fly normally. Recorded automatically."
 needs = 1
 unit = "GPS climb ≥1500 ft"
-rule = "Learn ≥85% outside vs ≤60% pressurized"
+rule = "Learn ≥85% outside vs ≤60% pressurized over a 1500 ft GPS climb. Block on pressurization or a shortfall >120 ft from 85% of GPS travel over ≥120 ft of climb or descent. Renew when pressure keeps up or travel reverses past the reference. Allow opposing pressure drift ≤15 ft/min. Reject with pairs ≤1.5 s apart. Learn and restore within 500 ms, gaps ≤2.2 s. Require a new 1500 ft following climb to restore. A pressure jump >120 ft beyond GPS motion restarts recovery."
 unlocks = "Review pressure source policy"
 reference = ""
 
@@ -294,7 +294,7 @@ where = "flight"
 how = "Fly normally. Recorded automatically."
 needs = 36000
 unit = "airborne seconds"
-rule = "Sum continuous airborne exposure across all intervals, zero alert episodes, vent log only"
+rule = "Sum continuous airborne exposure, zero candidate alerts or pressure notes, vent log only. Fresh ≤2.5 s, paired ≤0.5 s apart, gap ≤2.2 s. Parked <2 kt, learn after 30 s within 30 ft per sensor. Note >200 ft absolute for 30 s parked or >300 ft shift for 30 s airborne with GPS change ≥100 ft closer to device. No airborne note without GPS, learned offset and a cabin tracking outside or still unknown."
 unlocks = "Review pressure check thresholds"
 reference = ""
 

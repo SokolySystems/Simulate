@@ -4,6 +4,7 @@ import SwiftUI
 /// Counts of what arrived, and the last route messages as they were sent.
 struct PadReceivedMessagesSection: View {
     let controller: FlightDeckController
+    @AppStorage("sokoly.efb.altimeterUnit") private var unit: AltimeterUnit = .inHg
 
     var body: some View {
         let status = controller.panelStatus
@@ -23,7 +24,7 @@ struct PadReceivedMessagesSection: View {
             }
             if let tape = status.altimetry {
                 PadDivider()
-                PadValueRow(label: "Altitude · \(tape.reference.rawValue)", value: tape.feet.map(PadFormat.feet) ?? "–")
+                PadValueRow(label: tape.altitudeLabel(unit: unit, device: PadDevice.name), value: tape.feet.map(PadFormat.feet) ?? "–")
             }
             PadDivider()
             PadValueRow(

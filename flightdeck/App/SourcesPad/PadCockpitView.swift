@@ -74,12 +74,6 @@ struct PadCockpitView: View {
     @State private var routeEditNotice: PadRouteEditNotice?
     @State private var pointTools = PadPointTools()
 
-    /// Conformal HUD is strictly a 1st-person cockpit (`SVS -> FPV`) boresight instrument;
-    /// exiting `SVS` or switching to `Chase` never leaves HUD symbology over the map.
-    private var isConformalHudVisible: Bool {
-        primaryMode == .svs && svsSubMode == .fpv && showHudOverlay
-    }
-
     /// The dock goes away while a sheet stands where it is.
     private var isModalSheetPresented: Bool {
         isFplSheetPresented || isCardOpen || isPageOpen || presentedPlateRequest != nil
@@ -394,12 +388,6 @@ struct PadCockpitView: View {
                     .buttonStyle(.borderedProminent)
                     .buttonBorderShape(.capsule)
                     .controlSize(.large)
-                }
-
-                if isConformalHudVisible {
-                    PadBaroDial(controller: controller)
-                        .padMapTone(mapCamera)
-                        .frame(maxWidth: .infinity, alignment: .trailing)
                 }
 
                 PadTimeOnTargetBar(controller: controller, tools: pointTools)

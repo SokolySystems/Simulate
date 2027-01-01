@@ -229,7 +229,7 @@ void flightdeck_session_ingest_device_imu(
     double mag_hdg_deg,
     uint64_t now_ms
 );
-/* 1 hundredths inHg, 2 hPa, 3 STD, 4/5 relative steps, 6 clear. STD and clear take zero. */
+/* 1 hundredths inHg, 2 hPa, 3 STD, 4/5 relative steps, 6 clear, 7/8 acknowledge loss/difference, 9/10 report token in inches/hPa, 11/12 acknowledge cabin note with/without GPS. STD, clear and acknowledge take zero. */
 bool flightdeck_session_dial_altimeter(FlightDeckSession *session, uint8_t unit, int32_t value);
 uint64_t flightdeck_session_altimetry_revision(const FlightDeckSession *session);
 FlightDeckByteBuffer flightdeck_session_altimetry_json(const FlightDeckSession *session);

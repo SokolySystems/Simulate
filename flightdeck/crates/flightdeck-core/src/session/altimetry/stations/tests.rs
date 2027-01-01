@@ -167,3 +167,127 @@ fn handoff_at_exactly_five_nm_and_cache_at_point_two_nm() -> Test {
     assert_eq!(frame(&mut s, 5300, 7.5)?, "KEWR");
     Ok(())
 }
+
+#[test]
+fn page_lists_three_nearest_by_distance_and_ages_them() -> Test {
+    use serde_json::json;
+    let mut s = ground()?;
+    for (id, nm) in [
+        ("KTEB", 10.),
+        ("KEWR", 5.),
+        ("KJFK", 30.),
+        ("KSMQ", 20.),
+        ("KSEA", 101.),
+    ] {
+        add(&mut s, id, nm, 120, 5000);
+    }
+    frame(&mut s, 5000, 0.)?;
+    let tape = serde_json::to_value(s.altimetry())?;
+    assert_eq!(tape.pointer("/reports/0/id"), Some(&json!("KEWR")));
+    assert_eq!(tape.pointer("/reports/1/id"), Some(&json!("KTEB")));
+    assert_eq!(tape.pointer("/reports/2/id"), Some(&json!("KSMQ")));
+    assert!(tape.pointer("/reports/3").is_none());
+    assert_eq!(tape.pointer("/reports/0/age_minutes"), Some(&json!(2)));
+    assert_eq!(tape.pointer("/reports/1/hpa"), Some(&json!(1020.)));
+    assert_eq!(tape.pointer("/reports/0/in_use"), Some(&json!(false)));
+    assert_eq!(tape.get("setting"), Some(&serde_json::Value::Null));
+    frame(&mut s, 65000, 0.)?;
+    let updated = serde_json::to_value(s.altimetry())?;
+    assert_eq!(updated.pointer("/reports/1/age_minutes"), Some(&json!(3)));
+    Ok(())
+}
+
+#[test]
+fn no_position_no_weather_and_expired_are_distinct() -> Test {
+    use serde_json::json;
+    let mut s = ground()?;
+    s.render_pad_frame(5000)?;
+    let tape = serde_json::to_value(s.altimetry())?;
+    assert_eq!(tape.get("weather_reason"), Some(&json!("No position")));
+    assert_eq!(tape.get("weather_area"), Some(&serde_json::Value::Null));
+    frame(&mut s, 5100, 0.)?;
+    let tape = serde_json::to_value(s.altimetry())?;
+    assert_eq!(
+        tape.get("weather_reason"),
+        Some(&json!("No weather received"))
+    );
+    add(&mut s, "KJFK", 3., 7200, 5200);
+    frame(&mut s, 5200, 0.)?;
+    let tape = serde_json::to_value(s.altimetry())?;
+    assert_eq!(
+        tape.get("weather_reason"),
+        Some(&json!("Nearest report is 2 h old"))
+    );
+    assert_eq!(tape.get("reports"), Some(&json!([])));
+    assert!(s.altimetry().ok_or("tape")?.offer.is_none());
+    Ok(())
+}
+
+#[test]
+fn coarse_area_is_stable_and_contains_search_circle() -> Test {
+    let mut s = ground()?;
+    frame(&mut s, 5000, 0.)?;
+    let first = serde_json::to_value(s.altimetry())?;
+    let area = first.get("weather_area").ok_or("missing coarse request")?;
+    let coord = |name| {
+        area.get(name)
+            .and_then(serde_json::Value::as_f64)
+            .ok_or("missing edge")
+    };
+    for key in ["west", "south", "east", "north"] {
+        assert_eq!(coord(key)?.fract(), 0.);
+    }
+    let p = position(0.);
+    assert!(coord("west")? <= p.lon_deg - 2.2 && coord("east")? >= p.lon_deg + 2.2);
+    assert!(coord("south")? <= p.lat_deg - 1.67 && coord("north")? >= p.lat_deg + 1.67);
+    frame(&mut s, 5100, 0.1)?;
+    assert_eq!(
+        serde_json::to_value(s.altimetry())?.get("weather_area"),
+        Some(area)
+    );
+    Ok(())
+}
+
+#[test]
+fn dock_never_reoffers_unchanged_weather_over_std_or_a_note() -> Test {
+    use flightdeck_ownship::altimetry::Dial;
+    let mut s = ground()?;
+    add(&mut s, "KEWR", 1., 20, 5000);
+    frame(&mut s, 5000, 0.)?;
+    s.dial_altimeter(Dial::Std);
+    frame(&mut s, 5100, 0.)?;
+    let tape = serde_json::to_value(s.altimetry())?;
+    assert_eq!(tape.get("offer_token"), Some(&serde_json::Value::Null));
+    add(&mut s, "KEWR", 1., 10, 5200);
+    frame(&mut s, 5200, 0.)?;
+    let tape = serde_json::to_value(s.altimetry())?;
+    assert!(
+        tape.get("offer_token")
+            .is_some_and(serde_json::Value::is_number)
+    );
+    Ok(())
+}
+
+#[test]
+fn expired_dial_preview_cannot_leave_pressure_rows_at_the_old_setting() -> Test {
+    let mut s = ground()?;
+    add(&mut s, "KEWR", 0., 5399, 5000);
+    s.ingest_device_pressure(1013.25, 5000);
+    frame(&mut s, 5000, 0.)?;
+    let poll: serde_json::Value =
+        serde_json::from_str(&s.surveillance_and_panel_status_json_at(6000))?;
+    for key in [
+        "preview_ft",
+        "panel_ft",
+        "device_ft",
+        "panel_difference_ft",
+        "device_difference_ft",
+    ] {
+        assert_eq!(
+            poll.pointer(&format!("/altimetry/{key}")),
+            Some(&serde_json::Value::Null),
+            "{key}"
+        );
+    }
+    Ok(())
+}

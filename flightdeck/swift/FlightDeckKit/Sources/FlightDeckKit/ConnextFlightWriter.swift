@@ -25,6 +25,8 @@ struct RecordingInstant: Sendable {
 
 struct ConnextRecordingState: Encodable, Equatable, Sendable {
     var altitude_class = "unknown"
+    var altitude_source: String?
+    var gps_supports_panel: Bool?
     var baro_setting_hpa: Double?
     var baro_standard: Bool?
     var cabin_behaviour: String?

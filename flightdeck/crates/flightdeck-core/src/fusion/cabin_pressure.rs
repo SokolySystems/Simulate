@@ -6,9 +6,6 @@ pub use monitor::{Evidence, Monitor};
 
 /// Starting limits in feet, seconds and feet per minute.
 mod limits {
-    pub const CLIMB: f64 = 1500.;
-    pub const OUTSIDE: f64 = 0.85;
-    pub const PRESSURIZED: f64 = 0.60;
     pub const STATIC: f64 = 50.;
     pub const MOTION: f64 = 300.;
     pub const GPS_ONLY: f64 = 500.;
@@ -23,7 +20,8 @@ mod limits {
 use limits::*;
 
 /// Minimum GPS climb in feet for learning the cabin response.
-pub const LEARNING_CLIMB_FT: f64 = CLIMB;
+pub use flightdeck_ownship::altimetry::limits::LEARNING_CLIMB_FT;
+use flightdeck_ownship::altimetry::limits::{OUTSIDE, PRESSURIZED};
 /// Minimum level observation time for leak detection.
 pub const LEAK_OBSERVATION_SECONDS: f64 = WINDOW;
 
@@ -72,7 +70,7 @@ pub enum Finding {
 /// Classify a complete GPS climb by the magnitude of cabin response.
 #[must_use]
 pub fn learn(gps: f64, cabin: f64) -> Behaviour {
-    if !gps.is_finite() || !cabin.is_finite() || gps < CLIMB {
+    if !gps.is_finite() || !cabin.is_finite() || gps < LEARNING_CLIMB_FT {
         return Behaviour::Unknown;
     }
     match cabin.abs() / gps {

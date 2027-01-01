@@ -21,6 +21,7 @@ public final class MapReports {
     public private(set) var advisories = State.notAsked
 
     @ObservationIgnored private let transport: FlightWeatherLoader.Transport
+    @ObservationIgnored private var lastAltimeterRequest: TimeInterval?
     @ObservationIgnored private var stationsQuery = Query()
     @ObservationIgnored private var advisoriesQuery = Query()
 
@@ -67,6 +68,21 @@ public final class MapReports {
                 advisoriesQuery.isRunning = false
             }
         }
+    }
+
+    /// Independent of the map layers, pan, zoom and selected airport. Charge failed
+    /// attempts to the same uptime budget, including across sheet re-openings.
+    func refreshAltimeter(
+        area: MapArea?, pageOpen: Bool, selected: Bool,
+        now: TimeInterval = ProcessInfo.processInfo.systemUptime, ingest: @escaping Ingest
+    ) async {
+        guard pageOpen || selected, let area,
+              area.south < area.north, area.west < area.east,
+              area.south >= -90, area.north <= 90, area.west >= -180, area.east <= 180,
+              [area.south, area.west, area.north, area.east].allSatisfy({ $0.rounded() == $0 }),
+              lastAltimeterRequest.map({ now - $0 >= 600 }) ?? true else { return }
+        lastAltimeterRequest = now
+        _ = await load([("metar", Self.stationsAddress(area))], ingest: ingest)
     }
 
     private func load(_ products: [(kind: String, address: String)], ingest: Ingest) async -> State {
@@ -128,6 +144,14 @@ extension MapArea {
 }
 
 extension FlightDeckController {
+    /// The session supplies whole-degree bounds only when a position is usable.
+    public func refreshAltimeterWeather(pageOpen: Bool) async {
+        guard celestialBody.isEarthWgs84, let tape = hudAltimetry else { return }
+        await mapReports.refreshAltimeter(area: tape.weatherArea, pageOpen: pageOpen, selected: tape.setting != nil) { [weak self] kind, data in
+            self?.ingestAwcWeatherJson(kind: kind, data: data) ?? 0
+        }
+    }
+
     /// Keeps the reports for the visible part of the map current.
     public func refreshMapReports(visible: MapArea, wantsStations: Bool, wantsAdvisories: Bool) {
         guard celestialBody.isEarthWgs84 else { return }

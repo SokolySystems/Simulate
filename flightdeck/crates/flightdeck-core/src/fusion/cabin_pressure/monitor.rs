@@ -2,6 +2,7 @@
 use super::{
     Behaviour, Changes, Finding, LEAK_OBSERVATION_SECONDS, LEARNING_CLIMB_FT, check, learn, level,
 };
+use flightdeck_ownship::altimetry::limits::GAP_MS;
 use std::collections::VecDeque;
 
 /// A complete, synchronized pressure comparison.
@@ -40,6 +41,12 @@ impl Monitor {
     /// Cabin behaviour over a qualified climb.
     pub fn behaviour(&self) -> Behaviour {
         self.mode
+    }
+
+    /// A complete following climb after cabin isolation supersedes old evidence.
+    pub fn following_again(&mut self) {
+        self.interrupt();
+        self.mode = Behaviour::Outside;
     }
 
     /// A true change of setting starts a new comparison. Repeated snapshots do not.
@@ -83,7 +90,7 @@ impl Monitor {
         }
         if let Some(t) = self.previous {
             let dt = ms.checked_sub(t)?;
-            if dt > 2200 {
+            if dt > GAP_MS {
                 self.interrupt();
             }
         }
@@ -119,7 +126,10 @@ impl Monitor {
             cabin,
             panel,
         };
-        if self.latest.is_some_and(|p| ms.saturating_sub(p.ms) > 2200) {
+        if self
+            .latest
+            .is_some_and(|p| ms.saturating_sub(p.ms) > GAP_MS)
+        {
             self.window.clear();
             self.baseline = None;
         }
@@ -135,7 +145,7 @@ impl Monitor {
         while self
             .window
             .front()
-            .is_some_and(|s| ms - s.ms > (LEAK_OBSERVATION_SECONDS * 1000.) as u64 + 2200)
+            .is_some_and(|s| ms - s.ms > (LEAK_OBSERVATION_SECONDS * 1000.) as u64 + GAP_MS)
         {
             self.window.pop_front();
         }

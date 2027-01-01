@@ -1,9 +1,5 @@
 //! Timed comparison of installed and geometric heights.
-use super::{FRESH_MS, Inputs};
-
-const RAISE_MS: u64 = 3000;
-const CLEAR_MS: u64 = 5000;
-const MAX_SKEW_MS: u64 = 1500;
+use super::{Inputs, limits::*};
 
 #[derive(Default)]
 pub(super) struct Check {
@@ -39,7 +35,7 @@ impl Check {
         let diff = (b - g).abs();
         let limit = allowance(g, i);
         let (qualifies, dwell) = if self.active {
-            (diff < 0.8 * limit, CLEAR_MS)
+            (diff < CLEAR_RATIO * limit, CLEAR_MS)
         } else {
             (diff > limit, RAISE_MS)
         };
@@ -53,13 +49,13 @@ impl Check {
     }
 }
 
-fn allowance(gps: f64, i: &Inputs) -> f64 {
+pub(super) fn allowance(gps: f64, i: &Inputs) -> f64 {
     let station = i
         .station
         .as_ref()
         .and_then(|s| s.elevation_ft)
         .or_else(|| i.airport.as_ref().map(|s| s.1));
     // Without an elevation, allow for even the lowest land (about −1,500 ft).
-    let height = (gps - station.unwrap_or(-1500.)).max(0.);
-    150. + 0.06 * height
+    let height = (gps - station.unwrap_or(LOWEST_FT)).max(0.);
+    CHECK_FT + TEMPERATURE * height
 }

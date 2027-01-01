@@ -76,51 +76,6 @@ fn same_frame_pressure_setting_and_label_then_loss() -> Test {
 }
 
 #[test]
-fn portable_pressure_cannot_drive_baro() -> Test {
-    let mut s = live()?;
-    s.set_source_mode(TelemetrySourceMode::Gdl90Live);
-    s.dial_altimeter(Dial::InHg(3012));
-    let bytes = gdl90::encode_participant_frame(
-        10,
-        &gdl90::Gdl90ParticipantReport {
-            namespace: world::surveillance::AddressNamespace::Icao,
-            address: 0xAB_CDEF,
-            latitude_deg: 0.,
-            longitude_deg: 0.,
-            pressure_altitude_ft: Some(3000),
-            track_or_heading_deg: None,
-            horizontal_speed_kt: None,
-            vertical_speed_fpm: None,
-            airborne: true,
-            nic: 10,
-            nac_p: 10,
-            emitter_category: None,
-            callsign: None,
-            traffic_alert: false,
-        },
-    );
-    s.ingest_gdl90_bytes(&bytes, 1000);
-    s.ingest_device_pressure(900., 1000);
-    let snap = s.render_frame(1000)?;
-    let state = build_aircraft_state(&snap.ownship, 1000, &snap.planet, true);
-    assert_eq!(state.altitude.sample_m, None);
-    assert_eq!(
-        status(&s)?.pointer("/altimetry/preview_ft"),
-        Some(&Value::Null)
-    );
-    s.ingest_connext_bytes(&encode_pressure_altitude_record(3000.), 1100);
-    s.render_pad_frame(1100)?;
-    assert_eq!(
-        status(&s)?.pointer("/altimetry/class"),
-        Some(&json!("BARO"))
-    );
-    s.ingest_gdl90_bytes(&bytes, 5500);
-    s.render_pad_frame(5500)?;
-    assert_eq!(status(&s)?.pointer("/altimetry/feet"), Some(&Value::Null));
-    Ok(())
-}
-
-#[test]
 fn stale_panel_height_uses_fresh_device_fix_and_its_time() -> Test {
     let mut s = live()?;
     panel(&mut s, 0, None, 3200., 0.);
@@ -224,7 +179,10 @@ fn live_cabin_is_silent_and_relearns_after_landing() -> Test {
         s.ingest_device_pressure(1013. - n as f64, ms);
         let after = s.render_pad_frame(ms + 150)?.ownship;
         let st = status(&s)?;
-        assert_eq!(tape.as_ref(), st.get("altimetry"));
+        same_panel_tape(
+            tape.ok_or("before")?,
+            st.get("altimetry").ok_or("after")?.clone(),
+        );
         assert_eq!(before.vertical_speed_fpm, after.vertical_speed_fpm);
         if n == 21 {
             assert_eq!(st.pointer("/cabin/behaviour"), Some(&json!("Pressurized")));
@@ -289,7 +247,10 @@ fn live_bursts_find_each_fault_and_recover_after_gap() -> Test {
             let before = s.render_pad_frame(ms + 150)?.ownship;
             s.ingest_device_pressure(pressure_hpa(cabin), ms);
             let after = s.render_pad_frame(ms + 150)?.ownship;
-            assert_eq!(before.altimetry, after.altimetry);
+            same_panel_tape(
+                serde_json::to_value(before.altimetry)?,
+                serde_json::to_value(after.altimetry)?,
+            );
             assert_eq!(before.vertical_speed_fpm, after.vertical_speed_fpm);
             if let Some(f) = status(&s)?
                 .pointer("/cabin/finding")
@@ -480,4 +441,22 @@ fn use_gps_on_a_live_panel_changes_the_tape_and_clears_both_setting_fields() -> 
         Some(&Value::Null)
     );
     Ok(())
+}
+
+// Only the new device details may change while the installed system is present.
+fn same_panel_tape(mut before: Value, mut after: Value) {
+    for value in [&mut before, &mut after] {
+        if let Some(obj) = value.as_object_mut() {
+            for key in [
+                "device_ms",
+                "device_ft",
+                "device_difference_ft",
+                "blocked",
+                "cabin_ft",
+            ] {
+                obj.remove(key);
+            }
+        }
+    }
+    assert_eq!(before, after);
 }

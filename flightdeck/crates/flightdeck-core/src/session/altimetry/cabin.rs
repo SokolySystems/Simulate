@@ -1,7 +1,11 @@
-//! Cabin observations are for receiver details and recording only.
+//! Supply learned behaviour to the tape. Diagnostic findings stay silent.
 use crate::fusion::cabin_pressure::{Behaviour, Finding, Monitor};
 use flightdeck_ownship::{
-    altimetry::{FRESH_MS, Indication, Inputs, pressure_hpa},
+    altimetry::{
+        FRESH_MS, Inputs, Setting,
+        limits::{GAP_MS, PAIR_MS},
+        pressure_hpa,
+    },
     flight_phase::FlightPhase,
 };
 use serde::Serialize;
@@ -29,10 +33,19 @@ fn sample(input: (Option<f64>, Option<u64>), now: u64) -> Option<(u64, f64)> {
 }
 
 impl Cabin {
+    pub(super) fn pressurized(&self) -> bool {
+        self.monitor.behaviour() == Behaviour::Pressurized
+    }
+
+    pub(super) fn following_again(&mut self) {
+        self.monitor.following_again();
+        self.last = None;
+    }
+
     pub(super) fn observe(
         &mut self,
         i: &Inputs,
-        tape: &Indication,
+        setting: Option<Setting>,
         cabin: (Option<f64>, Option<u64>),
         device: bool,
     ) {
@@ -40,7 +53,7 @@ impl Cabin {
         if !air {
             self.last = None;
         }
-        let dial = tape.setting.filter(|s| !s.standard).map(|s| s.hpa);
+        let dial = setting.filter(|s| !s.standard).map(|s| s.hpa);
         self.monitor.setting(i.now, dial);
         let Some((ms, gps)) = i.gps else { return };
         if self
@@ -51,14 +64,15 @@ impl Cabin {
             self.monitor.interrupt();
             self.last = None;
         }
-        let Some((t, height)) = sample(cabin, i.now).filter(|(t, _)| ms.abs_diff(*t) <= 500) else {
+        let Some((t, height)) = sample(cabin, i.now).filter(|(t, _)| ms.abs_diff(*t) <= PAIR_MS)
+        else {
             return;
         };
         let panel = i
             .panel
             .filter(|(u, _)| {
-                t.abs_diff(*u) <= 500
-                    && ms.abs_diff(*u) <= 500
+                t.abs_diff(*u) <= PAIR_MS
+                    && ms.abs_diff(*u) <= PAIR_MS
                     && i.now.checked_sub(*u).is_some_and(|age| age <= FRESH_MS)
             })
             .map(|p| p.1);
@@ -75,11 +89,11 @@ impl Cabin {
     ) -> Details {
         let behaviour = self.monitor.behaviour();
         let pair = sample(cabin, now).zip(panel).filter(|((t, _), (u, _))| {
-            t.abs_diff(*u) <= 500 && now.checked_sub(*u).is_some_and(|v| v <= FRESH_MS)
+            t.abs_diff(*u) <= PAIR_MS && now.checked_sub(*u).is_some_and(|v| v <= FRESH_MS)
         });
         let finding = self
             .last
-            .filter(|(t, _)| now.checked_sub(*t).is_some_and(|age| age <= 2200))
+            .filter(|(t, _)| now.checked_sub(*t).is_some_and(|age| age <= GAP_MS))
             .map(|(_, f)| f);
         Details {
             behaviour,

@@ -3,7 +3,13 @@
 use flightbag::AerodromeTier;
 use flightdeck_link::fisb::FisBDecodedEvent;
 use flightdeck_map::navdata::NavdataStore;
-use flightdeck_ownship::{FEET_TO_METRES, altimetry::Station};
+use flightdeck_ownship::{
+    FEET_TO_METRES,
+    altimetry::{
+        HPA_PER_INCH, Station,
+        limits::{DIAL_HPA, MAX_AGE_S},
+    },
+};
 use flightdeck_planning::terminal::parse_observations;
 use great_circle::LatLon;
 use std::collections::BTreeMap;
@@ -13,17 +19,19 @@ mod nearby;
 #[cfg(test)]
 mod tests;
 
-const MAX_AGE_S: i64 = 90 * 60;
-
 #[derive(Default)]
 pub(in crate::session) struct Reports {
     entries: BTreeMap<String, Report>,
     cache: Option<nearby::Search>,
+    sequence: i32,
 }
 
 struct Report {
     position: LatLon,
     issued: i64,
+    received: u64,
+    age_ms: u64,
+    token: i32,
     expires: u64,
     inches: f64,
 }
@@ -84,29 +92,32 @@ impl Reports {
     ) {
         let age = utc.saturating_sub(issued);
         if issued <= 0
-            || !(0..MAX_AGE_S).contains(&age)
+            || age < 0
             || !(3..=4).contains(&id.len())
             || !id
                 .bytes()
                 .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
             || !(-90.0..=90.).contains(&lat)
             || !(-180.0..=180.).contains(&lon)
-            || !(850.0..=1100.).contains(&(inches * 33.863_89))
+            || !DIAL_HPA.contains(&(inches * HPA_PER_INCH))
         {
             return;
         }
-        let expires = now.saturating_add((MAX_AGE_S - age) as u64 * 1000);
+        let age_ms = (age as u64).saturating_mul(1000);
+        let expires = now.saturating_add((MAX_AGE_S as u64 * 1000).saturating_sub(age_ms));
         if let Some(old) = self.entries.get_mut(id) {
             if issued == old.issued {
                 if expires < old.expires {
                     old.expires = expires;
+                    old.received = now;
+                    old.age_ms = age_ms;
                     if let Some(cache) = &mut self.cache {
                         cache.until = cache.until.min(expires);
                     }
                 }
                 return;
             }
-            if issued < old.issued && old.expires > now {
+            if issued < old.issued {
                 return;
             }
         }
@@ -120,11 +131,15 @@ impl Reports {
         if let Some(cache) = &mut self.cache {
             cache.until = 0;
         }
+        self.sequence = self.sequence.wrapping_add(1);
         self.entries.insert(
             id.into(),
             Report {
                 position: LatLon::new(lat, lon),
                 issued,
+                received: now,
+                age_ms,
+                token: self.sequence,
                 expires,
                 inches: (inches * 100.).round() / 100.,
             },
@@ -176,7 +191,7 @@ fn setting(text: &str) -> Option<f64> {
             let value = number.parse::<f64>().ok()?;
             match kind {
                 "A" => Some(value / 100.),
-                "Q" => Some(value / 33.863_89),
+                "Q" => Some(value / HPA_PER_INCH),
                 _ => None,
             }
         })

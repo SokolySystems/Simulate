@@ -227,7 +227,29 @@ at 30.42 inHg.
 Keep `ownship.altitude_msl_m` (GGA GPS MSL) and `ownship.pressure_altitude_ft`
 (panel PA) distinct in display and logs. Device `CMAltimeter` senses cabin
 pressure, which can differ substantially from outside pressure in a pressurized
-aircraft. Never substitute it for missing aircraft altitude.
+aircraft. With an explicit local setting or STD and no fresh panel pressure,
+the display may use fresh device pressure. The tape names its source. A
+pressurized or suspect cabin disqualifies the device until it tracks another
+full learning climb or the flight ends. This display choice never populates
+aircraft air data, vertical speed, traffic comparisons or outgoing messages.
+
+Track recent climb and descent separately. In each direction compare signed
+changes in GPS height and raw device pressure altitude from the last point
+where pressure followed at least 85% of GPS travel. Renew that reference
+when the aircraft moves back to or past it. Faster pressure motion earns no
+credit against a later seal. Allow up to 15 ft/min of opposing pressure drift
+between fresh observations, never more than the opposing motion itself.
+With at least 120 ft of GPS travel, a shortfall greater than 120 ft from
+the 85% response rejects the device. Learned pressurization also rejects it.
+The setting check still uses its separate elevation and temperature allowance.
+
+Cabin evidence counts once flight is confirmed, or above 30 kt before that. A
+phone indoors often has no speed, and its first GPS heights are not evidence.
+Acknowledge each displayed cabin note once per isolation. If GPS availability
+changes, the other note remains eligible. The GPS label stays, with a blank
+value if necessary. Acknowledgement frees the line for an eligible weather
+offer and leaves the dial and pressure decision alone. The next isolation
+after a full following climb can raise both notes again.
 
 ## 4. FIS-B uplinks (`0x3010`)
 

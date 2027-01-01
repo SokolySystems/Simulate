@@ -76,4 +76,23 @@ struct MapReportsTests {
         reports.refresh(visible: moved, wantsStations: true, wantsAdvisories: false, now: start + 30) { _, _ in 1 }
         #expect(await service.asked.count == 1)
     }
+
+    @Test("A page or active setting requests only the coarse cell, even after a failure")
+    func altimeterWeather() async {
+        let service = Service(status: 503)
+        let reports = MapReports(transport: { try await service.answer($0) })
+        let area = MapArea(west: -3, south: -2, east: 4, north: 3)
+        func ask(_ area: MapArea?, _ open: Bool, _ selected: Bool, _ time: TimeInterval) async {
+            await reports.refreshAltimeter(area: area, pageOpen: open, selected: selected, now: time) { _, _ in 1 }
+        }
+        await ask(nil, true, true, 0)
+        await ask(area, false, false, 1)
+        await ask(Self.view, true, true, 2)
+        #expect(await service.asked.isEmpty)
+        await ask(area, true, false, 3)
+        await ask(area, false, true, 602)
+        #expect(await service.asked == [MapReports.stationsAddress(area)])
+        await ask(area, false, true, 603)
+        #expect(await service.asked.count == 2)
+    }
 }

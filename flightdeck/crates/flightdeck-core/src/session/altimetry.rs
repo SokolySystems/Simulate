@@ -4,7 +4,10 @@ mod stations;
 use super::{FlightDeckSession, TelemetrySourceMode};
 use flightdeck_ownship::{
     FEET_TO_METRES, OwnshipState, TelemetryGroup,
-    altimetry::{Altimeter, Dial, FRESH_MS, Indication, Inputs},
+    altimetry::{
+        Altimeter, Dial, FRESH_MS, HPA_PER_INCH, Indication, Inputs, Notice,
+        limits::{MOVING_KT, PARKED_KT},
+    },
     flight_phase::FlightPhase,
     planet::VerticalDatumKind,
     telemetry::Freshness,
@@ -45,6 +48,39 @@ impl FlightDeckSession {
     /// Pilot input only. Takes effect with the next rendered frame.
     pub fn dial_altimeter(&mut self, dial: Dial) -> bool {
         self.barometer.dial.dial(dial)
+    }
+
+    /// Only the advisory still on the last rendered frame may be dismissed.
+    pub fn acknowledge_altimeter(&mut self, notice: Notice) -> bool {
+        self.altimetry().is_some_and(|t| t.notice == Some(notice))
+            && self.barometer.dial.acknowledge(notice)
+    }
+
+    /// Apply the exact report that was tapped. Reject superseded rows.
+    pub fn use_altimeter_report(&mut self, token: i32, metric: bool) -> bool {
+        let Some(t) = self.altimetry() else {
+            return false;
+        };
+        let Some(station) = t
+            .reports
+            .iter()
+            .find(|r| r.token == token)
+            .map(|r| &r.station)
+            .or_else(|| t.offer.as_ref().filter(|_| t.offer_token == Some(token)))
+        else {
+            return false;
+        };
+        if !self.barometer.reports.current(station, self.last_render_ms)
+            || self.barometer.landed_since_frame
+        {
+            return false;
+        }
+        let dial = if metric {
+            Dial::Hpa((station.in_hg * HPA_PER_INCH).round() as u16)
+        } else {
+            Dial::InHg((station.in_hg * 100.).round() as u16)
+        };
+        self.barometer.dial.use_report(token, dial)
     }
 
     /// Same immutable tape decision as the last rendered HUD.
@@ -91,6 +127,7 @@ impl FlightDeckSession {
             || (self.barometer.device_position
                 && held.is_some()
                 && held == self.barometer.position_ms);
+        self.barometer.reports.expire(&mut out, located, now);
         if !located
             || out
                 .station
@@ -155,21 +192,42 @@ impl FlightDeckSession {
             self.flight.phase()
         };
         let ground = phase == FlightPhase::OnGround;
-        let nearby = pos
+        let mut nearby = pos
             .map(|p| self.barometer.reports.nearby(p, now, ground))
             .unwrap_or_default();
-        let inputs = Inputs {
+        let cabin = self.fusion.cabin();
+        let speed = own.ground_speed_kt.filter(|_| {
+            own.clock
+                .age_ms(TelemetryGroup::GroundVector, now)
+                .is_some_and(|age| age <= FRESH_MS as f64)
+        });
+        let mut inputs = Inputs {
+            device: cabin.1.zip(cabin.0),
+            device_gps: primary.is_none(),
+            parked: ground && speed.is_some_and(|kt| (0.0..PARKED_KT).contains(&kt)),
+            moving: speed.is_some_and(|kt| kt > MOVING_KT),
+            pressurized: false,
             now,
             panel: self.barometer.panel,
             gps,
             phase,
-            station: nearby.station,
-            airport: nearby.airport,
+            station: nearby.station.take(),
+            airport: nearby.airport.take(),
         };
-        let tape = self
+        self.barometer.cabin.observe(
+            &inputs,
+            self.barometer.dial.selection(),
+            cabin,
+            primary.is_none(),
+        );
+        inputs.pressurized = self.barometer.cabin.pressurized();
+        let mut tape = self
             .barometer
             .dial
             .frame_with_hold(&inputs, held.filter(|_| primary.is_none()));
+        self.barometer
+            .reports
+            .publish(&mut tape, nearby, pos, now, &self.barometer.dial);
         own.readings.expired_device_height = tape.feet.is_none()
             && tape.class == flightdeck_ownship::altimetry::Class::Msl
             && self.fusion.expired_phone_height(now);
@@ -177,9 +235,9 @@ impl FlightDeckSession {
             own.readings.height = self.fusion.device_age(now);
             own.readings.uncertain_height = self.fusion.height_approximate();
         }
-        self.barometer
-            .cabin
-            .observe(&inputs, &tape, self.fusion.cabin(), primary.is_none());
+        if inputs.pressurized && !tape.blocked {
+            self.barometer.cabin.following_again();
+        }
         own.altimetry = Some(Arc::new(tape));
     }
 }
