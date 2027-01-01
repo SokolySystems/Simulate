@@ -217,7 +217,7 @@ pilotage-mission = { git = "https://github.com/SokolySystems/Pilotage", rev = "c
 pilotage-mavlink = { git = "https://github.com/SokolySystems/Pilotage", rev = "cbbc7ec86731263464a43def062776ff8a48ade6", default-features = false }
 pilotage-protocol = { git = "https://github.com/SokolySystems/Pilotage", rev = "cbbc7ec86731263464a43def062776ff8a48ade6" }
 syspack = { git = "https://github.com/SokolySystems/mbd", rev = "1b90e113cbec0e6aa4ba8e436dcd860add59c4eb" }
-maplibre = { git = "https://github.com/luofang34/maplibre-rs-experimental", rev = "2bb5466bd976d1a05eb79163f9eb0fe8f11c1b0c", default-features = false, features = ["headless", "raster", "geojson", "experimental", "webgpu"] }
+maplibre = { git = "https://github.com/luofang34/maplibre-rs-experimental", rev = "380cd3035df166d1c7565ad0d0add639966c7050", default-features = false, features = ["headless", "raster", "geojson", "pmtiles", "experimental", "webgpu"] }
 sim1000-aircraft = { git = "https://github.com/SokolySystems/Sim1000", rev = "36608affb49ef496f0b26ef126ed9188ec79376b" }
 sim1000-simulate = { git = "https://github.com/SokolySystems/Sim1000", rev = "36608affb49ef496f0b26ef126ed9188ec79376b" }
 sim3x-simulate = { git = "https://github.com/luofang34/Sim3X", rev = "4d7c6c4dc83e19bb16143f8733ca12f2c396c526" }
