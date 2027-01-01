@@ -133,12 +133,14 @@ The following nine fields are required. JSON object order is immaterial.
 | `app` | String. `foreground` or `background`. |
 | `screen_locked` | Boolean. iOS protected-data unavailability is the lock indicator. Other platforms default to false. |
 
-An app state row is a complete snapshot. Four additional fields are optional
+An app state row is a complete snapshot. Six additional fields are optional
 and remain private to the original flight. The redacted export omits them.
 
 | Field | Type and values |
 |---|---|
 | `baro_setting_hpa` | Number. Pilot selection in hPa, preserving inHg precision. |
+| `altitude_source` | String. `panel`, `device` or `gps` for the tape. No device height is copied into panel fields. |
+| `gps_supports_panel` | Boolean. GPS movement supports the installed static system during a pressure discrepancy. For review only. |
 | `baro_standard` | Boolean. True only for an explicit STD selection. |
 | `cabin_behaviour` | String. `Unknown`, `Outside` or `Pressurized`. |
 | `cabin_finding` | String. `Clear`, `Vent`, `OldSetting`, `StaticBlocked` or `CabinLeak`. These are observations for review only. |
@@ -146,12 +148,21 @@ and remain private to the original flight. The redacted export omits them.
 An absent dial pair means no recorded selection. Automatic STD and a suggested
 METAR leave both fields absent. The selection survives a loss of panel pressure,
 clears on confirmed landing and starts empty at launch. The tape class describes
-the reference even when the value is blank. After 2.5 seconds without panel
-pressure, a pressure-based tape blanks. At 4 seconds it switches to MSL, using
-only fresh GPS. An absent finding means there was no current comparison.
-Replay recomputes pressure checks from the sensor streams. Repeated settings
-do not restart the comparison. A landing uses the last local selection before
-the ground transition and requires agreement with archived QNH within 0.5 hPa.
+the reference even when the value is blank. With a pilot selection, a device
+observation no older than 2.5 seconds may immediately replace absent panel
+pressure. A suspect cabin forces an immediate GPS fallback. Without a usable
+replacement, loss of previously indicated pressure blanks the tape until
+4 seconds after the last sample, then the reference becomes GPS MSL. An absent finding means there was no current comparison.
+Replay uses the live [directional cabin check](connext-panel-protocol.md)
+on the recorded raw sensor streams. Pairs up to 1.5 seconds apart can reject
+device pressure. Learning, recovery and diagnostic exposure require samples
+within 500 ms and gaps no longer than 2.2 seconds. A GPS handoff breaks the
+change history and retains isolation. Recovery needs a fresh 1,500 ft GPS
+climb with at least 85% pressure response and no new isolation. A pressure
+rise exceeding GPS rise by more than 120 ft in one step restarts the climb
+so sudden equalization cannot count as following. Repeated settings do not
+restart the comparison. A landing uses the last local selection before the
+ground transition and requires agreement with archived QNH within 0.5 hPa.
 
 ### Markers and recovery
 

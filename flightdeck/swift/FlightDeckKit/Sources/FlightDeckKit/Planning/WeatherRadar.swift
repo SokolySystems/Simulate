@@ -15,7 +15,7 @@ public struct RadarImage: Equatable, Sendable {
 }
 
 /// Geographic area in degrees.
-public struct MapArea: Equatable, Sendable {
+public struct MapArea: Decodable, Equatable, Sendable {
     public var west: Double
     public var south: Double
     public var east: Double

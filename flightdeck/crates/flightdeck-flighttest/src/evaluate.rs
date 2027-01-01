@@ -133,7 +133,10 @@ impl Segment {
     // Receiver bursts can finish in any order. Use the fix timestamp on
     // each attempt. The monitor admits a complete interval only once.
     fn complete_pressure(&mut self, ms: u64, book: &mut Book) {
-        if let Some(fix) = self.fix.filter(|f| ms.abs_diff(f.ms) <= 500) {
+        if let Some(fix) = self
+            .fix
+            .filter(|f| ms.abs_diff(f.ms) <= flightdeck_ownship::altimetry::limits::MAX_SKEW_MS)
+        {
             self.pressure.sample(fix, self.air, book);
         }
     }
@@ -144,11 +147,7 @@ impl Segment {
         {
             // Close every comparison before a change of GPS. Sensor readings may
             // still pair with this fix, but GPS baselines and motion may not.
-            let old = std::mem::take(&mut self.pressure);
-            self.pressure.panel = old.panel;
-            self.pressure.cabin = old.cabin;
-            self.pressure.setting(fix.ms, old.selection);
-            old.finish(book);
+            self.pressure.change_source(book);
             self.nav.change_source(book);
             self.attitude.end_vertical(book);
             self.motion = crate::position::Motion::default();
@@ -163,6 +162,7 @@ impl Segment {
                 })
                 .to_ms = fix.ms;
         }
+        self.pressure.device_gps = source == "device_gps";
         self.fix = Some(fix);
         self.pressure.sample(fix, self.air, book);
         self.motion.push(fix);
@@ -190,6 +190,7 @@ impl Segment {
             .filter(|_| local);
         self.pressure.setting(ms, hpa);
         self.air = airborne == Some("airborne");
+        self.pressure.on_ground(airborne == Some("on_ground"));
         self.panel.lock |= state.get("screen_locked").and_then(Value::as_bool) == Some(true);
         self.panel.background |= state.get("app").and_then(Value::as_str) == Some("background");
     }
@@ -399,4 +400,35 @@ fn one_flight(
     }
     check.verified = Vec::new();
     Ok(check)
+}
+
+#[cfg(test)]
+mod cabin_tests {
+    use super::*;
+
+    #[test]
+    fn replay_retains_isolation_across_gps_handoffs() {
+        let mut segment = Segment {
+            air: true,
+            ..Segment::default()
+        };
+        let mut book = Book::default();
+        book.range = Some(Range {
+            flight: 1,
+            from_ms: 0,
+            to_ms: 30_000,
+            position_source: None,
+        });
+        for n in 0..=15 {
+            let ms = n * 1000;
+            let fix = Fix {
+                ms,
+                ft: Some(n as f64 * 50.),
+                ..Fix::default()
+            };
+            segment.pressure.cabin = Some((ms, 50.));
+            segment.position(fix, if n < 15 { "panel" } else { "device_gps" }, &mut book);
+        }
+        assert!(segment.pressure.isolated_for_test(15_000));
+    }
 }

@@ -1,18 +1,21 @@
 //! Earth altimeter. Only the pilot changes the pressure reference. The tape,
 //! cross-check, local offer and preview belong to one observation.
 mod check;
+mod display;
+pub mod limits;
+mod pressure;
+pub use display::{Class, Indication, LocalReport, Notice, Source, WeatherArea};
+pub use limits::FRESH_MS;
+use limits::{DIAL_HPA, FIELD_NM, HOLD_MS, LOSS_MS, OFFER_IN_HG, STD_DOWN_FT, STD_UP_FT};
 
 use crate::flight_phase::FlightPhase;
 use serde::Serialize;
 
-const HPA_PER_INCH: f64 = 33.863_89;
+/// Hectopascals per inch of mercury for both report and dial detents.
+pub const HPA_PER_INCH: f64 = 33.863_89;
 const STANDARD: f64 = 1013.25;
 const SCALE_FT: f64 = 145_366.45;
 const EXPONENT: f64 = 0.190_284;
-const LOSS_MS: u64 = 4000;
-
-/// Maximum age of a live height before the tape blanks.
-pub const FRESH_MS: u64 = 2500;
 
 /// Standard tropospheric pressure altitude, in feet.
 #[must_use]
@@ -83,7 +86,7 @@ impl Setting {
                 (inches, inches * HPA_PER_INCH)
             }
         };
-        (850.0..=1100.).contains(&hpa).then_some(Self {
+        DIAL_HPA.contains(&hpa).then_some(Self {
             in_hg,
             hpa,
             standard: matches!(dial, Dial::Std),
@@ -140,13 +143,23 @@ pub struct Field {
     pub in_hg: f64,
 }
 
-/// Independently timestamped inputs. No portable pressure input.
+/// Independently timestamped inputs for display only.
 #[derive(Default)]
 pub struct Inputs {
     /// Monotonic decision time in milliseconds.
     pub now: u64,
     /// Installed static system observation time and pressure altitude in feet.
     pub panel: Option<(u64, f64)>,
+    /// Device pressure altitude in feet and its own monotonic observation time.
+    pub device: Option<(u64, f64)>,
+    /// GPS source identity, for separating change histories.
+    pub device_gps: bool,
+    /// Independent cabin monitor has classified a full climb as pressurized.
+    pub pressurized: bool,
+    /// Fresh stationary ground-speed evidence.
+    pub parked: bool,
+    /// Fresh ground speed above taxi speed.
+    pub moving: bool,
     /// GPS observation time and MSL height in feet.
     pub gps: Option<(u64, f64)>,
     /// Confirmed flight phase.
@@ -155,110 +168,6 @@ pub struct Inputs {
     pub station: Option<Station>,
     /// Known airport under the aircraft and elevation in feet.
     pub airport: Option<(String, f64)>,
-}
-
-/// Reference for the indicated number, even while awaiting a sample.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "UPPERCASE")]
-pub enum Class {
-    /// Pressure altitude corrected by the pilot's dial.
-    Baro,
-    /// Geometric height above mean sea level.
-    Msl,
-    /// Standard pressure altitude.
-    Std,
-}
-
-/// Pilot-facing advisories only. Cabin analysis cannot issue these.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-pub enum Notice {
-    /// Difference exceeds the allowance for non-standard temperature.
-    #[serde(rename = "Check altimeter setting")]
-    Check,
-    /// Fresh GPS has replaced lost panel pressure.
-    #[serde(rename = "Baro lost, showing GPS")]
-    Lost,
-    /// No current fallback height.
-    #[serde(rename = "Baro lost")]
-    Missing,
-}
-
-/// Immutable output shared by the HUD, dial and recorder.
-#[derive(Clone, Debug, PartialEq, Serialize)]
-pub struct Indication {
-    /// Tape reference.
-    pub class: Class,
-    /// Tape value. Absent during dwell and whenever unavailable.
-    pub feet: Option<f64>,
-    /// Original receive time of that value.
-    pub observed_ms: Option<u64>,
-    /// Time of the GPS cross-check, independent of pressure.
-    pub gps_ms: Option<u64>,
-    /// Time of the panel observation behind the preview.
-    pub panel_ms: Option<u64>,
-    /// Pilot selection retained across sensor outages.
-    pub setting: Option<Setting>,
-    /// Geometric cross-check.
-    pub gps_ft: Option<f64>,
-    /// Active station even if no update is being offered.
-    #[serde(serialize_with = "station_reading")]
-    pub station: Option<Station>,
-    /// One-tap METAR offer.
-    #[serde(serialize_with = "station_reading")]
-    pub offer: Option<Station>,
-    /// Show a one-tap STD offer.
-    pub offer_std: bool,
-    /// Ground-only setting for a known field.
-    pub field: Option<Field>,
-    /// Active pilot advisory.
-    pub notice: Option<Notice>,
-    /// Starting detents for the dial. No implied selection.
-    pub dial: Setting,
-    /// Altitude the displayed dial would indicate.
-    pub preview_ft: Option<f64>,
-}
-
-impl Indication {
-    /// Withdraw a station that expired between frames, including its unselected
-    /// preview. Only a new frame may compute a replacement height.
-    pub fn withdraw_station(&mut self) {
-        if self.station.take().is_some() && self.setting.is_none() {
-            self.dial = Setting::preview(None);
-            self.preview_ft = None;
-        }
-        self.offer = None;
-    }
-
-    /// A delayed receiver poll can withdraw expired observations, never change
-    /// the tape reference or manufacture a transition between HUD frames.
-    pub fn status_at(&self, now: u64) -> Self {
-        self.status_with_hold(now, None)
-    }
-
-    /// Retain only the exact GPS observation still supported by motion evidence.
-    pub fn status_with_hold(&self, now: u64, held_ms: Option<u64>) -> Self {
-        let mut out = self.clone();
-        let stale = |t: u64| now.checked_sub(t).is_none_or(|age| age > FRESH_MS);
-        if out.observed_ms.is_some_and(stale)
-            && !(out.class == Class::Msl && out.observed_ms == held_ms)
-        {
-            out.observed_ms = None;
-            out.feet = None;
-            out.notice = None;
-        }
-        if out.gps_ms.is_some_and(stale) && out.gps_ms != held_ms {
-            out.gps_ms = None;
-            out.gps_ft = None;
-            out.notice = None;
-        }
-        if out.panel_ms.is_some_and(stale) {
-            out.panel_ms = None;
-            out.preview_ft = None;
-            out.field = None;
-            out.offer_std = false;
-        }
-        out
-    }
 }
 
 /// Per-flight memory. Deliberately not serializable.
@@ -270,7 +179,16 @@ pub struct Altimeter {
     check: check::Check,
     above: bool,
     airborne: bool,
-    last_pressure: Option<u64>,
+    last_pressure: Option<(u64, Source)>,
+    panel_seen: bool,
+    panel_ack: bool,
+    presented: Option<Notice>,
+    cabin_ack: bool,
+    cabin_no_gps_ack: bool,
+    guard: pressure::Guard,
+    comparison: pressure::Comparison,
+    report_token: Option<i32>,
+    checking_source: Option<Source>,
 }
 
 fn fresh(sample: Option<(u64, f64)>, now: u64) -> Option<(u64, f64)> {
@@ -278,10 +196,48 @@ fn fresh(sample: Option<(u64, f64)>, now: u64) -> Option<(u64, f64)> {
 }
 
 impl Altimeter {
+    /// Current selection, including before the first frame after a command.
+    pub fn selection(&self) -> Option<Setting> {
+        self.selected
+    }
+
+    /// Dismiss only the advisory that was presented to the pilot.
+    pub fn acknowledge(&mut self, notice: Notice) -> bool {
+        if self.presented != Some(notice) {
+            return false;
+        }
+        match notice {
+            Notice::Cabin => self.cabin_ack = true,
+            Notice::CabinNoGps => self.cabin_no_gps_ack = true,
+            Notice::PanelLost => self.panel_ack = true,
+            Notice::Difference => self.comparison.acknowledge(),
+            _ => return false,
+        }
+        true
+    }
+
+    /// Associate a successful tap with the exact observation, even for tied settings.
+    pub fn use_report(&mut self, token: i32, dial: Dial) -> bool {
+        if !self.dial(dial) {
+            return false;
+        }
+        self.report_token = Some(token);
+        true
+    }
+
+    /// Whether the selected report is still among the current observations.
+    pub fn selected_report(&self) -> Option<i32> {
+        self.report_token
+    }
+
     /// Apply a pilot command. Reject an out-of-range setting without changing anything.
     pub fn dial(&mut self, dial: Dial) -> bool {
         if matches!(dial, Dial::Clear) {
             self.selected = None;
+            self.report_token = None;
+            self.last_pressure = None;
+            self.panel_seen = false;
+            self.panel_ack = false;
             self.at_selection = None;
             self.check = check::Check::default();
             return true;
@@ -293,6 +249,7 @@ impl Altimeter {
             self.check = check::Check::default();
         }
         self.selected = Some(setting);
+        self.report_token = None;
         self.at_selection = self
             .last_report
             .as_ref()
@@ -326,58 +283,58 @@ impl Altimeter {
     pub fn frame_with_hold(&mut self, i: &Inputs, held_ms: Option<u64>) -> Indication {
         self.observe_phase(i.phase);
         let pa = fresh(i.panel, i.now);
-        let gps = fresh(i.gps, i.now).or_else(|| {
-            i.gps.filter(|(t, v)| {
-                Some(*t) == held_ms
-                    && v.is_finite()
-                    && i.now.checked_sub(*t).is_some_and(|age| age <= 30_000)
-            })
-        });
-        if let Some((time, ft)) = pa {
-            self.above = ft >= if self.above { 17_800. } else { 18_000. };
-            self.last_pressure = Some(time);
+        let gps = display_gps(i, held_ms);
+        let device = fresh(i.device, i.now);
+        let live = fresh(i.gps, i.now);
+        let blocked = self.guard.update(i, device, live);
+        let difference = self.comparison.update(i, pa, device, live, blocked);
+        if let Some((_, ft)) = pa {
+            self.above = ft >= if self.above { STD_DOWN_FT } else { STD_UP_FT };
+            self.panel_seen = true;
+            self.panel_ack = false;
         }
         self.last_report.clone_from(&i.station);
         let dial = self.knob();
-        let preview = pa.map(|(t, feet)| (t, feet - pressure_altitude_ft(dial.hpa)));
-        let mut class = match self.selected {
-            Some(s) if !s.standard => Class::Baro,
-            Some(_) => Class::Std,
-            None if self.above => Class::Std,
-            None => Class::Msl,
-        };
+        let pressure = pa.map(|p| (Source::Panel, p)).or_else(|| {
+            device
+                .filter(|_| !blocked && self.selected.is_some())
+                .map(|d| (Source::Device, d))
+        });
+        let (class, source, reading, mut notice) = self.resolve(i, pressure, gps, blocked);
+        let correction = pressure_altitude_ft(dial.hpa);
+        let preview = pressure.map(|(_, (t, ft))| (t, ft - correction));
+        if self.checking_source != Some(source) {
+            self.check = check::Check::default();
+            self.checking_source = Some(source);
+        }
         let local = class == Class::Baro;
-        let checking = self
-            .check
-            .update(preview.filter(|_| local), fresh(i.gps, i.now), i);
-        let mut notice = None;
-        let mut reading = match class {
-            Class::Baro => preview,
-            Class::Std => pa,
-            Class::Msl => gps,
-        };
-        if class != Class::Msl
-            && reading.is_none()
-            && self
-                .last_pressure
-                .is_none_or(|t| i.now.saturating_sub(t) >= LOSS_MS)
-        {
-            reading = gps;
-            class = Class::Msl;
-            notice = Some(if gps.is_some() {
-                Notice::Lost
-            } else {
-                Notice::Missing
-            });
-        } else if checking {
+        let checking = self.check.update(preview.filter(|_| local), live, i);
+        if checking && notice.is_none() {
             notice = Some(Notice::Check);
         }
-        Indication {
+        if difference.is_some() && notice.is_none() {
+            notice = Some(Notice::Difference);
+        }
+        self.presented = notice;
+        let feet = reading.map(|(_, f)| f);
+        let mut out = Indication {
             class,
-            feet: reading.map(|v| v.1),
+            source,
+            feet,
+            blocked,
             observed_ms: reading.map(|v| v.0),
             gps_ms: gps.map(|v| v.0),
             panel_ms: pa.map(|v| v.0),
+            device_ms: device.map(|v| v.0),
+            panel_ft: pa.map(|v| v.1 - correction),
+            device_ft: device.map(|v| v.1 - correction),
+            cabin_ft: device.filter(|_| blocked).map(|v| v.1),
+            difference_ft: difference,
+            offset_change: difference.is_some() && i.phase == FlightPhase::Airborne,
+            panel_supported: self.comparison.panel_supported,
+            device_difference_ft: None,
+            panel_difference_ft: None,
+            gps_difference_ft: None,
             setting: self.selected,
             gps_ft: gps.map(|v| v.1),
             station: i.station.clone(),
@@ -391,7 +348,74 @@ impl Altimeter {
             notice,
             dial,
             preview_ft: preview.map(|v| v.1),
+            reports: Vec::new(),
+            weather_area: None,
+            weather_reason: None,
+            offer_token: None,
+        };
+        out.differences();
+        out
+    }
+
+    fn resolve(
+        &mut self,
+        i: &Inputs,
+        pressure: Option<(Source, (u64, f64))>,
+        gps: Option<(u64, f64)>,
+        blocked: bool,
+    ) -> (Class, Source, Option<(u64, f64)>, Option<Notice>) {
+        if !blocked {
+            self.cabin_ack = false;
+            self.cabin_no_gps_ack = false;
         }
+        let class = match self.selected {
+            Some(s) if !s.standard => Class::Baro,
+            Some(_) => Class::Std,
+            None if self.above => Class::Std,
+            None => return (Class::Msl, Source::Gps, gps, None),
+        };
+        if let Some((source, (time, pa))) = pressure {
+            self.last_pressure = Some((time, source));
+            let note = (source == Source::Device && self.panel_seen && !self.panel_ack)
+                .then_some(Notice::PanelLost);
+            let height = if class == Class::Std {
+                pa
+            } else {
+                pa - pressure_altitude_ft(self.knob().hpa)
+            };
+            return (class, source, Some((time, height)), note);
+        }
+        if blocked && self.selected.is_some() {
+            let note = if gps.is_some() {
+                (!self.cabin_ack).then_some(Notice::Cabin)
+            } else {
+                (!self.cabin_no_gps_ack).then_some(Notice::CabinNoGps)
+            };
+            return (Class::Msl, Source::Gps, gps, note);
+        }
+        let Some((time, source)) = self.last_pressure else {
+            return (Class::Msl, Source::Gps, gps, None);
+        };
+        if i.now.saturating_sub(time) < LOSS_MS {
+            return (class, source, None, None);
+        }
+        let lost = if gps.is_some() {
+            Notice::Lost
+        } else {
+            Notice::Missing
+        };
+        (Class::Msl, Source::Gps, gps, Some(lost))
+    }
+
+    /// A dock action is only useful for a different report and an unobstructed line.
+    pub fn dock_offer(&self, tape: &Indication) -> bool {
+        tape.notice.is_none() && tape.offer.as_ref().is_some_and(|s| self.changed(s))
+    }
+
+    fn changed(&self, station: &Station) -> bool {
+        self.at_selection
+            .as_ref()
+            .is_none_or(|(id, t)| *id != station.id || *t != station.observed)
     }
 
     fn offer(&self, station: &Station, checking: bool) -> bool {
@@ -401,11 +425,8 @@ impl Altimeter {
         let Some(local) = self.selected.filter(|s| !s.standard) else {
             return true;
         };
-        let same = self
-            .at_selection
-            .as_ref()
-            .is_some_and(|(id, issued)| id == &station.id && *issued == station.observed);
-        (checking || !same) && (station.in_hg - local.in_hg).abs() >= 0.02 - 1e-10
+        (checking || self.changed(station))
+            && (station.in_hg - local.in_hg).abs() >= OFFER_IN_HG - 1e-10
     }
 }
 
@@ -414,14 +435,24 @@ fn field(i: &Inputs, pa: f64) -> Option<Field> {
         return None;
     }
     let (id, elevation_ft) = i.airport.clone().or_else(|| {
-        let s = i.station.as_ref().filter(|s| s.distance_nm <= 2.)?;
+        let s = i.station.as_ref().filter(|s| s.distance_nm <= FIELD_NM)?;
         Some((s.id.clone(), s.elevation_ft?))
     })?;
     let hpa = pressure_hpa(pa - elevation_ft);
-    (850.0..=1100.).contains(&hpa).then_some(Field {
+    DIAL_HPA.contains(&hpa).then_some(Field {
         id,
         elevation_ft,
         hpa,
         in_hg: hpa / HPA_PER_INCH,
+    })
+}
+
+fn display_gps(i: &Inputs, held_ms: Option<u64>) -> Option<(u64, f64)> {
+    fresh(i.gps, i.now).or_else(|| {
+        i.gps.filter(|(t, v)| {
+            Some(*t) == held_ms
+                && v.is_finite()
+                && i.now.checked_sub(*t).is_some_and(|age| age <= HOLD_MS)
+        })
     })
 }

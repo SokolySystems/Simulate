@@ -1,76 +1,66 @@
 import FlightDeckKit
 import SwiftUI
 
-/// The HUD is touch-transparent. Only these controls beside it accept settings.
-struct PadBaroDial: View {
+/// Rust authorizes a single action. A note takes the place of the weather offer.
+struct PadAltimeterLine: View {
     let controller: FlightDeckController
-    @State private var isOpen = false
-    @AppStorage("sokoly.efb.altimeterUnit") private var unit: AltimeterUnit = .inHg
-    @State private var clicks = 0
+    let tape: HudAltimetry
+    let unit: AltimeterUnit
+    let open: () -> Void
 
     var body: some View {
-        if let tape = controller.hudAltimetry {
-            VStack(alignment: .trailing, spacing: PadMetrics.controlSpacing) {
-                if let notice = tape.notice {
+        Group {
+            if let note = tape.note(device: PadDevice.name) {
+                Button(action: open) {
                     PadMapNotice {
-                        PadStatusLabel(status: .caution, text: notice.rawValue)
+                        ViewThatFits(in: .horizontal) {
+                            PadStatusLabel(status: tape.noteStatus, text: note).fixedSize()
+                            PadStatusLabel(status: tape.noteStatus, text: shortNote)
+                                .minimumScaleFactor(0.75)
+                        }
                     }
                 }
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: PadMetrics.controlSpacing) { controls(tape) }
-                    VStack(alignment: .trailing, spacing: PadMetrics.controlSpacing) { controls(tape) }
+                .accessibilityLabel(note)
+                .accessibilityHint("Opens the altimeter")
+            } else if let offer = tape.offer, let token = tape.offerToken {
+                Button {
+                    controller.dialAltimeter(unit.reportAction, value: token)
+                } label: {
+                    Text("\(offer.id) \(unit.text(offer)) · Use")
+                        .font(.padDetail.weight(.semibold))
+                        .minimumScaleFactor(0.75)
+                        .padDockButton()
                 }
             }
-            .font(.padDetail.weight(.semibold))
-            .buttonStyle(.plain)
-            .sensoryFeedback(.selection, trigger: clicks)
-            .transaction { $0.animation = nil }
-            .sheet(isPresented: $isOpen) {
-                BaroControls(controller: controller, unit: $unit)
-                    .padSheet()
-                    .padSheetHeights([.medium, .large])
-            }
         }
+        .lineLimit(1)
+        .buttonStyle(.plain)
     }
 
-    @ViewBuilder
-    private func controls(_ tape: HudAltimetry) -> some View {
-        if let offer = tape.offer, let command = unit.accept(offer) {
-            Button {
-                if controller.dialAltimeter(command.action, value: command.value) {
-                    clicks &+= 1
-                }
-            } label: {
-                Text("\(offer.id) \(unit.text(offer)) · Use").padDockButton()
-            }
-        } else if tape.offerStd {
-            Button {
-                if controller.dialAltimeter(.standard) { clicks &+= 1 }
-            } label: {
-                Text("STD").padDockButton()
-            }
+    private var shortNote: String {
+        switch tape.notice {
+        case .panelLost: "Panel lost · \(PadDevice.name)"
+        case .pressureDifference: "Check static system"
+        case .cabin: "Cabin differs · GPS"
+        case .cabinNoGps: "Cabin differs · No GPS"
+        case .lost: "Baro lost · GPS"
+        case .missing: "Baro lost"
+        case .check: "Check setting"
+        case nil: ""
         }
-        Button { isOpen = true } label: {
-            HStack(spacing: PadStyle.Space.small) {
-                Image(systemName: "dial.medium")
-                if let setting = tape.setting {
-                    Text(setting.standard ? "STD" : unit.text(setting))
-                    Text("· GPS \(tape.gpsFt.map(PadFormat.feet) ?? "–")")
-                } else {
-                    Text("Set baro")
-                }
-            }
-            .padDockButton()
-        }
-        .accessibilityHint("Open the altimeter dial")
     }
 }
 
-private struct BaroControls: View {
+private extension HudAltimetry {
+    var noteStatus: PadStatus { notice == .pressureDifference ? .note : .caution }
+}
+
+/// The setting and its effect are first, within the low sheet's initial height.
+struct PadBaroDial: View {
     let controller: FlightDeckController
     @Binding var unit: AltimeterUnit
     @Environment(\.dismiss) private var dismiss
-    @State private var interaction = 0
+    @Environment(\.dynamicTypeSize) private var textSize
     @State private var clicks = 0
     @State private var dragged = 0
 
@@ -78,109 +68,160 @@ private struct BaroControls: View {
         NavigationStack {
             PadPage {
                 if let tape = controller.hudAltimetry {
-                    PadSection(note: "This dial can’t read or change the panel altimeter setting.") {
+                    PadSection {
+                        dial(tape)
+                        PadDivider()
+                        PadMetricGrid {
+                            PadMetric(label: previewLabel(tape), value: tape.previewFt.map(PadFormat.feet), usual: "12,345 ft")
+                            PadMetric(label: "GPS", value: tape.gpsFt.map(PadFormat.feet), usual: "12,345 ft")
+                        }
+                        .padRow()
                         Picker("Pressure units", selection: $unit) {
                             Text("inHg").tag(AltimeterUnit.inHg)
                             Text("hPa").tag(AltimeterUnit.hpa)
                         }
                         .pickerStyle(.segmented)
                         .padRow()
-                        .onChange(of: unit) { interaction &+= 1 }
-                        dial(tape)
-                        PadDivider()
-                        PadMetricGrid {
-                            PadMetric(label: tape.setting == nil ? "Baro preview" : tape.dial.standard ? "STD" : "Baro",
-                                      value: tape.previewFt.map(PadFormat.feet), usual: "12,345 ft")
-                            PadMetric(label: "GPS", value: tape.gpsFt.map(PadFormat.feet), usual: "12,345 ft")
-                        }
-                        .padRow()
-                        if let notice = tape.notice {
-                            PadStatusLabel(status: .caution, text: notice.rawValue).padRow()
+                        if let note = tape.note(device: PadDevice.name) {
+                            PadStatusLabel(status: tape.noteStatus, text: note).padRow()
+                            if let command = tape.notice?.acknowledgement {
+                                Button("Acknowledge") { select(command, 0) }.padRow()
+                            }
                         }
                     }
                     reports(tape)
+                    sources(tape)
+                    PadSection {
+                        Button { select(.standard, 0) } label: {
+                            PadValueRow(label: "STD", value: unit == .hpa ? "1013.25 hPa" : "29.92 inHg")
+                        }
+                        if tape.setting != nil {
+                            PadDivider()
+                            Button("Use GPS altitude") { select(.useGps, 0) }.padRow()
+                        }
+                    }
+                } else {
+                    Text("Altitude unavailable").font(.padBody)
                 }
             }
             .navigationTitle("Altimeter")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { PadCloseItem { dismiss() } }
         }
+        .padSheet()
         .sensoryFeedback(.selection, trigger: clicks)
-        .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { _ in interaction &+= 1 })
-        .task(id: interaction) {
-            do { try await Task.sleep(for: .seconds(5)) } catch { return }
-            guard !Task.isCancelled else { return }
-            dismiss()
-        }
+    }
+
+    private func previewLabel(_ tape: HudAltimetry) -> String {
+        if tape.setting == nil { return "Baro preview" }
+        let label = tape.dial.standard ? "STD" : "Baro"
+        return tape.source == .device ? "\(label) \(PadDevice.name)" : label
     }
 
     private func dial(_ tape: HudAltimetry) -> some View {
-        HStack(spacing: PadStyle.Space.small) {
-            Button { step(-1) } label: {
-                Image(systemName: "minus").padRoundButton(diameter: PadStyle.target)
-            }
-            .accessibilityLabel("Decrease setting")
-            Text(unit.text(tape.dial))
-                .font(.padTitle.monospacedDigit())
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity, minHeight: PadStyle.target)
-                .padField()
-                .contentShape(Rectangle())
-                .gesture(DragGesture().onChanged { drag in
-                    let ticks = Int(drag.translation.width / PadStyle.Space.small)
-                    if ticks != dragged {
-                        step(ticks - dragged)
-                        dragged = ticks
-                    }
-                }.onEnded { _ in dragged = 0 })
-                .accessibilityLabel("Altimeter setting")
-                .accessibilityValue(unit.text(tape.dial))
-                .accessibilityHint("Drag left or right to adjust")
-                .accessibilityAdjustableAction { direction in
-                    switch direction {
-                    case .increment: step(1)
-                    case .decrement: step(-1)
-                    @unknown default: break
+        Group {
+            if textSize.isAccessibilitySize {
+                VStack(spacing: PadStyle.Space.small) {
+                    setting(tape)
+                    HStack(spacing: PadStyle.Space.section) {
+                        decrease
+                        increase
                     }
                 }
-            Button { step(1) } label: {
-                Image(systemName: "plus").padRoundButton(diameter: PadStyle.target)
+            } else {
+                HStack(spacing: PadStyle.Space.small) {
+                    decrease
+                    setting(tape)
+                    increase
+                }
             }
-            .accessibilityLabel("Increase setting")
         }
         .buttonStyle(.plain)
         .padRow()
     }
 
-    private func reports(_ tape: HudAltimetry) -> some View {
-        PadSection {
-            if let station = tape.station {
-                let source = "\(station.id) · \(PadFormat.zulu(station.observed))"
-                if let offer = tape.offer, let command = unit.accept(offer) {
-                    Button {
-                        select(command.action, command.value)
-                    } label: {
-                        PadValueRow(label: source, value: "\(unit.text(offer)) · Use")
-                    }
-                } else {
-                    PadValueRow(label: source, value: unit.text(station))
+    private var decrease: some View {
+        Button { step(-1) } label: {
+            Image(systemName: "minus").padRoundButton(diameter: PadStyle.target)
+        }
+        .accessibilityLabel("Decrease setting")
+    }
+
+    private var increase: some View {
+        Button { step(1) } label: {
+            Image(systemName: "plus").padRoundButton(diameter: PadStyle.target)
+        }
+        .accessibilityLabel("Increase setting")
+    }
+
+    private func setting(_ tape: HudAltimetry) -> some View {
+        Text(unit.text(tape.dial))
+            .font(.padTitle.monospacedDigit())
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .frame(maxWidth: .infinity, minHeight: PadStyle.target)
+            .padField()
+            .contentShape(Rectangle())
+            .gesture(DragGesture().onChanged { drag in
+                let ticks = Int(drag.translation.width / PadStyle.Space.small)
+                if ticks != dragged {
+                    step(ticks - dragged)
+                    dragged = ticks
                 }
-                PadDivider()
+            }.onEnded { _ in dragged = 0 })
+            .accessibilityLabel("Altimeter setting")
+            .accessibilityValue(unit.text(tape.dial))
+            .accessibilityHint("Drag left or right to adjust")
+            .accessibilityAdjustableAction { direction in
+                switch direction {
+                case .increment: step(1)
+                case .decrement: step(-1)
+                @unknown default: break
+                }
+            }
+    }
+
+    private func reports(_ tape: HudAltimetry) -> some View {
+        PadSection("Nearest reports") {
+            if let reason = tape.weatherReason {
+                Text(reason).font(.padDetail).foregroundStyle(.secondary).padRow()
+            }
+            ForEach(tape.reports, id: \.id) { report in
+                if let age = report.ageMinutes, report.token != nil, let command = unit.accept(report) {
+                    let distance = String(format: "%.1f NM", report.distanceNm)
+                    let action = report.inUse == true ? "In use" : "Use"
+                    Button { select(command.action, command.value) } label: {
+                        PadValueRow(label: report.id, value: "\(unit.text(report)) · \(action)",
+                                    detail: "\(age) min ago · \(distance)")
+                    }
+                    .accessibilityAddTraits(report.inUse == true ? .isSelected : [])
+                }
             }
             if let field = tape.field {
+                PadDivider()
                 PadValueRow(label: "For \(field.id) elevation", value: unit.text(field),
                             detail: PadFormat.feet(field.elevationFt))
-                PadDivider()
-            }
-            Button { select(.standard, 0) } label: {
-                PadValueRow(label: "STD", value: unit == .hpa ? "1013.25 hPa" : "29.92 inHg")
-            }
-            if tape.setting != nil {
-                PadDivider()
-                Button("Use GPS altitude") { select(.useGps, 0) }
-                    .padRow()
             }
         }
+    }
+
+    private func sources(_ tape: HudAltimetry) -> some View {
+        PadSection("Sources", note: "Differences from the displayed altitude") {
+            source("Panel", tape.panelFt, tape.panelDifferenceFt)
+            PadDivider()
+            source(PadDevice.name, tape.deviceFt, tape.deviceDifferenceFt)
+            PadDivider()
+            source("GPS", tape.gpsFt, tape.gpsDifferenceFt)
+            if let cabin = tape.cabinFt {
+                PadDivider()
+                PadValueRow(label: "Cabin", value: PadFormat.feet(cabin))
+            }
+        }
+    }
+
+    private func source(_ name: String, _ value: Double?, _ delta: Double?) -> some View {
+        let difference = delta.map { ($0 >= 0.5 ? "+" : "") + PadFormat.feet($0) }
+        return PadValueRow(label: name, value: value.map(PadFormat.feet) ?? "–", detail: difference)
     }
 
     private func step(_ ticks: Int) {
@@ -188,7 +229,6 @@ private struct BaroControls: View {
     }
 
     private func select(_ action: AltimeterAction, _ value: Int32) {
-        interaction &+= 1
         if controller.dialAltimeter(action, value: value) { clicks &+= 1 }
     }
 }

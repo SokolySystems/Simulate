@@ -1,11 +1,22 @@
 use crate::{catalog::Book, position::Fix};
 use flightdeck_core::fusion::cabin_pressure::{Behaviour, Finding, Monitor};
 pub(crate) use flightdeck_ownship::altimetry::pressure_altitude_ft as altitude;
+use flightdeck_ownship::{
+    altimetry::{
+        Altimeter, Inputs, Notice,
+        limits::{MAX_SKEW_MS, MOVING_KT, PAIR_MS, PARKED_KT},
+    },
+    flight_phase::FlightPhase,
+};
 #[derive(Default)]
 pub(crate) struct Pressure {
     pub panel: Option<(u64, f64)>,
     pub cabin: Option<(u64, f64)>,
+    pub device_gps: bool,
     monitor: Monitor,
+    display: Altimeter,
+    parked_phase: bool,
+    notes: u64,
     pub selection: Option<f64>,
     ground: (u64, f64),
     fast: (u64, f64),
@@ -21,8 +32,22 @@ impl Pressure {
         self.selection = hpa.filter(|p| (850.0..=1100.).contains(p));
         self.monitor.setting(ms, self.selection);
     }
+    pub fn change_source(&mut self, book: &mut Book) {
+        // Close exposure intervals but keep the flight's isolation latch.
+        // Altimeter breaks only the change histories on a GPS handoff.
+        let mut old = std::mem::take(self);
+        self.panel = old.panel;
+        self.cabin = old.cabin;
+        self.selection = old.selection;
+        self.parked_phase = old.parked_phase;
+        self.display = std::mem::take(&mut old.display);
+        self.monitor = std::mem::take(&mut old.monitor);
+        self.monitor.interrupt();
+        old.finish(book);
+    }
     pub fn landed(&mut self) {
         self.monitor = Monitor::default();
+        self.display = Altimeter::default();
         self.last = None;
         self.selection = None;
     }
@@ -63,12 +88,19 @@ impl Pressure {
     }
     pub fn sample(&mut self, fix: Fix, air: bool, book: &mut Book) -> Option<()> {
         let ms = fix.ms;
-        let (t, cabin) = self.cabin.filter(|(t, _)| ms.abs_diff(*t) <= 500)?;
+        let (t, cabin) = self.cabin.filter(|(t, _)| ms.abs_diff(*t) <= MAX_SKEW_MS)?;
+        if ms.abs_diff(t) > PAIR_MS {
+            // A staggered pair can reject pressure but cannot authorize a
+            // return, train the monitor or earn diagnostic exposure.
+            self.compare(fix, air, None);
+            return None;
+        }
         let panel = self
             .panel
-            .filter(|(u, _)| ms.abs_diff(*u) <= 500 && t.abs_diff(*u) <= 500)
+            .filter(|(u, _)| ms.abs_diff(*u) <= PAIR_MS && t.abs_diff(*u) <= PAIR_MS)
             .map(|v| v.1);
         let evidence = self.monitor.observe(ms, fix.ft?, cabin, panel, air);
+        self.compare(fix, air, panel);
         if !air {
             if let Some(panel) = panel
                 && fix.speed.is_some_and(|s| s <= 15.)
@@ -97,6 +129,44 @@ impl Pressure {
         }
         Some(())
     }
+    pub fn on_ground(&mut self, confirmed: bool) {
+        self.parked_phase = confirmed;
+    }
+
+    fn compare(&mut self, fix: Fix, air: bool, panel: Option<f64>) {
+        let phase = if air {
+            FlightPhase::Airborne
+        } else if self.parked_phase {
+            FlightPhase::OnGround
+        } else {
+            FlightPhase::Unknown
+        };
+        let panel = self.panel.filter(|_| panel.is_some());
+        let now = panel
+            .into_iter()
+            .chain(self.cabin)
+            .fold(fix.ms, |ms, (t, _)| ms.max(t));
+        let i = Inputs {
+            now,
+            parked: fix.speed.is_some_and(|v| v < PARKED_KT),
+            moving: fix.speed.is_some_and(|v| v > MOVING_KT),
+            pressurized: self.monitor.behaviour() == Behaviour::Pressurized,
+            device_gps: self.device_gps,
+            gps: fix.ft.map(|ft| (fix.ms, ft)),
+            device: self.cabin,
+            panel,
+            phase,
+            ..Inputs::default()
+        };
+        let tape = self.display.frame(&i);
+        if i.pressurized && !tape.blocked {
+            self.monitor.following_again();
+        }
+        if tape.notice == Some(Notice::Difference) && self.display.acknowledge(Notice::Difference) {
+            self.notes = self.notes.wrapping_add(1);
+        }
+    }
+
     fn classify(mode: Behaviour, ratio: f64, fix: Fix, book: &mut Book) {
         let id = "alt-cabin-behaviour";
         book.stat(id);
@@ -151,9 +221,10 @@ impl Pressure {
                 "100 ft shift",
             );
         }
-        if self.elapsed_ms > 0 {
+        if self.elapsed_ms > 0 || self.notes > 0 {
             book.stat("alt-check-false-alarms");
             let total = &mut book.exposure;
+            total.notes = total.notes.saturating_add(self.notes);
             total.ms = total.ms.saturating_add(self.elapsed_ms);
             total.alarms = total.alarms.saturating_add(self.alarms);
             total.vents = total.vents.saturating_add(self.vents);
@@ -170,6 +241,7 @@ impl Pressure {
 // an alarm window nor elapsed time is ever inferred across missing data.
 #[derive(Clone, Default)]
 pub(crate) struct Exposure {
+    notes: u64,
     ms: u64,
     alarms: u64,
     vents: u64,
@@ -177,22 +249,26 @@ pub(crate) struct Exposure {
 }
 impl Exposure {
     pub fn complete(&self, s: &mut crate::catalog::Stat) {
-        if self.ms == 0 {
+        if self.ms == 0 && self.notes == 0 {
             return;
         }
         s.have = self.ms / 1000;
         s.record(
             0,
-            self.alarms == 0,
+            self.alarms == 0 && self.notes == 0,
             format!(
-                "{} candidate alerts, {} vents over {:.3} h {:?}",
+                "{} candidate alerts, {} vents, {} pressure notes over {:.3} h {:?}",
                 self.alarms,
                 self.vents,
+                self.notes,
                 self.ms as f64 / 3600000.,
                 self.findings
             ),
             "unconfirmed alerts require review",
         );
-        s.conflicts = self.alarms;
+        s.conflicts = self.alarms.saturating_add(self.notes);
     }
 }
+
+#[cfg(test)]
+mod tests;
