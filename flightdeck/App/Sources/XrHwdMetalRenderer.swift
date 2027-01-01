@@ -77,92 +77,6 @@ private final class XrHudSurface {
     }
 }
 
-/// GPU bitmap atlas packed from Rust `PANEL_GLYPHS` (`InstrumentGlyphAtlas`) for crisp 90 Hz traffic labels.
-private final class XrGlyphAtlasTexture {
-    struct Entry {
-        let u0: Float
-        let v0: Float
-        let u1: Float
-        let v1: Float
-    }
-
-    let texture: MTLTexture
-    let cellWidth: Int
-    let cellHeight: Int
-    let advance: Int
-    private let entries: [UInt32: Entry]
-
-    init?(device: MTLDevice, atlas: InstrumentGlyphAtlas) {
-        self.cellWidth = max(atlas.cellWidth, 5)
-        self.cellHeight = max(atlas.cellHeight, 7)
-        self.advance = max(atlas.advance, 6)
-
-        var scalars: [UInt32] = Array(32...126)
-        scalars.append(contentsOf: [0x00B0, 0x00B1, 0x00B7, 0x2212, 0x2190, 0x2191, 0x2192, 0x2193, 0x25B2, 0x25BC])
-        let present = scalars.filter { atlas.rows(for: $0) != nil }
-        let cols = 16
-        let rows = max((present.count + cols - 1) / cols, 1)
-        let pad = 1
-        let strideW = cellWidth + pad * 2
-        let strideH = cellHeight + pad * 2
-        let texW = cols * strideW
-        let texH = rows * strideH
-        var pixels = [UInt8](repeating: 0, count: texW * texH)
-        var map: [UInt32: Entry] = [:]
-        map.reserveCapacity(present.count)
-
-        for (idx, scalar) in present.enumerated() {
-            guard let glyphRows = atlas.rows(for: scalar) else { continue }
-            let col = idx % cols
-            let row = idx / cols
-            let ox = col * strideW + pad
-            let oy = row * strideH + pad
-            for ry in 0..<min(glyphRows.count, cellHeight) {
-                let bits = glyphRows[ry]
-                for rx in 0..<cellWidth {
-                    let on = (bits & (1 << (cellWidth - 1 - rx))) != 0
-                    if on {
-                        pixels[(oy + ry) * texW + (ox + rx)] = 255
-                    }
-                }
-            }
-            map[scalar] = Entry(
-                u0: Float(ox) / Float(texW),
-                v0: Float(oy) / Float(texH),
-                u1: Float(ox + cellWidth) / Float(texW),
-                v1: Float(oy + cellHeight) / Float(texH)
-            )
-        }
-
-        let desc = MTLTextureDescriptor.texture2DDescriptor(
-            pixelFormat: .r8Unorm,
-            width: texW,
-            height: texH,
-            mipmapped: false
-        )
-        desc.storageMode = .shared
-        desc.usage = .shaderRead
-        guard let tex = device.makeTexture(descriptor: desc) else { return nil }
-        tex.label = "XR PANEL_GLYPHS Atlas"
-        pixels.withUnsafeBytes { raw in
-            if let base = raw.baseAddress {
-                tex.replace(
-                    region: MTLRegionMake2D(0, 0, texW, texH),
-                    mipmapLevel: 0,
-                    withBytes: base,
-                    bytesPerRow: texW
-                )
-            }
-        }
-        self.texture = tex
-        self.entries = map
-    }
-
-    func entry(for scalar: UInt32) -> Entry? {
-        entries[scalar] ?? entries[UInt32(Character("?").asciiValue ?? 63)]
-    }
-}
-
 /// Stereo Metal Pass 3 renderer combining:
 /// 1. Triple-buffered Rust `Indicate` 2D `hwdOverlayScene` projected at optical infinity (`w = 0`),
 ///    smoothly switching between forward HUD and unobtrusive side-window compact corner readout.
@@ -226,7 +140,7 @@ final class XrHwdMetalRenderer {
     private let device: MTLDevice
     private let glyphAtlas: InstrumentGlyphAtlas
     private let sceneRenderer: SceneRenderer
-    private let atlasTexture: XrGlyphAtlasTexture?
+    private let atlasTexture: InstrumentGlyphTexture?
     private let hudPipeline: MTLRenderPipelineState
     private let fillPipeline: MTLRenderPipelineState
     private let linePipeline: MTLRenderPipelineState
@@ -389,7 +303,7 @@ final class XrHwdMetalRenderer {
         self.device = device
         self.glyphAtlas = glyphAtlas
         self.sceneRenderer = SceneRenderer(atlas: glyphAtlas)
-        self.atlasTexture = XrGlyphAtlasTexture(device: device, atlas: glyphAtlas)
+        self.atlasTexture = InstrumentGlyphTexture(device: device, atlas: glyphAtlas)
 
         func makePremultipliedPipeline(vertex: String, fragment: String) throws -> MTLRenderPipelineState {
             let desc = MTLRenderPipelineDescriptor()
@@ -1187,11 +1101,9 @@ final class XrHwdMetalRenderer {
             else if db < 0 { b = simd_mix(a, b, SIMD4(repeating: da / (da - db))) }
         }
         let delta = (SIMD2(b.x, b.y) / b.w - SIMD2(a.x, a.y) / a.w) * viewport * 0.5
-        let length = simd_length(delta)
-        guard length > 0.001, length.isFinite else { return }
-        let tangent = delta / length
-        let normal = SIMD2(-tangent.y, tangent.x)
-        let radius = width * 0.5
+        guard let segment = InstrumentSegment(delta: delta, width: width) else { return }
+        let length = segment.length
+        let radius = segment.radius
         let extent = radius + 1.0
         for index in 0..<6 {
             let isEnd = index == 1 || index == 4 || index == 5
@@ -1201,7 +1113,7 @@ final class XrHwdMetalRenderer {
             // Enforce finite non-zero reversed-Z depth (`>= 0.001 * w`) so distant segments keep
             // Vision Pro hardware depth-tiles alive.
             base.z = max(base.z, 0.001 * base.w)
-            let offset = (tangent * (p.x < 0 ? p.x : p.x - length) + normal * p.y) * 2.0 / viewport
+            let offset = segment.offset(along: p.x < 0 ? p.x : p.x - length, across: p.y) * 2.0 / viewport
             lineVertices.append(
                 LineVertex(
                     position: base + SIMD4(offset.x * base.w, offset.y * base.w, 0, 0),

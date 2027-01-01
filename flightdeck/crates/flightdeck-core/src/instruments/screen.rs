@@ -14,7 +14,9 @@ impl InstrumentSuite {
         frame: DesignFrame,
     ) -> Result<Vec<u8>, FlightDeckError> {
         let view = self.screen.update(context.projection.value.body_from_view);
-        self.write_2d_scene("hud", |writer| {
+        let readings = self.readings;
+        let mut scene = self.write_2d_scene("hud", |writer| {
+            super::device::marks(writer, readings, frame)?;
             match view {
                 ScreenView::Forward => draw_hud(data, context, None, frame, writer),
                 ScreenView::Glance => {
@@ -26,7 +28,9 @@ impl InstrumentSuite {
                 }
             }
             .map_err(|error| format!("{error:?}"))
-        })
+        })?;
+        super::device::handheld_labels(&mut scene, readings);
+        Ok(scene)
     }
 }
 

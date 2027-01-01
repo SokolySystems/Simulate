@@ -885,6 +885,25 @@ public struct FlightDeckFrame: Equatable, Sendable {
     public let traffic: [TrafficTarget]
     public let ownshipPhase: OwnshipFlightPhase
     public let instruments: InstrumentSceneSet
+    /// Original timestamps and per-value age limits are resolved in the core.
+    public internal(set) var readings = PadReadings()
+}
+
+/// Availability on this frame. Unknown values are treated as lost.
+public enum PadReadingState: UInt8, Sendable {
+    case lost, fresh, held
+}
+
+/// The display decisions paired with one rendered pose.
+public struct PadReadings: Equatable, Sendable {
+    public internal(set) var track: PadReadingState = .lost
+    public internal(set) var position: PadReadingState = .lost
+    public internal(set) var speed: PadReadingState = .lost
+    public internal(set) var height: PadReadingState = .lost
+    public internal(set) var approximate = false
+    public internal(set) var offerLevel = false
+    public internal(set) var levelDropped = false
+    public internal(set) var tapeMetres: Double?
 }
 
 /// Single verified bitmap glyph from `Indicate`'s `PANEL_GLYPHS`.
@@ -920,6 +939,8 @@ public struct InstrumentGlyphAtlas: GlyphAtlas, Sendable {
         )
         self.contentHashHex = pack.contentHash.map { String(format: "%02x", $0) }.joined()
     }
+
+    var coveredScalars: [UInt32] { table.keys.sorted() }
 
     public func rows(for scalar: UInt32) -> [UInt8]? {
         table[scalar]

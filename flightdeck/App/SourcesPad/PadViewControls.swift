@@ -132,7 +132,7 @@ struct PadViewControlsCluster: View {
                 pillDivider
                 svsButton("HUD", symbol: "scope", isOn: showHudOverlay) { showHudOverlay.toggle() }
                     .accessibilityLabel("Head-up display")
-                if controller.panelStatus.imuActive {
+                if controller.panelStatus.imuActive && controller.panelStatus.mountCaged && controller.latestFrame?.readings.offerLevel != true {
                     svsButton("Zero", symbol: "level", isOn: controller.panelStatus.mountCaged) {
                         _ = controller.cageAttitudeZero()
                     }

@@ -5,6 +5,9 @@ import Observation
 import QuartzCore
 import simd
 import flightdeck_ffiFFI
+#if os(iOS)
+import UIKit
+#endif
 
 /// Thread-safe scene buffer mailbox feeding `IndicateAppleDisplay` background render workers.
 final class SceneMailbox: @unchecked Sendable {
@@ -258,6 +261,18 @@ final class FfiSessionHandle: @unchecked Sendable {
             lastXPlaneNotifyMediaTime = nowMedia
         }
         return (accepted, shouldNotify)
+    }
+
+    func padScene(_ expected: UInt32, fieldOfView: Float) -> SceneFrame? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let ptr, expected == generation, fieldOfView.isFinite else { return nil }
+        flightdeck_session_set_hud_fov(ptr, fieldOfView)
+        let size = HudRegistration.designFrame
+        let buf = flightdeck_session_emit_hud(ptr, Float(size.width), Float(size.height))
+        defer { flightdeck_byte_buffer_free(buf) }
+        guard let base = buf.ptr, buf.len > 0, buf.len <= SceneBudget.maxSceneBytes else { return nil }
+        return SceneFrame(bytes: Array(UnsafeBufferPointer(start: base, count: buf.len)), generation: expected)
     }
 
     func emitHudFrame(designFrame: CGRect, fallback: SceneFrame) -> SceneFrame {
@@ -1890,11 +1905,27 @@ public final class FlightDeckController {
         return decoded
     }
 
+    #if os(iOS)
+    /// Read the window that owns the Metal drawable, including after screen changes.
+    public func updateSensorGeometry(_ scene: UIWindowScene, opening: Bool) {
+        deviceSensors.updateGeometry(scene, opening: opening) { [sessionHandle] turn in
+            _ = sessionHandle.withSession { flightdeck_session_device_view_changed($0, turn) }
+        }
+    }
+    #endif
+
+    /// Emit only the currently stepped pad frame after its camera is final. Never reuse the mailbox.
+    public func padHudFrame(generation: UInt32, fieldOfView: Float) -> SceneFrame? {
+        guard generation == liveRenderFrame?.generation else { return nil }
+        return sessionHandle.padScene(generation, fieldOfView: fieldOfView)
+    }
+
     /// Lightweight `60-120 Hz` step path for iPad EFB/SVS (`render_pad_frame` without 3D mesh/Vision Pro encode)
     /// that decouples Metal/HUD rendering (`liveRenderFrame`) from `15 Hz` SwiftUI `@Observable` updates (`latestFrame`).
     @discardableResult
     public func stepPadFrame(
         nowMs: UInt64? = nil,
+        presentationMs: UInt64? = nil,
         forcePublishUi: Bool = false
     ) -> FlightDeckFrame? {
         let nowMedia = CACurrentMediaTime()
@@ -1918,7 +1949,7 @@ public final class FlightDeckController {
         var altimeter: AltimetryUpdate?
         guard let decoded: FlightDeckFrame = sessionHandle.withSession({ session -> FlightDeckFrame? in
             flightdeck_session_cockpit_feed_set_render_mono_us(session, renderMonoUs)
-            let buf = flightdeck_session_render_pad_frame(session, timestampMs)
+            let buf = flightdeck_session_pad_presentation(session, timestampMs, presentationMs ?? timestampMs)
             defer { flightdeck_byte_buffer_free(buf) }
             guard let ptr = buf.ptr, buf.len > 0 else { return nil }
             altimeter = AltimetryUpdate(session, previous: altimetryRevision)
@@ -1937,7 +1968,11 @@ public final class FlightDeckController {
         sessionHandle.setGeneration(gen)
         liveRenderFrame = decoded
         checkRunningSweep()
-        if forcePublishUi || latestFrame == nil || (nowMedia - lastUiFramePublishMediaTime) >= (1.0 / 15.0) {
+        let previous = latestFrame?.readings
+        let availabilityChanged = previous?.speed != decoded.readings.speed || previous?.track != decoded.readings.track
+            || previous?.height != decoded.readings.height || previous?.position != decoded.readings.position
+            || previous?.approximate != decoded.readings.approximate
+        if forcePublishUi || availabilityChanged || (nowMedia - lastUiFramePublishMediaTime) >= (1.0 / 15.0) {
             lastUiFramePublishMediaTime = nowMedia
             latestFrame = decoded
             updateOwnshipAirborneState(ownship: decoded.ownship)
@@ -2270,11 +2305,12 @@ public final class FlightDeckController {
         if connextDevLogger.isEnabled {
             deviceSensors.onRecordedLocation = { [weak self] values in self?.connextDevLogger.recordGPS(values) }
         }
-        deviceSensors.onGnssSample = { [weak self] lat, lon, altM, paFt, gsKt, trkDeg, vsiFpm, nowMs in
+        deviceSensors.onGnssSample = { [weak self] lat, lon, altM, paFt, gsKt, trkDeg, vsiFpm, accuracy, nowMs in
             self?.ingestDeviceGnss(
                 latitudeDeg: lat,
                 longitudeDeg: lon,
                 gnssAltitudeM: altM,
+                verticalAccuracyM: accuracy,
                 pressureAltitudeFt: paFt,
                 groundSpeedKt: gsKt,
                 groundTrackTrueDeg: trkDeg,

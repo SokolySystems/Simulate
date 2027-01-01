@@ -100,13 +100,23 @@ private struct PadDockOwnship: View {
     let controller: FlightDeckController
 
     var body: some View {
-        let ownship = controller.latestFrame?.ownship
+        let frame = controller.latestFrame
         HStack(spacing: PadStyle.Space.medium) {
-            if let ownship, ownship.groundSpeedKt != nil || ownship.altitudeMslM != nil {
-                PadDockValue(label: "GS", value: ownship.groundSpeedKt.map { String(format: "%.0f kt", $0) })
-                PadDockValue(label: "Altitude", value: ownship.altitudeMslM.map(altitude))
+            if let frame, frame.readings.position != .lost || frame.readings.speed != .lost || frame.readings.height != .lost {
+                let status = frame.readings
+                let speed = status.speed == .lost ? nil : frame.ownship.groundSpeedKt
+                let height = status.height == .lost ? nil : status.tapeMetres
                 PadDockValue(
-                    label: "Track", value: (ownship.groundTrackTrueDeg ?? ownship.trueHeadingDeg).map(PadFormat.course)
+                    label: status.speed == .held ? "GS held" : "GS",
+                    value: speed.map { String(format: "%.0f kt", $0) }
+                )
+                PadDockValue(
+                    label: status.height == .held ? "Alt held" : "Altitude",
+                    value: height.map { (status.approximate ? "≈" : "") + altitude($0) }
+                )
+                PadDockValue(
+                    label: status.track == .held ? "Track held" : "Track",
+                    value: status.track == .lost ? nil : frame.ownship.groundTrackTrueDeg.map(PadFormat.course)
                 )
             } else {
                 Text("No position").font(.padDetail).foregroundStyle(.secondary)
@@ -121,7 +131,7 @@ private struct PadDockOwnship: View {
 
     private func altitude(_ meters: Double) -> String {
         controller.primaryBody == .earth
-            ? PadFormat.feet((meters * 3.28084 / 10).rounded() * 10) : String(format: "%.0f m", meters)
+            ? PadFormat.feet(meters / 0.3048) : String(format: "%.0f m", meters)
     }
 }
 

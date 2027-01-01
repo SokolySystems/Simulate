@@ -240,6 +240,9 @@ void flightdeck_flight_report_cancel(uint64_t token);
 FlightDeckByteBuffer flightdeck_flight_reports_json(const char *request, bool active, uint64_t token);
 FlightDeckByteBuffer flightdeck_flight_report_json(const char *path);
 /* alt_msl_m is NaN for a horizontal-only GNSS fix. */
+void flightdeck_session_device_view_changed(FlightDeckSession *session, int8_t turn);
+void flightdeck_session_device_accuracy(FlightDeckSession *session, uint64_t time, double metres);
+FlightDeckByteBuffer flightdeck_session_pad_presentation(FlightDeckSession *session, uint64_t now, uint64_t presentation);
 void flightdeck_session_ingest_device_gnss(
     FlightDeckSession *session,
     double lat_deg,

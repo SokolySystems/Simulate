@@ -21,6 +21,10 @@ pub use bridge::notices::*;
 pub use bridge::offline::*;
 pub use bridge::planning::*;
 pub use bridge::route_words::*;
+pub use bridge::sensors::{
+    flightdeck_session_device_accuracy, flightdeck_session_device_view_changed,
+    flightdeck_session_pad_presentation,
+};
 pub use bridge::ssi::*;
 pub use bridge::terrain::*;
 pub use bridge::user_store::*;

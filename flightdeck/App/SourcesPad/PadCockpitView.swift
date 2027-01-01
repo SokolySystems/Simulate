@@ -30,8 +30,6 @@ struct PadCockpitView: View {
     @Binding var fplInitialTab: PadPlanTab
 
     @State private var effectiveZoom: Double = 1.55
-    @State private var isSvsGlanceHudActive: Bool = false
-    @State private var hudGlanceFadeOpacity: Double = 1.0
     @State private var preferredFollowOrientation: MapFollowMode = .northUp
     @State private var routeLegDragHud: RouteLegDragHudState?
     @State private var isMapSearchExpanded: Bool = false
@@ -230,8 +228,6 @@ struct PadCockpitView: View {
     @ViewBuilder
     private var coreCockpitBase: some View {
         ZStack {
-            // Full-screen (`ignoresSafeArea`) container shared identically by `MaplibreMetalView`
-            // and `TransparentHudOverlay` so HUD boresight (`Layout.centre`) is at exact (50%, 50%).
             GeometryReader { fullGeo in
                 ZStack {
                     MaplibreMetalView(
@@ -246,7 +242,7 @@ struct PadCockpitView: View {
                         camera: mapCamera,
                         showHudOverlay: $showHudOverlay,
                         effectiveZoom: $effectiveZoom,
-                        isSvsGlanceHudActive: $isSvsGlanceHudActive,
+                        hudWidth: hudWidth(onScreenOfWidth: fullGeo.size.width),
                         onCanvasInteraction: {
                             if inspectedHotspot != nil {
                                 inspectedHotspot = nil
@@ -306,10 +302,6 @@ struct PadCockpitView: View {
                     // Traffic & ownship symbology are drawn synchronously inside `MTKView` (`PadTrafficOverlayUIView`)
                     // on the exact Metal frame transaction so rapid tilt/2D-3D switching has zero temporal skew.
 
-                    if isConformalHudVisible {
-                        transparentConformalHudOverlay(fullScreenSize: fullGeo.size)
-                            .allowsHitTesting(false)
-                    }
                 }
                 .onAppear {
                     viewportSizeBox.size = fullGeo.size
@@ -1441,36 +1433,6 @@ struct PadCockpitView: View {
         mapCamera.move(to: PadMapCameraMove(
             latitudeDeg: fix.latitudeDeg, longitudeDeg: fix.longitudeDeg, zoom: 12.2, bearingDeg: bearing, pitchDeg: 68
         ))
-    }
-
-    // MARK: - Pure Transparent Dead-Center Conformal HUD Overlay (`IndicateAppleDisplay`)
-
-    private func transparentConformalHudOverlay(fullScreenSize: CGSize) -> some View {
-        let hudWidth = hudWidth(onScreenOfWidth: fullScreenSize.width)
-        let insetY = max(fullScreenSize.height * 0.10, 24.0)
-        let hudHeight = max(fullScreenSize.height - insetY * 2.0, 1.0)
-        let hudVFovRad = HudRegistration.fieldOfViewRad(
-            fittedInto: CGSize(width: hudWidth, height: hudHeight),
-            over: fullScreenSize,
-            viewFieldOfViewRad: 62.0 * .pi / 180.0
-        )
-
-        return TransparentHudOverlay(display: controller.hudDisplay)
-            .opacity(hudGlanceFadeOpacity)
-            .onChange(of: isSvsGlanceHudActive) { _, _ in
-                hudGlanceFadeOpacity = 0.22
-                withAnimation(.easeOut(duration: 0.18)) {
-                    hudGlanceFadeOpacity = 1.0
-                }
-            }
-            .frame(width: hudWidth, height: hudHeight)
-            .position(x: fullScreenSize.width * 0.5, y: fullScreenSize.height * 0.5)
-            .onAppear {
-                controller.setHudFieldOfView(radians: Float(hudVFovRad))
-            }
-            .onChange(of: hudVFovRad) { _, updated in
-                controller.setHudFieldOfView(radians: Float(updated))
-            }
     }
 
     /// The display stays in the middle, where the view ahead is, and its instruments clear of the buttons in the

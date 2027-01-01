@@ -30,7 +30,10 @@ fn fresh_external_state(primary: &OwnshipState, now_ms: u64) -> OwnshipState {
 
 impl OwnshipSensorFusion {
     pub(crate) fn imu_overrides_panel(&self, now: u64) -> bool {
-        self.mode != AttitudeFusionMode::AutoPanelThenImu && self.imu_fresh(now)
+        self.mode != AttitudeFusionMode::AutoPanelThenImu
+            && self
+                .last_imu_ms
+                .is_some_and(|t| now.saturating_sub(t) <= 650)
     }
 
     pub(crate) fn panel_attitude_selected(&self) -> bool {
@@ -39,6 +42,7 @@ impl OwnshipSensorFusion {
 
     fn imu_fresh(&self, now: u64) -> bool {
         self.imu_initialized
+            && self.aligned()
             && self
                 .last_imu_ms
                 .is_some_and(|t| now.saturating_sub(t) <= 650)
@@ -136,11 +140,7 @@ impl OwnshipSensorFusion {
                 .clock
                 .age_ms(TelemetryGroup::Position, now_ms)
                 .is_some_and(|a| a <= EXTERNAL_FIX_FRESH_MS);
-        let dev_pos_fresh = self.allow_device_gnss_fallback
-            && self.device_gnss.gnss_valid
-            && self
-                .last_device_gnss_ms
-                .is_some_and(|t| now_ms.saturating_sub(t) <= 30_000);
+        let dev_pos_fresh = self.device_gnss_snapshot(now_ms).is_some();
 
         if primary_pos_fresh {
             self.last_nav_source = if source_mode == TelemetrySourceMode::ConnextLive {
@@ -154,6 +154,12 @@ impl OwnshipSensorFusion {
         } else if dev_pos_fresh {
             self.last_nav_source = "OWN GPS";
             let mut merged = self.device_gnss.clone();
+            // Keep the raw last vector and its clock for panel diagnostics only.
+            if merged.clock.timestamp_ms(TelemetryGroup::GroundVector) != self.last_device_gnss_ms {
+                merged.ground_speed_kt = None;
+                merged.ground_track_true_deg = None;
+                merged.ground_vector_valid = false;
+            }
             merged.vertical_speed_fpm = self.device_climb.rate(now_ms);
             merged.identity = primary.identity.clone();
             merged.route = primary.route.clone();
@@ -227,6 +233,10 @@ impl OwnshipSensorFusion {
             "OWN IMU"
         };
 
+        if !panel_att_fresh && !imu_fresh {
+            out.pitch_deg = None;
+            out.roll_deg = None;
+        }
         match self.mode {
             AttitudeFusionMode::AutoPanelThenImu => {
                 if panel_att_fresh {
@@ -316,7 +326,7 @@ impl OwnshipSensorFusion {
         own: &mut OwnshipState,
         epoch: DecimalYear,
         planet: &PlanetaryReference,
-        now_ms: u64,
+        _now_ms: u64,
     ) {
         let (true_hdg, pitch_deg, roll_deg) = self.imu_quat_enu_from_body.to_aviation_euler();
         own.pitch_deg = Some(pitch_deg.clamp(-89.0, 89.0));
@@ -328,7 +338,7 @@ impl OwnshipSensorFusion {
             own.magnetic_heading_deg = Some((true_hdg - var_east).rem_euclid(360.0));
             own.true_heading_deg = Some(true_hdg);
         }
-        own.clock.mark(TelemetryGroup::Attitude, now_ms);
+        own.clock.set(TelemetryGroup::Attitude, self.last_imu_ms);
     }
 
     /// Coordinated-flight kinematic fallback (`roll = atan(a_cent / g)`, `pitch = fpa`) when a

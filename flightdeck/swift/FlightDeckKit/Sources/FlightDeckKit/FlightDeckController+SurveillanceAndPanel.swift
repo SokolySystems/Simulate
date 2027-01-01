@@ -116,6 +116,7 @@ extension FlightDeckController {
         latitudeDeg: Double,
         longitudeDeg: Double,
         gnssAltitudeM: Double?,
+        verticalAccuracyM: Double? = nil,
         pressureAltitudeFt: Double? = nil,
         groundSpeedKt: Double? = nil,
         groundTrackTrueDeg: Double? = nil,
@@ -143,6 +144,7 @@ extension FlightDeckController {
                 verticalSpeedFpm ?? 0.0,
                 ts
             )
+            if let verticalAccuracyM { flightdeck_session_device_accuracy(session, ts, verticalAccuracyM) }
         }
     }
 

@@ -10,6 +10,7 @@
 //!    supporting any mount tilt from `0°` flat kneeboard to `90°` vertical instrument panel.
 
 pub mod cabin_pressure;
+mod device;
 /// Pure `SO(3)` quaternion, vector, and mount-caging math.
 mod erection;
 pub mod math;
@@ -127,7 +128,7 @@ pub struct OwnshipSensorFusion {
     allow_device_gnss_fallback: bool,
     mount: MountMatrix,
     mount_caged: bool,
-    has_auto_seeded_mount: bool,
+    device: device::Device,
     last_raw_specific_force_screen: Option<Vec3>,
     imu_quat_enu_from_body: Quat64,
     imu_initialized: bool,
@@ -162,7 +163,7 @@ impl OwnshipSensorFusion {
             allow_device_gnss_fallback: true,
             mount: MountMatrix::default(),
             mount_caged: false,
-            has_auto_seeded_mount: false,
+            device: device::Device::default(),
             last_raw_specific_force_screen: None,
             imu_quat_enu_from_body: Quat64::default(),
             imu_initialized: false,
@@ -204,7 +205,10 @@ impl OwnshipSensorFusion {
         };
         self.mount = m;
         self.mount_caged = true;
-        self.has_auto_seeded_mount = true;
+        self.device.automatic = false;
+        self.device.dropped = false;
+        self.imu_initialized = true;
+        self.last_body_gyro_rps = None;
         let (hdg, _, _) = self.imu_quat_enu_from_body.to_aviation_euler();
         self.imu_quat_enu_from_body = Quat64::from_aviation_euler(hdg, 0.0, 0.0);
         true
@@ -214,7 +218,10 @@ impl OwnshipSensorFusion {
     pub fn reset_mount_cage(&mut self) {
         self.mount = MountMatrix::default();
         self.mount_caged = false;
-        self.has_auto_seeded_mount = false;
+        self.device.automatic = false;
+        self.device.level = None;
+        self.imu_initialized = false;
+        self.last_body_gyro_rps = None;
     }
 
     /// Clears transient kinematic history when switching celestial bodies or replay modes.
@@ -268,13 +275,10 @@ impl OwnshipSensorFusion {
         self.last_body_gyro_rps
     }
 
-    /// Returns the fallback device GNSS/baro snapshot when fresh (`<= 30 s`) and allowed.
+    /// Returns an eligible device fix, including an inertially confirmed stationary hold.
     #[must_use]
     pub fn device_gnss_snapshot(&self, now_ms: u64) -> Option<&OwnshipState> {
-        let fresh = self
-            .last_device_gnss_ms
-            .is_some_and(|t| now_ms.saturating_sub(t) <= 30_000);
-        if self.allow_device_gnss_fallback && self.device_gnss.gnss_valid && fresh {
+        if self.device_age(now_ms) != flightdeck_ownship::telemetry::Freshness::Lost {
             Some(&self.device_gnss)
         } else {
             None
@@ -289,6 +293,9 @@ impl OwnshipSensorFusion {
         planet: &PlanetaryReference,
         now_ms: u64,
     ) {
+        self.device.saw_ias |= own.indicated_airspeed_kt.is_some();
+        self.device.saw_external_height |=
+            own.gnss_altitude_m.is_some() || own.pressure_altitude_ft.is_some();
         self.external_climb.observe(own);
         let derived_vsi = self.external_climb.rate(now_ms);
         self.observe_motion(own, derived_vsi, now_ms);
@@ -335,16 +342,11 @@ impl OwnshipSensorFusion {
         ref_ownship: &OwnshipState,
         now_ms: u64,
     ) {
-        self.last_raw_specific_force_screen = Some(sample.specific_force_screen_g);
-        if !self.has_auto_seeded_mount
-            && ref_ownship.ground_speed_kt.unwrap_or(0.0) < 8.0
-            && (0.85..=1.15).contains(&sample.specific_force_screen_g.length())
-            && let Some(auto_m) =
-                MountMatrix::from_wings_level_specific_force(sample.specific_force_screen_g)
-        {
-            self.mount = auto_m;
-            self.has_auto_seeded_mount = true;
+        if self.last_imu_ms.is_some_and(|t| now_ms <= t) {
+            return;
         }
+        self.last_raw_specific_force_screen = Some(sample.specific_force_screen_g);
+        let force = self.observe_stillness(sample, now_ms);
         if let Some(mh) = sample.magnetic_heading_deg.filter(|v| v.is_finite()) {
             self.last_device_mag_hdg_deg = Some(mh.rem_euclid(360.0));
         }
@@ -355,7 +357,7 @@ impl OwnshipSensorFusion {
         self.last_imu_ms = Some(now_ms);
 
         let gyro_body = self.mount.apply(sample.gyro_screen_rps);
-        let f_body_g = self.mount.apply(sample.specific_force_screen_g);
+        let f_body_g = self.mount.apply(force);
         self.last_body_gyro_rps = Some(gyro_body);
         let use_dev_ref = !ref_ownship.gnss_valid && self.device_gnss.gnss_valid;
         let dev_copy;
@@ -376,12 +378,15 @@ impl OwnshipSensorFusion {
         planet: &PlanetaryReference,
         now_ms: u64,
     ) {
-        if self.last_device_gnss_ms.is_some_and(|t| now_ms < t)
+        if self.last_device_gnss_ms.is_some_and(|t| now_ms <= t)
             || !sample.latitude_deg.is_finite()
             || !sample.longitude_deg.is_finite()
         {
             return;
         }
+        self.new_fix();
+        self.device_gnss.ground_track_true_deg = None;
+        self.device_gnss.ground_vector_valid = false;
         self.device_gnss.latitude_deg = Some(sample.latitude_deg.clamp(-90.0, 90.0));
         self.device_gnss.longitude_deg = Some(sample.longitude_deg.clamp(-180.0, 180.0));
         self.device_gnss
@@ -403,7 +408,11 @@ impl OwnshipSensorFusion {
         }
         if let Some(trk) = sample.ground_track_true_deg.filter(|v| v.is_finite()) {
             self.device_gnss.ground_track_true_deg = Some(trk.rem_euclid(360.0));
-            self.device_gnss.ground_vector_valid = true;
+            self.device_gnss.ground_vector_valid = self
+                .device_gnss
+                .clock
+                .timestamp_ms(TelemetryGroup::GroundVector)
+                == Some(now_ms);
         }
         self.device_climb.observe(&self.device_gnss);
         self.device_gnss.vertical_speed_fpm = self.device_climb.rate(now_ms);
