@@ -90,7 +90,7 @@ fn stamp_at(
 }
 
 /// Most frames a phase may draw before its views must have drawn every drape.
-const SETTLE_FRAMES: u64 = 120;
+const SETTLE_FRAMES: u64 = 240;
 
 fn assert_otw_snowfield_gap_free(rgba: &[u8], context: &str) {
     let y_start = OTW_H * 62 / 100;

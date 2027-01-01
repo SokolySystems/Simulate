@@ -55,6 +55,8 @@ impl StyleImageProvider for AeroSpriteProvider {
                     sdf: false,
                 },
                 anchor: Some([rendered.anchor_x, rendered.anchor_y]),
+                sdf: false,
+                stretch: None,
             }))
         })
     }
