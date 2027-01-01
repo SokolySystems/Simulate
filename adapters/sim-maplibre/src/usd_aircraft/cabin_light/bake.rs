@@ -1,5 +1,7 @@
 //! The offline bake behind a cabin-light table.
 
+mod panorama;
+
 use std::collections::HashMap;
 use std::io::Write;
 use std::ops::{Add, Mul};
@@ -8,7 +10,9 @@ use std::sync::Mutex;
 use glam::{Mat3, Vec3};
 
 use super::{MAGIC, PLANES, WindowLight, receives};
-use crate::usd_aircraft::occlusion::{Bvh, hemisphere, occluders, occludes, probes_of};
+use crate::usd_aircraft::occlusion::{
+    Bvh, ORIGIN_LIFT_M, hemisphere_above, occluders, occludes, probes_of,
+};
 use crate::{PartRole, UsdMeshPart};
 
 /// Rays per vertex that look for the windows and lamps.
@@ -30,6 +34,8 @@ const SMOOTHING_M: f32 = 0.12;
 /// What a ray finds where it lands.
 #[derive(Clone, Copy)]
 struct Facet {
+    diffuse: Vec3,
+    cabin: bool,
     normal: Vec3,
     /// Luminance of a lamp for general lighting, not of an indicator.
     lamp: f32,
@@ -38,6 +44,9 @@ struct Facet {
 }
 
 struct Scene {
+    // Use a sub-millimetre launch on the close-set Skyhawk hardware.
+    // The shared occlusion hemisphere otherwise starts 10 mm away.
+    detailed: bool,
     bvh: Bvh,
     facets: Vec<Facet>,
     probes: Vec<(Vec3, Vec3)>,
@@ -102,6 +111,7 @@ impl Scene {
             }
         }
         Self {
+            detailed: parts.first().is_some_and(|p| p.detail.share_light_probes),
             bvh: Bvh::new(occluders(parts)),
             facets,
             probes: probes_of(parts, receives).collect(),
@@ -117,10 +127,19 @@ impl Scene {
         (facet.inside.is_some() || !faces_ray).then_some((facet, faces_ray))
     }
 
+    fn rays(&self, index: usize, count: u32) -> impl Iterator<Item = (Vec3, Vec3)> {
+        let (position, normal) = self.probes.get(index).copied().unwrap_or_default();
+        let lift = if self.detailed {
+            0.00075
+        } else {
+            ORIGIN_LIFT_M
+        };
+        hemisphere_above(position, normal, index, count, lift)
+    }
+
     fn windows(&self, index: usize) -> Traced {
-        let (position, normal) = self.probes[index];
         let mut out = Traced::default();
-        for (origin, dir) in hemisphere(position, normal, index, WINDOW_RAYS) {
+        for (origin, dir) in self.rays(index, WINDOW_RAYS) {
             match self.land(origin, dir) {
                 None => {
                     out.open += 1.0;
@@ -135,9 +154,8 @@ impl Scene {
 
     /// Light the cabin returns to one vertex; the unlined inner face of the hull is dark.
     fn bounce(&self, index: usize, light: &[[f32; 2]]) -> [f32; 2] {
-        let (position, normal) = self.probes[index];
         let mut sum = [0.0; 2];
-        for (origin, dir) in hemisphere(position, normal, index, BOUNCE_RAYS) {
+        for (origin, dir) in self.rays(index, BOUNCE_RAYS) {
             if let Some((facet, true)) = self.land(origin, dir)
                 && let Some((albedo, corners)) = facet.inside
             {
@@ -170,6 +188,8 @@ fn part_facets(part: &UsdMeshPart, first: u32) -> impl Iterator<Item = Facet> {
     let triangles = part.indices.as_chunks::<3>().0.iter().copied();
     triangles.map(move |[a, b, c]| Facet {
         normal: (at(b) - at(a)).cross(at(c) - at(a)),
+        diffuse: Vec3::from(part.material.diffuse_rgb).clamp(Vec3::ZERO, Vec3::ONE),
+        cabin: part.role.is_cabin(),
         lamp,
         inside: inside.then_some((albedo, [first + a, first + b, first + c])),
     })
@@ -226,9 +246,10 @@ fn smooth(
     leader_of: &[usize],
     mut found: Vec<Traced>,
 ) -> Vec<Traced> {
+    let radius = if scene.detailed { 0.019 } else { SMOOTHING_M };
     let weight = |a: usize, b: usize| {
         let ((pa, na), (pb, nb)) = (scene.probes[leaders[a]], scene.probes[leaders[b]]);
-        na.dot(nb).max(0.0).powi(8) * (-(pa - pb).length_squared() / SMOOTHING_M.powi(2)).exp()
+        na.dot(nb).max(0.0).powi(8) * (-(pa - pb).length_squared() / radius.powi(2)).exp()
     };
     let edges: Vec<(usize, usize, f32)> = scene
         .facets
@@ -239,7 +260,8 @@ fn smooth(
         .filter(|(a, b)| a != b)
         .map(|(a, b)| (a, b, weight(a, b)))
         .collect();
-    for _ in 0..SMOOTHINGS {
+    let passes = if scene.detailed { 2 } else { SMOOTHINGS };
+    for _ in 0..passes {
         let mut sums: Vec<(Traced, f32)> = found.iter().map(|t| (*t, 1.0)).collect();
         for &(a, b, w) in &edges {
             sums[a] = (sums[a].0 + found[b] * w, sums[a].1 + w);
@@ -251,8 +273,7 @@ fn smooth(
 }
 
 /// Traces the whole cabin.
-fn trace(parts: &[UsdMeshPart]) -> Vec<Traced> {
-    let scene = Scene::new(parts);
+fn trace(scene: &Scene, parts: &[UsdMeshPart]) -> Vec<Traced> {
     let (leaders, leader_of) = super::ProbeMap::new(parts, receives)
         .shared()
         .unwrap_or_else(|| shared(&scene.probes));
@@ -268,7 +289,7 @@ fn trace(parts: &[UsdMeshPart]) -> Vec<Traced> {
             (t.bounced, t.lamps_bounced) = (day, lamps);
         }
     }
-    let found = smooth(&scene, &leaders, &leader_of, found);
+    let found = smooth(scene, &leaders, &leader_of, found);
     leader_of.iter().map(|&slot| found[slot]).collect()
 }
 
@@ -309,7 +330,18 @@ fn pack(traced: Traced, to_local: Mat3) -> WindowLight {
 
 /// The table [`super::apply`] reads.
 pub(in crate::usd_aircraft) fn table(parts: &[UsdMeshPart]) -> Vec<u8> {
-    let traced = trace(parts);
+    let scene = Scene::new(parts);
+    pack_table(parts, &trace(&scene, parts))
+}
+
+/// Gather the radiance of the interior from the same solved light field.
+pub(in crate::usd_aircraft) fn tables(parts: &[UsdMeshPart]) -> (Vec<u8>, Vec<u8>) {
+    let scene = Scene::new(parts);
+    let traced = trace(&scene, parts);
+    (pack_table(parts, &traced), panorama::bake(&scene, &traced))
+}
+
+fn pack_table(parts: &[UsdMeshPart], traced: &[Traced]) -> Vec<u8> {
     let mut rows = Vec::with_capacity(traced.len());
     let mut next = traced.iter();
     for part in parts.iter().filter(|part| receives(part)) {

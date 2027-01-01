@@ -11,6 +11,7 @@ use crate::{
 
 mod ahead;
 mod carriers;
+mod contacts;
 mod endless;
 mod flight;
 mod glass;

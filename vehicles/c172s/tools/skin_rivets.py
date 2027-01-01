@@ -190,11 +190,12 @@ def cap_rows(assembly):
                 .001 * np.array([float(r["y_mm"]), float(r["z_mm"])])
                 for r in entries if r["host"] == key and int(r["side"]) == side
             ]
-            if len(row) != 5:
+            if len(row) != (6 if key == 'fin' else 5):
                 raise ValueError(f"Incomplete cap survey for {key} side {side}")
             for uv in row:
                 stud(group("Fasteners", bolts), *host.seat(uv, side), .0055)
-            # Four in line at the lap. The fifth secures the higher return.
+            # Four along the cap. The fixed side has a second screw
+            # below the antenna at the turn (0448 and 0452).
             dz = .006 if key == "fin" else .009
             start, end = row[0] - [0, dz], row[3] - [0, dz]
             direction = (end - start) / abs(end[0] - start[0])
@@ -217,14 +218,6 @@ def cap_hardware(assembly, fin):
             np.array([-5.499, 1.307]) - RUDDER[1:], np.array([-5.533, 1.387]) - RUDDER[1:])
         for yz in [(-4.321, 0.320), (-4.365, 0.349), (-4.399, 0.382), (-4.438, 0.414)]:
             stud(group("Fasteners", "FilletBolts"), *fin.seat(yz, side), 0.0048)
-        seam = group("Seam", "DorsalSeam")
-        # Both diagonals are seated after the dorsal is formed.
-        # Low flange over the tail cone and the last screw at its aft end.
-        for start, end in [((-4.305, .050), (-4.565, .013)),
-                           ((-4.565, .013), (-4.869, -.034))]:
-            lap(seam, fin, side, start, end, 1.25)
-        for yz in [(-4.565, .018), (-4.851, -.026)]:
-            stud(group("Fasteners", "FilletBolts"), *fin.seat(yz, side), .0046)
         heads = Fasteners(moving("Rivet", "Pressings"))
         for z in np.linspace(-.396, -.18, 8):
             heads.head(*rudder.seat((fin_aft(z) - .079, z) - RUDDER[1:], side))
@@ -373,7 +366,9 @@ def surveyed_tail(assembly):
     # 0448–51, 0473 and 0475 show a dark drive just above each
     # elevator sleeve. Its turned mounting ear lands on the fixed
     # bearing, clear of the moving torque tube and collar.
-    ear = assembly.group("Airframe/TailServices", "cabin_exterior")("Enamel", "BearingEar")
+    group = assembly.group("Airframe/TailServices", "cabin_exterior")
+    group("Oxide", "SaddleScrewsDark")
+    ear = group("Enamel", "BearingEar")
     for side in (-1, 1):
         reach = .072 if side < 0 else .077
         ear.box(np.array([side*(reach+.0655)/2, -4.749, .403]),
@@ -388,14 +383,12 @@ def surveyed_tail(assembly):
         mesh = assembly.meshes[path]
         i = int(row["index"])
         leaf = path.split("/")[-1]
-        radius = {"HingeScrews": .004, "HornBolts": .0051, "ShoeBolts": .005,
-                  "SaddleScrews": .004, "SaddleScrewsDark": .0054,
+        radius = {"HingeScrews": .004, "HornBolts": .0051,
+                  "SaddleScrewsDark": .0054,
                   "FilletBolts": .0048, "HornButtons": .0028, "BalanceBolts": .0031}.get(leaf)
         stride = 25 if radius is None else (52 if radius < .004 else 146)
         start = stride * i
-        # The saddle combines five cross drives and five small buttons per side.
-        valid = (0 <= i < 5 and mesh.count == 1980 if leaf == "SaddleScrews"
-                 else start < mesh.count and mesh.count % stride == 0)
+        valid = start < mesh.count and mesh.count % stride == 0
         if (path, i) in touched or not valid:
             raise ValueError(f"Unexpected tail drawing index {path} {i}")
         touched.add((path, i))

@@ -29,6 +29,7 @@ const SHADER: &str = concat!(
     include_str!("shading.wgsl"),
     include_str!("relief.wgsl"),
     include_str!("mirror_view.wgsl"),
+    include_str!("rain.wgsl"),
     include_str!("aircraft.wgsl"),
     include_str!("shadow.wgsl"),
     include_str!("sky.wgsl")
@@ -39,8 +40,9 @@ const SHADER: &str = concat!(
 /// `shading.wgsl`).
 pub(super) fn shader_source(format: wgpu::TextureFormat) -> String {
     format!(
-        "const TARGET_ENCODES: bool = {};\n{SHADER}",
-        format.is_srgb()
+        "const TARGET_ENCODES: bool = {};\nconst SURVEY_LIGHT: bool = {};\n{SHADER}",
+        format.is_srgb(),
+        cfg!(feature = "survey-light")
     )
 }
 
@@ -307,12 +309,13 @@ impl UsdPassGpu {
                 continue;
             }
             self.meshes.insert(key, upload_asset(device, queue, asset));
-            if asset.skin().is_some() || asset.display_atlas().is_some() {
+            if asset.skin().is_some() || asset.display_atlas().is_some() || asset.gloss.is_some() {
                 let uploaded = self.textures.upload(
                     device,
                     queue,
                     asset.skin().map(AsRef::as_ref),
                     asset.display_atlas().map(AsRef::as_ref),
+                    asset.gloss.as_ref().map(|field| field.atlas()),
                 );
                 self.texture_groups.insert(key, uploaded.group);
                 if let Some(atlas) = uploaded.atlas {

@@ -1,6 +1,8 @@
 """Fixed kick panels and lower door upholstery, in the factory station frame."""
 
 import numpy as np
+import arm_rest
+import paperwork
 import door_lining
 from trim_section import section
 from cabin_stations import FLOOR, PANEL_FRAME, carpet, station, to_model, to_survey
@@ -48,6 +50,8 @@ def return_fold(x, y, crease, cove, flat):
     land = [290, 325, 361, 408, 500, 545, 568, 595, 604, 615]
     reach = np.interp(y, land, [0, 20, 39, 38, 26, 19, 10, 0, 0, 0])
     high = min(crease-2, np.interp(y, land, [128, 140, 146, 156, 177, 186, 191, 193, 189, 182]))
+    if 361 <= y <= 500:
+        high = 1000*arm_rest.STARBOARD[2] + arm_rest.RIGHT_RAKE*(y-402)
     base = np.interp(y, land, [38, 15, 17, 21, 35, 71, 102, 153, 158, 154])
     if flat > 0:
         # Under the two studs the trough flattens toward the jamb.
@@ -61,10 +65,11 @@ def return_fold(x, y, crease, cove, flat):
     # Fade the lower tangent of the vent recess along with the pressing.
     top = x-3-9*flat*np.interp(y, [530, 565, 595], [1., .63, 0.])
     lip = top - reach*.78
+    flare = .6*np.clip(1-reach/18., 0., 1.)
     return [(wall+(top-wall)*t - f*reach*.78, base+t*(high-base))
             for t, f in ((0.,0.), (.12,.05), (.37,.49), (.68,.91))] + [
                 (lip, high-4), (lip+.04*reach, high-2),
-                (lip+.24*reach, high-.6), (top-.20*reach, high+1),
+                (lip+.18*reach, high-flare), (top-.062*reach, high+flare),
                 (top, high+4)]
 
 
@@ -81,10 +86,10 @@ def kick_wall(part, side, door):
             (954, 433, 200), (1045, 405, 180)])
     # The upper wall is vacuum formed around the angled outlet. Cut the
     # meridians closely at the valve, opening out on the flatter fields.
-    rim = np.array([.48255,.53258,.07182] if side > 0 else [-.4726,.5396,.0735])
+    rim = np.array([.48255,.53258,.07182] if side > 0 else arm_rest.VENT)
     cx,cy,cz = 1000*(rim + PANEL_FRAME - .006*Y)
     cx = abs(cx)
-    pitch = np.r_[500, 515, 531, 546, np.arange(551, 627, 4), 635, 653] if side > 0 else np.arange(543, 653, 3)
+    pitch = np.r_[500, 515, 531, 546, np.arange(551, 627, 4), 635, 653] if side > 0 else np.r_[arm_rest.COURSES, np.arange(536, 641, 3)]
     courses = np.unique(np.r_[stations[:, 0], pitch])
     for y in courses:
         x, top = [np.interp(y, stations[:, 0], a) for a in stations.T[1:]]
@@ -92,7 +97,8 @@ def kick_wall(part, side, door):
         # fade out on the jamb, below the underside of the shelf.
         # The faint swage leaves the underside of the vent dish and
         # runs aft to the jamb. Its photo slope includes the wall rake.
-        crease = 225 - .279*(y-230)
+        crease = np.interp(y, [233,323,340,361,408,450,500,565,688,1045],
+                           [227,224,228,230,223,215,205,196,158,18])
         if side > 0:
             crease = np.interp(y, [233, 355, 435, 510, 566, 610, 715, 1045],
                                [215, 230, 218, 204, 196, 193, 135, 28])
@@ -102,6 +108,9 @@ def kick_wall(part, side, door):
         heel = np.interp(y, [233, 350, 615, 795, 1005, 1045], [-376, -370, -331, -175, -150, -143])
         cove = 66 + np.interp(y, [233, 470, 565, 715, 810, 1045], [-30, -67, -86, -126, -157, -179])
         lower = np.interp(y, [233, 350, 610, 740, 870, 1005, 1045], [465, 477, 483, 476, 451, 414, 397])
+        if side < 0:
+            cove = np.interp(y,[233,329,361,450,500,565,620,680,810,1045],
+                             [42,18,23,21,15,1,-14,-34,-82,-116])
         if side > 0:
             cove -= np.interp(y, [355, 465, 510, 600, 660, 710, 790], [0, 8, 13, 19, 15, 9, 0])
         face = [(lower, heel), (x-5, cove-22), (x-2, cove-7), (x+1, cove),
@@ -112,7 +121,18 @@ def kick_wall(part, side, door):
         # back inside the dark bore. Do not pass a wall across the dish.
         # Both flanks are pressed from the same continuous vinyl.
         # Round the undercut back to the wall before the lower cove.
-        face[-1:] = return_fold(x, y, crease, cove, flat if side > 0 else 0.)
+        if side > 0:
+            face[-1:] = return_fold(x, y, crease, cove, flat)
+        else:
+            # The visible step crosses the little triangle behind
+            # the document pouch and turns down at the pedal well.
+            relief = np.interp(y,[290,340,361,500,615,688,775],[0,0,.72,1,1,.71,0])
+            face[1:6] = [(x-5,cove-22),(x-4,cove-14),(x-3,cove-9),
+                         (x+1+3.45*relief,cove-3),(x+2+3.65*relief,cove),
+                         (x-2,cove+5),(x-3,cove+11),(x-2,cove+15)]
+            face[-1:] = arm_rest.ledge(x, y, cove)
+            crease = max(crease, face[-1][1]+9.)
+            top = max(top, crease+11.)
         # Keep the dish courses below the bead at their original pitch.
         # The upper return narrows towards the forward screw, then opens
         # toward the post where the rubber turns up around the corner.
@@ -128,9 +148,22 @@ def kick_wall(part, side, door):
         else:
             # Cluster courses on the visible lower quadrant.
             start = max(crease-10, face[-1][1]+.6)
+            # Four closely spaced stations resolve the parting line
+            # from jamb to pocket. Blend back to a uniform spacing at
+            # the circular shoulder, preserving the outlet wall.
             shoulder = np.clip(cz-57, start+.37*(top-start), start+.72*(top-start))
             heights = np.r_[np.linspace(start, shoulder, 7, endpoint=False),
                             np.linspace(shoulder, top, 31)]
+            if 290<=y<=517:
+                heights = np.r_[np.linspace(start,crease-2.2,3),
+                                crease + np.array([-.93, -.27, .49, 1.5]),
+                                np.linspace(crease+3.2,top,31)]
+            if 536<=y<=641:
+                # Register courses across the cylindrical draw. A long
+                # diagonal over the lower quadrant can catch the cup.
+                heights = np.r_[np.linspace(start,cz-32.,4,endpoint=False),
+                                np.linspace(cz-32.,cz+32.,29),
+                                np.linspace(cz+32.,top,6)[1:]]
         for z in heights:
             r = np.hypot((y-cy)*1.077, z-cz)
             if side > 0:
@@ -139,7 +172,14 @@ def kick_wall(part, side, door):
                 relief = flat*np.interp(y, [530, 565, 595], [1., .63, 0.])
                 field = x-3 - 9*relief*np.exp(-((z-crease)/54)**2)
             else:
-                field = x + 8*flat*np.clip(1-abs(z-crease)/11, 0, 1)
+                relief = np.interp(y,[290,330,352,408,427,475,517,531],
+                                   [0,0,.89,1,.95,.37,0,0])
+                field = x-20.6*relief*np.interp(z-crease,[-18,-6,8,62,104],
+                                                [0,.92,1,.88,0])
+                # Shallow pressed seam throws a broken highlight in both
+                # 1831 and 1834. Keep the aft screw seats on flat land.
+                field += np.interp(y,[290,323,475,531],[0,1,1,0])*np.interp(
+                    z-crease,[-7,-2.2,-.93,-.27,.49,1.5,3.2,18],[0,.1,.55,1.51,1.35,.53,-.1,0])
             axis = cx - .40*(y-cy) - 1.3
             depth = np.interp(r, [0, 22, 25, 27, 30, 33, 36, 40, 46],
                               [29, 11, 3, 1.5, 1.3, 2, 4, 7, 9])
@@ -172,7 +212,21 @@ def kick_wall(part, side, door):
             else:
                 # Fade the lip into the field directly below the outlet.
                 field -= 3.*np.clip(1.-(z-start)/12., 0., 1.)
-            face.append(((axis+depth)*(1-blend) + field*blend, z))
+            u = (axis+depth)*(1-blend) + field*blend
+            if side < 0 and r<42.:
+                # Deep draw behind the 39.3 mm ball. The pressing must
+                # clear the hidden quadrant at any swivel angle.
+                n = unit(X-.24*Y+.078*Z)
+                seat = np.hypot(y-cy+4*n[1],z-cz+4*n[2])
+                land = axis+1.6/n[0]
+                socket = cx + 4*n[0] + np.sqrt(max(0.,24.15**2-seat**2))
+                socket = max(socket,land+np.interp(r,[20,22.4,24,26],[16,12,7,0]))
+                width = np.interp(r,[23.,25.35,34.2,42.],[0.,1.,1.,0.])
+                if r<26.:
+                    u = max(u, socket)*(1.-width)+land*width
+                else:
+                    u = land*width + u*(1.-width)
+            face.append((u,z))
         if side > 0:
             # The wall goes behind the padded end flange at panel height.
             seat = np.interp(y, [590, 605, 624, 646, 664, 685, 715], [0, .14, .40, .74, 1, .99, 0])
@@ -184,7 +238,9 @@ def kick_wall(part, side, door):
             seat = np.interp(y, [606, 628, 644, 668, 700], [0, 4.2, 6., 3., 0.])
             jamb = np.interp(y, [639, 648, 672, 688, 715], [0, 1, 1, .99, 0])
             for i, (u, z) in enumerate(face):
-                u += seat*np.interp(z, [178, 211, 232, 249, 262], [0, 1, 1, .5, 0])
+                r = np.hypot((y-cy)*1.03,z-cz)
+                fade = np.clip((r-34.2)/9., 0., 1.)
+                u += fade*seat*np.interp(z, [178, 211, 232, 249, 262], [0, 1, 1, .5, 0])
                 # Tuck the vinyl behind the flange for its full height.
                 margin = jamb*np.interp(z, [173, 203, 274, 308], [0, 1, 1, 0])
                 face[i] = (u + margin*max(0, 494-u), z)
@@ -199,21 +255,37 @@ def kick_wall(part, side, door):
         def course(z):
             if y == 233:
                 return door.wall_land(z) + 3
+            if side < 0 and y <= 408:
+                # Close ranks around the rounded aft end of the pilot
+                # armrest while following the rake at the bottom.
+                start = door.wall_land(z)+3
+                return np.interp(y, [233, 290, 323, 408],
+                                 [start, (start+max(323., start+5.))*.5,
+                                  max(323., start+5.), 408])
             if y == 290:
                 return (door.wall_land(z) + 3 + 361) / 2
             return y
         sections.append([(side*u, course(z), z) for u,z in face+back])
-    section(part("KickSatin", "KickWall"), .001*np.array(sections))
+    section(part("KickSatin", "KickWall"), .001*np.array(sections),
+            openings=arm_rest.openings(side))
 
     # Seat the washers on the actual courses, including the shoulder.
     # The screw over the right diagonal bead is visible at grazing
     # incidence in 0393 and nearly broadside in 0398.
     bead = (507.5, 190.5) if side > 0 else (509, 186)
-    upper = (628, 316) if side > 0 else (624, 292)
-    for y, z in (upper, bead, (door.wall_land(232)+17, 232), (door.wall_land(179)+24, 179)):
+    fixings = ((628, 316), bead, (door.wall_land(232)+17, 232), (door.wall_land(179)+24, 179))
+    if side < 0:
+        fixings = ((617, 307), bead, (317, 269), (330, 208), (330.7, 165.3))
+    for y, z in fixings:
         xs = [np.interp(z, np.array(r)[:-5,2], np.array(r)[:-5,0]) for r in sections]
         us = [np.interp(z, np.array(r)[:-5,2], np.array(r)[:-5,1]) for r in sections]
-        cup(part, .001*np.array([np.interp(y, us, xs), y, z]), -side*X)
+        p = .001*np.array([np.interp(y, us, xs), y, z])
+        if side < 0 and z == 269:
+            part("AnodizedBlack", "PostBacking").revolve(p, X, [
+                (-.001, .0109), (.001, .0109), (.00151, .0102), (.0015, .0041),
+                (-.001, .0041)], 20, True)
+            p += .0012*X
+        cup(part, p, -side*X)
 
 
 def cup(part, p, n):
@@ -234,17 +306,7 @@ def cup(part, p, n):
 
 
 def kick_return(part, side, door):
-    """Triangular turned-in flange under the two bright studs in 0393 and 0398."""
-    if side > 0:
-        # The two snap fasteners in 0398 stand proud of the sloping ledge.
-        for y, z in ((.416, .159), (.388, .154)):
-            p = np.array([.478, y, z])
-            part("Brushed", "Snap").revolve(p, Z, [
-                (-.003, .006), (.0002, .0062), (.0012, .0047), (.003, .0047)], 12)
-            cup(part, p+.003*Z, Z)
-    else:
-        for y, z in ((.418, .161), (.388, .157)):
-            cup(part, [-.478, y, z], Z)
+    """Upright trim fixing and the flange behind the hinge-side welt."""
     cup(part, [side*.482, .001*(door.wall_land(15)+26), .015], -side*X)
     joint = .001*np.array([(side*x, door.front(z)+6.5, z) for x,z in (
         (502, door.crown), (502, 211), (502, 91), (496, -35), (482, -180),
@@ -296,6 +358,8 @@ def kick_plate(part, side):
             # Roll behind the second clear sleeve, then into the pedal well.
             foot = np.interp(y, [350, 690, 845, 942, 1005], [444, 435, 426, 421, 400])
             x = max(x, foot+2)
+            if y>=810:
+                x = max(x, np.interp(y,[810,882,942,1005],[443,435,427,407]))
         if side > 0:
             foot = max(foot, 391)
         if side > 0 and y < 614:
@@ -310,8 +374,15 @@ def kick_plate(part, side):
     section(part("Pocket", "KickPlate"), .001*np.array(plate))
     for x, y, z in ((451, 692, -179), (456, 617, -184), (404, 940, -196), (393, 861, -388)):
         # On the port side the retaining cup seats below the rolled lip.
-        if side < 0 and y == 617:
-            x, z = 457, -221
+        if side < 0:
+            # 1833 shows the upper screw in the turned-over facing.
+            # The lower edge is captured by the floor trim.
+            if y in (940,861):
+                continue
+            if y == 617:
+                x, z = 457, -221
+            if y == 692:
+                x, z = 436, -156
         if side > 0 and y in (692, 940):
             z -= 22
         retaining_screw(part, .001*np.array([side*x, y, z+64]), -side*X, .003)
@@ -415,6 +486,8 @@ def build(assembly, rims):
         upholstery(leaf, side, door)
         door_lining.fittings(leaf, side, door, rims)
     map_pocket(part)
+    arm_rest.equipment(part)
+    paperwork.holder(assembly)
 
 
 def upholstery(leaf, side, door):

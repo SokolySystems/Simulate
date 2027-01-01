@@ -3,7 +3,12 @@
 from contextlib import contextmanager
 
 import numpy as np
+import switchgear
 import panel_sheet
+import panel_metal
+from drive import recessed
+import static_source
+from flap_gate import switch_bank
 from pxr import UsdGeom
 from skin_mesh import patch
 from surfaces import X, Y, Z, knurl_grip, retaining_screw, rounded
@@ -88,11 +93,8 @@ def washer(part, x, z, radius=.0057, y=.6064, boss=0.):
     profile = [(0, 1.08), (.0012, 1.09), (.0019, .97), (.0019, .63),
                (.0008, .48), (0, .48)]
     part("Cup", "Washer").revolve(centre, -Y, [(d, radius * r) for d, r in profile], 18, True)
-    part("ScrewSteel", "CupHeads").revolve(centre, -Y, [(0, .41 * radius), (.00145, .57 * radius),
-                                       (.0017, .52 * radius)], 14, seated=True)
-    for axis in (X + .4 * Z, Z - .4 * X):
-        p = centre - .00170 * Y
-        part("Retainer").bar(p - radius * .36 * axis, p + radius * .36 * axis, .00032, 5)
+    angle = np.remainder(.711+467*x-356*z,np.pi/2)
+    recessed(part,centre,angle,.567*radius,"TurnedSteel","CupHeads",flush=True)
 
 
 def label(assembly, name, text, x, z, w, h=.007, y=FACE - .00035):
@@ -296,9 +298,12 @@ def pierced_box(mesh, center, size, radius, axes, bevel, opening):
     patch(mesh, rings[-1], [behind], (0, 2), flip=True)
 
 
-def rocker(part, name, x, z, w, h, paint):
+def rocker(assembly, part, name, x, z, w, h, paint):
     """A switch as a part of its own, drawn on, with its upper end pressed in."""
     paddle = part(paint, name)
+    master = name != "AvionicsSwitch"
+    pivot = np.array([x, .5961 if master else .593, z])
+    switchgear.rocker(assembly, name, pivot, X, np.deg2rad(20 if master else 8))
     # The bank has a recessed master pair. Leave a clear throat
     # above the paddles when the upper faces tilt into the housing.
     if x < -.39:
@@ -382,7 +387,7 @@ def switches(assembly, part):
     ignition(assembly, part)
     # Lettered ALT and BAT below, from the left.
     for name, x in (("MasterAlternator", -.40082), ("MasterBattery", -.39182)):
-        rocker(part, name, x, -.06978, .0083, .02895, "Orange")
+        rocker(assembly, part, name, x, -.06978, .0083, .02895, "Orange")
     label(assembly, "Master", "MASTER", -.39804, -.04952, .0214, .005)
     bank_text(assembly, "Battery", "ALT  BAT", -.39812, -.09978, .0227, .0045)
     label(assembly, "MasterOn", "ON", -.41831, -.06672, .012)
@@ -410,36 +415,30 @@ def switches(assembly, part):
     for i, (text, amps) in enumerate(zip(names, ("10", "5", "15", "15", "5", "5", "5", "5", "5", "1"))):
         x, face, z = .001 * np.array(caps[i])
         p = np.array([x, bank_face(z) + .0017, z])
-        part("Oxide" if i != 6 else "Retainer").bar(p, p - .0036 * Y, .00772, 22)
-        part("SteelNut", "BreakerSeats").revolve(p, -Y, [(.0032, .0069), (.004, .00678),
-                                        (.0043, .00636), (.00428, .0050), (.0033, .0050)], 16, True)
+        switchgear.socket(part, p, i == 6)
         length = p[1] - face - .00016
-        part("Yoke" if i == 6 else "Bone").revolve(p, -Y, [
-            (.002, .00478), (length - .0012, .00476),
-            (length - .00031, .00471), (length, .00442), (length, .00391),
-            (length - .00026, .00398)], 16, seated=True)
+        moving, joints = switchgear.breaker(assembly, switchgear.BANK[i], p, .0041)
+        moving("Yoke" if i == 6 else "Bone", "Cap").revolve(p, -Y, [
+            (.00399, .00472), (length - .00098, .00477),
+            (length - .00028, .00471), (length, .00440), (length, .00391),
+            (length - .00019, .00398)], 16)
         key = PATH + f"Breaker{i}"
         assembly.display(key, p - (length + .0002) * Y, .00555, .00495, amps)
         if i != 6:
             assembly.metadata[key] = "Bone", "display_surface", (), amps
+        switchgear.attach(assembly, key, joints)
         title_x, height = titles[i]
         bank_text(assembly, f"Bus{i}", text, (title_x - .3) * .001, (height + .2) * .001,
                   .0166 if i in (3, 5) else .017, .0107 if "\n" in text else .0053 if i==0 else .0059)
     lighting_switches(assembly, part)
     bank_text(assembly, "AvionicsOn", "ON", -.25082, -.06472, .009, .005)
-    rocker(part, "AvionicsSwitch", *AVIONICS, .0145, .030, "Ivory")
+    rocker(assembly, part, "AvionicsSwitch", *AVIONICS, .0145, .030, "Ivory")
     bank_text(assembly, "Avionics", "AVIONICS", -.2328, -.04968, .025, .005)
     bank_text(assembly, "AvionicsMaster", "MASTER", -.23162, -.09986, .0227, .0047)
     for i, text in enumerate(("A/P", "A/P TRIM", "FS 210")):
-        p = np.array([(-.2106, -.1901, -.1741)[i], FACE, (-.0938, -.0951, -.0941)[i]])
-        part("Red" if i < 2 else "Retainer").bar(p, p - .008 * Y, .0075, 24)
-        part("HardRubber").bar(p - .008 * Y, p - .010 * Y, .0055, 24)
-        if i == 2:
-            part("Brushed").revolve(p, -Y, [(.006, .0079), (.009, .0079),
-                                             (.010, .0067), (.010, .0053), (.006, .0053)], 24, True)
+        switchgear.autopilot(assembly, part, i)
         bank_text(assembly, f"AP{i}", text, (-.208, -.191, -.173)[i], -.0805,
                   (.013, .020, .015)[i], .0058)
-        assembly.display(PATH + f"APRating{i}", p - .0102 * Y, .006, .005, ("5", "1", "1")[i])
 
 
 def lighting_switches(assembly, part):
@@ -461,20 +460,13 @@ def lighting_switches(assembly, part):
     bank_text(assembly, "Lights", "LIGHTS", -.31310, -.07643, .021, .0058)
     for i, text in enumerate(("FUEL\nPUMP", "BCN", "LAND", "TAXI", "NAV", "STROBE", "PITOT\nHEAT")):
         centre = .001 * np.array(studs[i])
-        p = centre + .00553 * Y
-        part("Alloy").bar(p, centre + .001 * Y, .0073, 24)
-        part("SatinNickel", "Toggle").bar(centre + .002 * Y, centre, .0069, 6)
-        part("Retainer").bar(centre, centre - .0002 * Y, .0046)
+        panel_metal.seat(part,centre,i)
         # The beacon alone is thrown upwards in 0408 and 0410.
         tip = .001 * np.array(tips[i])
         axis = tip - centre
-        # Continuous meridian across the rolled tip. An end cap at
-        # the start of the taper showed through the chrome at grazing angles.
-        length = np.linalg.norm(axis)
-        part("SwitchChrome", "Levers").revolve(centre, axis, [
-            (0.,.00205),(.89*length,.00320),(.95*length,.00319),
-            (.99*length,.00291),(length,.00252)
-        ], 16)
+        throw = -2 * np.arctan2(abs(axis[2]), -axis[1])
+        lever = switchgear.toggle(assembly, switchgear.TOGGLES[i], centre, X, throw)
+        panel_metal.bat(lever,centre,axis,"10" if i in (2,3) else "5")
         paired = i in (0, 6)
         bank_text(assembly, f"Light{i}", text, *(.001 * np.array(legends[i])),
                   .018, .0108 if paired else .0058)
@@ -567,13 +559,7 @@ def utility(assembly, part):
     part("HardRubber", "GoAroundCap").bar(base - .009 * Y, base - .013 * Y, .00255)
     part("HardRubber").box((-.09834, .5938, -.1124), (.023, .0024, .0112), .001)
     label(assembly, "GoAround", "GO\nAROUND", -.09834, -.1124, .0205, .01005, .59237)
-    base = np.array([.03735, FACE, -.11491])
-    part("PolishedRod", "AlternateShaft").bar(base, base - .01635 * Y, .003)
-    base -= .00435 * Y
-    part("Orange").revolve(base, -Y, [(.003, .0059), (.004, .00655), (.014, .00655), (.0156, .0083),
-                                      (.0188, .0083), (.0197, .0074)], 28)
-    part("SatinNickel", "StaticButton").revolve(base, -Y, [
-        (.0195,.0045), (.0201,.00445), (.02035,.0038)], 16, seated=True)
+    static_source.install(part)
     power_legends(assembly)
     starter_plate(assembly, part)
 
@@ -608,12 +594,11 @@ def starter_plate(assembly, part):
     """0396 and 0409. The safety plate has nine lines in three sizes."""
     first = {key: len(m.points) for key, m in assembly.meshes.items()}
     part("HardRubber").box((.1135, .5946, -.070), (.063, .0006, .042))
-    # The panel face is capitals only. Draw the two exclamation points
-    # as separate strokes and omit the supplier's name.
+    # The exclamation marks are separate strokes to the right of the cap boxes.
     for i, (txt, z, width, height) in enumerate((
         ("PROTECT YOUR STARTER", -55, 54, 4.9),
         ("THIS AIRCRAFT IS EQUIPPED WITH A", -61.6, 39., 2.58),
-        ("HIGH PERFORMANCE STARTER.", -64.45, 41., 2.58),
+        ("HIGH PERFORMANCE SKY-TEC STARTER.", -64.45, 43.6, 2.58),
         ("DO NOT CRANK STARTER", -68.45, 54.8, 4.25),
         ("FOR MORE THAN", -72.85, 37.9, 4.1),
         ("10 SECONDS", -77.15, 26.8, 4.1),
@@ -638,6 +623,26 @@ def starter_plate(assembly, part):
         for sign in (-1, 1):
             part("Ivory").box((.1135, .5939, z + sign * h / 2), (w, .00025, .0005))
             part("Ivory").box((.1135 + sign * w / 2, .5939, z), (.0005, .00025, h))
+
+    # IMG_0068 resolves the abrasion at the left rule, the long scoring
+    # from its top edge and the lifted lower corner. Apply the same rail
+    # transform to ink, substrate and scratches.
+    for path in (
+        ((91.8,-49.1),(98.2,-57.56),(103.4,-61.3),(104.2,-63.81)),
+        ((93.8,-51.84),(102.29,-60.81),(106.24,-61.9),(108.1,-64.4)),
+        ((102.6,-58.74),(104.4,-62.92),(103.3,-67.2)),
+        ((108.68,-59.53),(112.74,-64.96),(116.19,-71.34)),
+        ((82.65,-80.91),(85.09,-85.26),(89.22,-88.57),(89.65,-86.95)),
+        ((89.72,-86.9),(91.62,-88.43),(93.51,-90.1)),
+        ((92.51,-90.5),(100.08,-83.63)),
+        ((95.43,-76.01),(102.31,-89.17)),
+        ((132.06,-76.2),(132.54,-80.),(130.22,-89.61)),
+        ((142.98,-52.49),(140.81,-55.53)),
+        ((82.13,-65.4),(82.39,-76.8),(82.61,-83.8)),
+    ):
+        strip = [[.001*x,.59378,.001*z] for x,z in path]
+        for a,b in zip(strip[:-1],strip[1:],strict=True):
+            part("RubbedFilm","StarterWear").bar(a,b,.000105,5,tip=.000042)
 
     # The placard sits square on its own substrate. Compensate for the
     # curved fascia underneath it, preserving the top border in 0409.
@@ -802,7 +807,7 @@ def lower_panel(assembly, part):
         y = DIMMER_FACE if -120 <= x <= 61 else FACE
         loops.append(np.array([[x*.001, y, z*.001], [x*.001, .629, z*.001],
                                [x*.001, .629, -.0265], [x*.001, y, -.0265]]))
-    panel.brow(loops, hard_sides=True)
+    switch_bank(panel, loops)
     panel.box((.3805, .612, -.0285), (.167, .034, .004), .002)
     panel.box((.3805, .612, -.1165), (.167, .034, .016), .002)
     panel.box((.4565, .612, -.071), (.016, .034, .076), .001)
@@ -831,10 +836,12 @@ def lower_panel(assembly, part):
     for x, z in ((-468, -34), (-468, -113), (-424.15, -33.53), (-423.85, -110.49),
                  (-230.35, -35.92), (-230.38, -113.22), (-135.56, -35.5), (-135, -114)):
         p = .001 * np.array([x, 595, z])
-        part("BlackGloss").revolve(p, -Y, [(0,.0069),(.002,.0069),(.003,.0058)], 16)
-        retaining_screw(part, p - .0026*Y, radius=.00365, seated=True)
-    for x in (.01856, .04904):
-        retaining_screw(part, np.array([x, DIMMER_FACE, -.1146]), radius=.004, seated=True)
+        seat = p - (.595-bank_face(p[2]))*Y if -385 < x < -128 else p
+        part("BlackGloss","Recess/Washer").revolve(seat,-Y,[
+            (-.0006,.00642),(.0006,.00672),(.0019,.00643),(.00265,.0057),
+            (.00281,.00482),(.00241,.0039),(.00064,.0031),(-.0006,.0031)],24,True)
+        recessed(part,seat-.00088*Y,np.remainder(x*.347-z*.735,np.pi/2),
+                 .0039,"DarkChrome","BankHeads")
     switches(assembly, part)
     utility(assembly, part)
 

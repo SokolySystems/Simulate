@@ -42,7 +42,10 @@
 //! the controls that come with avionics by `"avionics": true`; without them those entries
 //! are left out ([`CockpitScene::left_out`]). So are those marked with `"panel": "<id>"` in an
 //! aircraft without that panel, as one that a maker equips has its own in place of the
-//! simulator's [`SwitchPanel`]. Any other name the inventory lacks refuses the manifest.
+//! simulator's [`SwitchPanel`]. A separate `fittings` list can supply alternative parts for a
+//! systems installation. Only entries with a matching control id on the stated panel enter
+//! the scene. Required `controls` still reject unknown names. A detented motion may name the
+//! mesh's zero-travel position with `drawn_at`, independent of where the switch rests.
 //!
 //! [`SwitchPanel`]: sim_aircraft_systems::conventional::SwitchPanel
 //!
@@ -51,6 +54,16 @@
 //! pushes the button, and a hand that stays still holds it in. That last needs
 //! [`PointerSession::stay`] in every frame. Its `touch` boxes stay where they are as it turns,
 //! so for a wheel that stands half out of the panel they cover the half that does.
+//!
+//! A fitting with `fallback_for` names the avionics controls that take its place.
+//! When any one is installed the fitting is omitted. A split rocker under one thumb
+//! may have a `pair` with an adjacent spring `button` and directional `places`, one
+//! per touch box. Both contacts must start at rest. One press closes both and the
+//! same hand releases both, including on cancellation.
+//!
+//! A rocker box can specify `"rocker": true`. The third axis points out of its face.
+//! A press on either end pushes that end in, even if the pin is inside the housing.
+//! Wheel notches on a flap lever with both endpoints marked select successive catches.
 //!
 //! # Lamps
 //!

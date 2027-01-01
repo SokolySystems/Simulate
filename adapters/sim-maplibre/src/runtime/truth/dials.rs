@@ -78,6 +78,7 @@ impl TruthSceneMap {
             shutter_s: self.shutter_s,
             hide_cockpit_controls: eye.hide_controls,
             wipers_on_glass: false,
+            rain: 0.,
         };
         eye.aircraft.articulation.instrument_needles = needles;
         let mut draws = pack_slot_draws(&library, &[eye.aircraft], None, &view);

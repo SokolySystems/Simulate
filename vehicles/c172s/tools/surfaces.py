@@ -3,7 +3,9 @@
 from collections import defaultdict
 
 import numpy as np
+import switchgear
 import panel_print
+import stencil
 from pxr import Gf, Sdf, UsdGeom, UsdShade, Vt
 
 X, Y, Z = np.identity(3)
@@ -15,6 +17,8 @@ X, Y, Z = np.identity(3)
 GRAIN_PITCH_M = {
     "DoorTrim": 0.00081,
     "KickSatin": .000165,
+    "CardFibre": .000125,
+    "HolderPaper": .000215,
     "Headlining": .00046,
     "ConsoleIvory": .00046,
     "WeltGrey": .00023,
@@ -28,16 +32,36 @@ GRAIN_PITCH_M = {
 # precision of the USD float attribute to catch aliases on export.
 POLISHED_SLEEVE_M = .006
 WHEEL_HIDE_M = .00104
+WHEEL_ENAMEL_M = .0065
 COAMING_HIDE_M = .00102
 FOLDED_VINYL_M = .00118
 BENCH_HIDE_M = .0038
+WRINKLE_PAINT_M = .00092
+ANODIZED_M = .000105
+PLATED_M = .00043
+BOOT_WEAR_M = .00145
+POCKET_GRAIN_M = .00196
+COVER_FILM_M = .00316
+COVER_PRINT_M = .00317
+PHENOLIC_M = .00232
+GUIDE_RUB_M = .00172
 SPECIAL_FINISHES = {
     ("handled", POLISHED_SLEEVE_M): ("CastSleeve", "TurnedCollar", "BrightCollar",
                                      "BrightSteel", "WhiteChrome"),
+    ("handled", PLATED_M): ("SwitchBat", "TurnedSteel", "NutBrass", "DarkChrome", "SteelNut"),
+    ("handled", COVER_FILM_M): ("WindowVinyl",),
+    ("handled", COVER_PRINT_M): ("SlipInk", "CardInk"),
+    ("handled", BOOT_WEAR_M): ("PedalBlack",),
+    ("handled", PHENOLIC_M): ("WheelPhenolic",),
+    ("handled", GUIDE_RUB_M): ("GuideInset", "RimPlate"),
+    ("handled", WHEEL_ENAMEL_M): ("WheelEnamel",),
     ("leather", WHEEL_HIDE_M): ("HubLeather",),
     ("leather", COAMING_HIDE_M): ("RollHide",),
     ("leather", FOLDED_VINYL_M): ("Vinyl", "CardVinyl"),
+    ("leather", POCKET_GRAIN_M): ("Pocket",),
     ("leather", BENCH_HIDE_M): ("Leather",),
+    ("crackle", WRINKLE_PAINT_M): ("SelectorInk", "FasciaInk", "PedestalInk", "Crackle"),
+    ("crackle", ANODIZED_M): ("GateInk", "GateMetal", "GaugeInk", "BandInk"),
 }
 RESERVED_PITCHES = {(kind, np.float32(pitch)): names
                     for (kind, pitch), names in SPECIAL_FINISHES.items()}
@@ -54,22 +78,18 @@ RELIEF = {
     "Binding": ("tweed", .00105),
     "SocketSteel": ("handled", .012),
     "BootResin": ("handled", .021),
-    "WheelEnamel": ("handled", .0065),
     "Runner": ("handled", .019),
     "Panel": ("crackle", .00116),
     "BlackGlass": ("handled", .035),
     "DarkLCD": ("handled", .028),
-    "SelectorInk": ("crackle", .00092),
-    # The printed atlas uses crackle for ink over the substrate colour.
-    # At the flap gate the host finish is fine brushed anodizing.
-    "GateInk": ("crackle", .000105),
-    "GaugeInk": ("crackle", .000105),
-    "FasciaInk": ("crackle", .00092),
-    "PedestalInk": ("crackle", .00092),
-    "Crackle": ("crackle", .00092),
+    "GuidePatina": ("handled", .009),
+    "MicSteel": ("handled", .013),
+    "MicRib": ("handled", .008),
+    "MicMesh": ("tweed", .00059),
+    "TrayEnamel": ("crackle", .00078),
     "Scuffed": ("handled", 0.030),
     "Quilt": ("wrinkled", .057),
-    "Pocket": ("leather", 0.015),
+
     "Pile": ("fleece", .0014),
     "Sheepskin": ("shearling", 0.00096),
     "SeatPile": ("shearling", 0.00098),
@@ -96,11 +116,29 @@ FINISHES = {
     "LinkGrey": ((.339, .322, .304), .21, .55),
     "Cadmium": ((.791, .658, .309), .21, .42),
     "Insulation": ((.48, .32, .13), 0., .85),
+    "CardFibre": ((.824, .821, .773), .0, .41),
+    "HolderPaper": ((.672, .652, .577), .0, .59),
     "CoveredSheet": ((.849, .807, .702), 0., .279),
     "AgedSheet": ((.745, .645, .462), 0., .283),
-    "WindowVinyl": ((.178, .205, .249), 0., .255),
+    "WindowVinyl": ((.067, .079, .094), 0., .23),
+    "SlipInk": ((.864, .836, .786), 0., .227),
+    "CardInk": ((.889, .872, .824), 0., .234),
+    "VinylLip": ((.117, .136, .155), 0., .19),
     "BrowFelt": ((.001, .0014, .002), 0., .96),
     "BootResin": ((.056, .019, .021), .36, .18),
+    "WheelPhenolic": ((.032, .033, .034), .024, .286),
+    "GuideInset": ((.073, .062, .048), .145, .61),
+    "RimPlate": ((.392, .283, .072), .35, .50),
+    "GuidePatina": ((.179, .145, .093), .34, .53),
+    "MicMesh": ((.135, .119, .091), .38, .57),
+    "MicRib": ((.057, .062, .069), .28, .33),
+    "PlateFilm": ((.0054,.00545,.006),.02,.42),
+    "RubbedFilm": ((.354,.354,.324),.34,.42),
+    "BakeliteOrange": ((.86,.071,.009),0.,.275),
+    "ShutoffRed": ((.768,.026,.008),0.,.235),
+    "ValveNut": ((.59,.521,.431),.83,.264),
+    "TrayEnamel": ((.188,.183,.18),.46,.41),
+    "ClipScrews": ((.518, .497, .471), .61, .34),
     "MicSteel": ((.225, .265, .32), .5, .36),
     "WhiteChrome": ((.72, .73, .75), .73, .155),
     "Ferrule": ((.216, .106, .088), .20, .288),
@@ -110,6 +148,7 @@ FINISHES = {
     "Thread": ((.17, .142, .10), .0, .61),
     "Sleeve": ((.58, .532, .431), .0, .58),
     "Binding": ((.150, .125, .104), 0., .80),
+    "ShutPlate": ((.088, .087, .090), .86, .246),
     "ValvePearl": ((.55, .476, .444), .37, .185),
     "Slub": ((.67, .61, .52), 0., .90),
     "Runner": ((.46, .441, .404), .63, .39),
@@ -119,15 +158,21 @@ FINISHES = {
     "SeatPile": ((.539, .482, .419), 0., .92),
     "Liner": ((.191, .187, .201), 0.0, 0.63),
     "WindowTaupe": ((0.264, 0.229, 0.215), 0.0, 0.52),
-    "Pocket": ((.107, .118, .140), 0.0, 0.58),
+    "Pocket": ((.067, .084, .119), 0.0, 0.328),
     "Quilt": ((0.014, 0.015, 0.019), 0.0, 0.45),
     "Speaker": ((.030, .029, .031), 0.32, 0.62),
+    "PedalBlack": ((.025, .027, .028), .188, .329),
     "Scuffed": ((0.042, 0.041, 0.043), 0.28, 0.46),
     "GrilleWire": ((.059, .054, .052), .29, .62),
     "MachinedSteel": ((.78,.78,.76), .69, .265),
     "BrightSteel": ((.72, .714, .706), .63, .162),
     "TurnedNickel": ((.78, .773, .76), .64, .208),
     "SwitchChrome": ((.83, .81, .77), .54, .245),
+    "SwitchBat": ((.695,.658,.574), .82, .218),
+    "TurnedSteel": ((.608,.59,.565), .77, .241),
+    "NutBrass": ((.528,.421,.212), .61, .326),
+    "DarkChrome": ((.285,.272,.244), .81, .265),
+    "Witness": ((.72, .69, .607), .02, .4),
     "BreakerCap": ((.041,.042,.049), .04, .28),
     "BrownSteel": ((.092,.056,.049), .67, .245),
     "SheaveMetal": ((.18, .16, .158), .30, .61),
@@ -138,7 +183,8 @@ FINISHES = {
     "HelixWire": ((.63, .567, .50), .19, .335),
     "DrawnMetal": ((.67,.662,.642), .74, .237),
     "Spiral": ((.021,.023,.029), .12, .24),
-    "CoilVinyl": ((.048,.049,.053), .06, .291),
+    "CoilVinyl": ((.034, .035, .041), .052, .264),
+    "LoomInsulation": ((.525, .521, .50), .015, .54),
     "FlexNickel": ((.281,.278,.276), .25, .391),
     "FramePaint": ((.059, .061, .070), .12, .32),
     "BluedSteel": ((0.050, 0.048, 0.055), 0.83, 0.18),
@@ -169,14 +215,19 @@ FINISHES = {
     "PedestalInk": ((.079, .080, .083), .04, .46),
     "SelectorInk": ((.042, .0415, .041), .28, .45),
     "FasciaInk": ((.088, .089, .090), .04, .4895),
+    "BandInk": ((.80, .76, .66), 0., .39),
     "GateInk": ((.036, .037, .050), .28, .45),
+    "GateMetal": ((.040, .042, .048), .31, .333),
     "Tarnish": ((.358, .216, .135), .33, .4),
     "Crackle": ((.037, .038, .040), 0.04, 0.46),
     "Vinyl": ((0.034, 0.037, 0.046), 0.0, .423),
     "RollHide": ((.094, .096, .099), .015, .355),
-    "HubLeather": ((.026, .027, .031), .018, .453),
+    "AnodizedTab": ((.403, .387, .113), .285, .423),
+    "Disconnect": ((.822, .028, .055), .018, .342),
+    "TrimKnob": ((.041, .036, .044), .062, .316),
+    "HubLeather": ((.042, .044, .051), .018, .288),
     "SocketSteel": ((.259, .251, .241), .46, .408),
-    "WheelEnamel": ((.012, .0115, .012), .055, .155),
+    "WheelEnamel": ((.0042, .0046, .0058), .022, .213),
     "SwitchHead": ((.025, .025, .026), .045, .245),
     "CastSleeve": ((.76, .77, .79), .55, .215),
     "RimNickel": ((.74, .735, .71), .84, .17),
@@ -303,13 +354,14 @@ def retaining_screw(part, p, normal=-Y, radius=0.0032, *, seated=False, head="Fa
     """Bevelled pan-head retaining screw with grommet collar and recessed cross slot."""
     n = unit(np.asarray(normal, dtype=float))
     p = np.asarray(p, dtype=float)
-    part("Charcoal").revolve(
+    part("Charcoal", "Grommets/Washer").revolve(
         p,
         n,
         [(-0.008, radius * 1.12), (0.0005, radius * 1.18), (0.0014, radius * 1.05)],
         12 if seated else 16, seated=seated,
     )
-    part(head).revolve(
+    cap = part(head, None if head == "Fasteners" else head + "/Fasteners")
+    cap.revolve(
         p,
         n,
         [
@@ -327,7 +379,7 @@ def retaining_screw(part, p, normal=-Y, radius=0.0032, *, seated=False, head="Fa
     end = p + 0.00278 * n
     slot = radius * 0.62
     for axis in (np.cos(angle) * right + np.sin(angle) * up, np.cos(angle) * up - np.sin(angle) * right):
-        part("HardRubber").bar(end - slot * axis, end + slot * axis, radius * 0.145, 5)
+        part("HardRubber", "DriveRecess/Fasteners").bar(end - slot * axis, end + slot * axis, radius * 0.145, 5)
 
 
 def fluted_grip(mesh, center, axis, radius, length, teeth):
@@ -455,6 +507,15 @@ def triangles(a, b, c, d):
     return np.vstack((np.stack((a, b, c), -1), np.stack((a, c, d), -1))).reshape(-1, 3)
 
 
+def join_rim(count):
+    """Triangulate a convex end by alternating ears from opposite sides."""
+    k = np.arange(count-2)
+    left = (k+1)//2
+    right = count-1-k//2
+    mid = np.where(k % 2, right-1, left+1)
+    return np.column_stack((left, mid, right))
+
+
 class Mesh:
     """Buffers for a single USD prim. Angles are in radians."""
 
@@ -463,6 +524,7 @@ class Mesh:
         self.faces = []
         self.normals = []
         self.count = 0
+        self.wear = []
 
     def add(self, points, faces, normals=None):
         points = np.array(points, dtype=float).reshape(-1, 3)
@@ -655,10 +717,62 @@ class Mesh:
         self.add(points, triangles(k, k + n, nxt + n, nxt))
         return points
 
+    def flat_ends(self):
+        """Remove centres only on separate, planar, convex end fans.
+
+        Do this at export. Layout and stamping still see the unedited sections.
+        Test the triangles in delivery precision. Keep the original split at
+        every hard edge and retain centre points on all formed surfaces.
+        """
+        kept = np.ones(self.count, dtype=bool)
+        offset = 0
+        batches = []
+        for p, n, f in zip(self.points, self.normals, self.faces, strict=True):
+            size = len(p)-1
+            centre = offset + size
+            # Retain a central irradiance sample on broad faces such
+            # as the opaque card carrier and fuel selector. Limit the
+            # span to two smoothing lengths in the Skyhawk light bake.
+            if (size >= 4 and len(f) == size and np.all(f[:, 0] == centre)
+                    and np.max(np.linalg.norm(p[:-1]-p[-1], axis=1)) < .019
+                    and np.array_equal(f[:, 1], offset+np.arange(size))
+                    and np.array_equal(f[:, 2], np.roll(f[:, 1], -1))
+                    and np.max(np.abs(n - n[-1])) < 1.e-8):
+                new = join_rim(size)
+                rim = p[:-1].astype(np.float32)
+                edge = np.roll(rim, -1, 0)-rim
+                turns = np.cross(edge, np.roll(edge, -1, 0)) @ n[-1]
+                a, b, c = rim[new].transpose(1, 0, 2)
+                area = np.cross(b-a, c-a) @ n[-1]
+                if (np.min(turns) > 1.e-10 and np.min(area) > 5.e-10
+                        and np.ptp(p @ n[-1]) < 1.e-10):
+                    f = new+offset
+                    kept[centre] = False
+            batches.append(f)
+            offset = centre+1
+        faces = np.vstack(batches)
+        if offset != self.count or not np.all(kept[faces]):
+            raise ValueError("cap centre in use by a neighbouring patch")
+        ids = np.cumsum(kept)-1
+        return kept, ids[faces]
+
     def write(self, mesh, crease=False):
         pts = np.vstack(self.points).astype(np.float32)
         faces = np.vstack(self.faces)
         normals = np.vstack(self.normals).astype(np.float32)
+        wear = None
+        if self.wear:
+            # Boot contact and wear are measured on the casting before
+            # installation. Duplicate the attributes at every split.
+            wear = np.vstack(self.wear).astype(np.float32)
+            if wear.shape != (len(pts), 2) or not np.all((wear >= 0) & (wear <= 1)):
+                raise ValueError(f"{mesh.GetPath()}: invalid wear field")
+        # The two coiled cables retain full rings and their end centres
+        # for the independent section-to-section clearance check.
+        if (crease and wear is None and str(mesh.GetPath()).startswith("/C172/Cabin/")
+                and mesh.GetPrim().GetName() not in ("MicCable", "PilotSpiral")):
+            keep, faces = self.flat_ends()
+            pts, normals = pts[keep], normals[keep]
         if crease:
             # At a tight return the material turns through more than a
             # right angle. Give the back of the fold its own normal, with
@@ -668,9 +782,26 @@ class Mesh:
             i, j = np.nonzero(np.einsum("ik,ijk->ij",face,normals[faces]) <= .01)
             if len(i):
                 extra = pts[faces[i,j]]
+                if wear is not None:
+                    wear = np.vstack((wear, wear[faces[i,j]]))
                 faces[i,j] = len(pts) + np.arange(len(i))
                 pts = np.vstack((pts, extra))
                 normals = np.vstack((normals, face[i])).astype(np.float32)
+        if crease and '/InstrumentPanel/Fascia/' in str(mesh.GetPath()):
+            # Pierced panel courses can share endpoints. Preserve the
+            # first occurrence and every difference in shading normal.
+            # Neither a hard edge nor a display UV is a welding seam.
+            _, keep, inverse = np.unique(np.c_[pts, normals], axis=0,
+                                         return_index=True, return_inverse=True)
+            order = np.argsort(keep)
+            pts, normals = pts[keep[order]], normals[keep[order]]
+            faces = np.argsort(order)[inverse.ravel()[faces]]
+        if wear is not None:
+            if len(pts) != len(wear):
+                raise ValueError("weld would remove wear vertices")
+            uv = UsdGeom.PrimvarsAPI(mesh).CreatePrimvar(
+                "st", Sdf.ValueTypeNames.TexCoord2fArray, "vertex")
+            uv.Set(Vt.Vec2fArray.FromNumpy(wear))
         mesh.CreatePointsAttr(Vt.Vec3fArray.FromNumpy(pts))
         mesh.CreateNormalsAttr(Vt.Vec3fArray.FromNumpy(normals))
         mesh.SetNormalsInterpolation("vertex")
@@ -712,7 +843,8 @@ CABIN_COLOURS = {
     ("Crackle", "Crackle"): (.088, .089, .090),
     ("Crackle", "LeftReturn"): (.061, .062, .064),
     ("Crackle", "RightReturn"): (.061, .062, .064),
-    ("Crackle", "Pedestal"): (.079, .080, .083),
+    ("Crackle", "Pedestal"): (.058, .057, .056),
+    ("GuidePatina", "Carriage"): (.068, .051, .034),
     ("Crackle", "SwitchStrip"): (.0775, .0765, .0755),
     ("WindowTaupe", "WindowRubber"): (.402, .377, .359),
     ("WindowTaupe", "QuarterTrim"): (.389, .364, .339),
@@ -721,22 +853,24 @@ CABIN_COLOURS = {
     ("DoorTrim", "DoorCards"): (.337, .321, .305),
     ("DoorTrim", "WindowLedge"): (.244, .236, .224),
     ("DoorTrim", "DoorTrim"): (.332, .334, .344),
-    ("Pocket", "SlipPockets"): (.248, .284, .342),
-    ("Pocket", "SlipSeams"): (.198, .234, .289),
+    ("Pocket", "SlipPockets"): (.085, .103, .123),
+    ("Pocket", "SlipSeams"): (.076, .102, .142),
     ("Pocket", "MapPockets"): (.188, .190, .213),
     ("Pocket", "Piping"): (.214, .257, .324),
-    ("Retainer", "WornEdges"): (.22, .205, .174),
+    ("PedalBlack", "WornEdges"): (.062, .055, .052),
+    ("KickSatin", "KickWall"): (.359, .337, .328),
     ("DoorTrim", "KickWall"): (.398, .390, .397),
-    ("Pocket", "KickPlate"): (.189, .229, .313),
+    ("Pocket", "KickPlate"): (.065, .091, .133),
     ("Quilt", "Firewall"): (.054, .054, .060),
     ("Insulation", "FoamEdge"): (.854, .581, .236),
     ("Insulation", "ChafePlate"): (.742, .748, .762),
+    ("Retainer", "HeelCheeks"): (.019, .020, .023),
     ("Retainer", "FireSheave"): (.278, .206, .195),
     ("DoorTrim", "FireLiner"): (.825, .805, .741),
-    ("Scuffed", "Pads"): (.182, .166, .149),
-    ("Scuffed", "Heel"): (.164, .156, .149),
-    ("Scuffed", "Charcoal"): (.175, .162, .148),
-    ("Tread", "HeelRibs"): (.183, .172, .156),
+    ("PedalBlack", "Pads"): (.031, .032, .034),
+    ("PedalBlack", "Heel"): (.034, .035, .037),
+    ("PedalBlack", "Charcoal"): (.038, .038, .039),
+    ("PedalBlack", "HeelRibs"): (.048, .047, .048),
     **{("PaintedIvory", name): (.965, .963, .96) for name in
        ("ServiceLabel", "ServiceLine0", "ServiceLine1", "ServiceLine2", "ServiceLine3")},
     ("Crackle", "Lid"): (.064, .065, .068),
@@ -756,7 +890,7 @@ CABIN_COLOURS = {
 # One roughness per crackle substrate. The carrier, switch strip and
 # soft lower lip share the grain recipe but have different finishes.
 CABIN_ROUGHNESS = {
-    ("Scuffed", "Pads"): .335,
+    ("PedalBlack", "Pads"): .31,
     ("SatinNickel", "Toggle"): .321,
     ("SatinNickel", "KnobCaps"): .206,
     ("SatinNickel", "RadioDimmer"): .206,
@@ -768,6 +902,8 @@ CABIN_ROUGHNESS = {
     ("Fasteners", "Fasteners"): .255,
     ("Crackle", "Crackle"): .4895,
     ("Crackle", "SwitchStrip"): .4893,
+    ("Crackle", "Pedestal"): .51,
+    ("GuidePatina", "Carriage"): .613,
 }
 
 
@@ -811,7 +947,7 @@ def controls(prim, joints):
             ("origin", Sdf.ValueTypeNames.Double3, Gf.Vec3d(*origin)),
             ("axis", Sdf.ValueTypeNames.Double3, Gf.Vec3d(*axis)),
             ("perUnit", Sdf.ValueTypeNames.Double, per_unit),
-            ("rest", Sdf.ValueTypeNames.Double, 0.0),
+            ("rest", Sdf.ValueTypeNames.Double, switchgear.REST.get(channel, 0.0)),
             ("slides", Sdf.ValueTypeNames.Bool, slides),
         ):
             prim.CreateAttribute(f"sim:control{index}:{key}", ty).Set(value)
@@ -827,6 +963,8 @@ class Assembly:
         self.uvs = {}
         self.instruments = {}
         self.screens = {}
+        self.stencils = {}
+        self.outlines = {}
         self.origins = {}
         self.needles = {}
 
@@ -859,7 +997,7 @@ class Assembly:
                 material = "PedestalInk" if name.endswith("/Jack") else "FasciaInk"
                 legend = name.rsplit("/", 1)[-1]
                 if legend in panel_print.GATE:
-                    material = "GateInk"
+                    material = "GateMetal"
                 elif legend in panel_print.FUEL:
                     material = "SelectorInk"
             if role == "display_surface" and "/Avionics/" in name and "/Legends/" in name:
@@ -874,15 +1012,17 @@ class Assembly:
             prim.CreateAttribute("sim:partRole", Sdf.ValueTypeNames.Token).Set(role)
             # Keep sub-millimetre detail in the shadow geometry, without
             # tracing a separate irradiance sample for each facet.
-            detail = ("/Knurls", "/Fasteners", "/Washer", "/Weave", "/TrackHoles")
+            detail = ("/Knurls", "/Fasteners", "/Washer", "/Weave", "/TrackHoles", "/Band", "/SeatKnurls",
+                      "/ModeController/PitchWheel")
             if role in ("cabin_interior", "cockpit_control") and name.endswith(detail):
                 prim.CreateAttribute("sim:omitCabinLight", Sdf.ValueTypeNames.Bool).Set(True)
-            # The smooth liner receives the window and bounce trace.
-            # Skip the separate short-ray estimate on this receiver.
-            # It mottles the broad pressed fields in the preview, while
-            # the traced cabin shader already uses its own shelter term.
-            # The shell still casts shadows and contributes to bounces.
-            if name == "Cabin/Lining/Headliner":
+            # The window and bounce trace already supplies shelter
+            # for broad interior receivers. Omit their redundant AO
+            # samples. These meshes still cast shadows and scatter light.
+            if name in (
+                "Cabin/Lining/Headliner", "Cabin/Lining/KickWall",
+                "Cabin/Lining/Firewall", "Cabin/RearBench/Leather",
+            ):
                 prim.CreateAttribute("sim:omitOcclusion", Sdf.ValueTypeNames.Bool).Set(True)
             if material in GRAIN_PITCH_M:
                 prim.CreateAttribute("sim:grainPitchM", Sdf.ValueTypeNames.Float).Set(
@@ -902,7 +1042,9 @@ class Assembly:
                     "st", Sdf.ValueTypeNames.TexCoord2fArray, "vertex"
                 )
                 supports = []
-                ink = panel_print.edges(name, label, source.points[0], supports) if label else None
+                ink = self.outlines.get(name)
+                if ink is None and label:
+                    ink = panel_print.edges(name, label, source.points[0], supports)
                 full = [(0, 1), (1, 1), (1, 0), (0, 0)]
                 if supports:
                     a, b, _, d = source.points[0]
@@ -914,12 +1056,20 @@ class Assembly:
                     order = corners + [i for i in range(len(uv_points)) if i not in corners]
                     full = uv_points[order]
                     quads = np.argsort(order).reshape(-1, 4)
-                    source.add([a + u*(b-a) + (1-v)*(d-a) for u, v in full],
-                               triangles(*quads.T))
-                uv.Set(full if ink is not None else self.uvs.get(name, full))
+                    if name in self.stencils:
+                        carrier = self.meshes[self.stencils[name]]
+                        projected, faces, full = stencil.wrap(
+                            carrier, self.meshes[name].points[0], full, quads, name)
+                        source.add(projected, faces)
+                    else:
+                        source.add([a + u*(b-a) + (1-v)*(d-a) for u,v in full],
+                                   triangles(*quads.T))
+                uv.Set(full if supports else self.uvs.get(name, full))
                 if label:
                     prim.CreateAttribute("sim:placard", Sdf.ValueTypeNames.String).Set(label)
                 if ink is not None:
+                    if len(ink) > 2*8192 or len(ink) % 2 or not ((ink >= 0) & (ink <= 1)).all():
+                        raise ValueError(f"{name} will not render as a vector plate")
                     prim.CreateAttribute("sim:inkEdges", Sdf.ValueTypeNames.Float2Array).Set(
                         Vt.Vec2fArray.FromNumpy(ink)
                     )

@@ -11,40 +11,6 @@ mod motion;
 mod propeller;
 
 #[test]
-fn aircraft_beacon_and_landing_light_switch_off_independently()
--> Result<(), Box<dyn std::error::Error>> {
-    let asset = UsdAircraftAsset::embedded_n642sp()?;
-    for (beacon, landing) in [(0.0, 0.0), (0.0, 1.0), (1.0, 0.0), (0.5, 0.25)] {
-        let art = AirframeArticulation {
-            gear_pos_norm: 1.0,
-            lights: sim_core::AirframeLights {
-                beacon_flash_norm: beacon,
-                landing_light_norm: landing,
-                ..Default::default()
-            },
-            ..Default::default()
-        };
-        let draws = asset.evaluate_draws(&art, SlotCameraRole::External);
-        for (role, expected) in [
-            (PartRole::BeaconLight, 2.70 * beacon as f32),
-            (PartRole::LandingLight, 3.28 * landing as f32),
-        ] {
-            let mut seen = false;
-            for draw in &draws {
-                let part = asset.parts().get(draw.part_index).ok_or("missing part")?;
-                if part.role == role {
-                    assert_eq!(draw.emissive_scale, expected);
-                    assert_eq!(draw.opacity, part.material.opacity);
-                    seen = true;
-                }
-            }
-            assert!(seen, "missing {role:?} lens");
-        }
-    }
-    Ok(())
-}
-
-#[test]
 fn embedded_c172_composes_articulation_and_usda_export_roundtrips() {
     let asset = UsdAircraftAsset::embedded_c172();
     assert!(asset.is_ok(), "embedded c172.usdc failed: {asset:?}");

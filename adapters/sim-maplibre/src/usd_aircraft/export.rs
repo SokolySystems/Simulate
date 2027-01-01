@@ -5,6 +5,8 @@
 //! telemetry, articulated joint overrides, traffic aircraft, aerodrome runways, directional
 //! sunlight (`UsdLuxDistantLight`), and calibrated virtual cameras (`UsdGeomCamera`).
 
+mod secondary;
+
 use std::collections::HashMap;
 
 use glam::{DMat3, DMat4, DQuat, DVec3};
@@ -217,7 +219,7 @@ fn author_ownship_telemetry(
         f64::from(vis.disc_opacity),
     )?;
     set_custom_double(prim, "sim:gloveBoxNorm", art.cockpit.glove_box_norm)?;
-    set_custom_double(prim, "sim:flapDeg", art.flap_deg)?;
+    secondary::readings(prim, art)?;
     set_custom_double(prim, "sim:elevatorDeg", art.elevator_rad.to_degrees())?;
     set_custom_double(prim, "sim:rudderDeg", art.rudder_rad.to_degrees())?;
     Ok(())
@@ -240,9 +242,10 @@ fn author_ownship_joint_overrides(
     let spin_deg = art.propeller_phase_rad.to_degrees() as f32;
     set_float_attr(&hub, "xformOp:rotateY", spin_deg)?;
 
+    let [left, right] = art.flap_panel_deg.unwrap_or([art.flap_deg; 2]);
     for (subpath, deg) in [
-        ("FlapLeft", art.flap_deg as f32),
-        ("FlapRight", art.flap_deg as f32),
+        ("FlapLeft", left as f32),
+        ("FlapRight", right as f32),
         ("AileronLeft", art.left_aileron_rad.to_degrees() as f32),
         ("AileronRight", art.right_aileron_rad.to_degrees() as f32),
         ("Elevator", art.elevator_rad.to_degrees() as f32),

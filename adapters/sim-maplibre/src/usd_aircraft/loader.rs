@@ -172,7 +172,9 @@ fn finalize_aircraft(
         && baked_occlusion.is_none()
         && super::occlusion::reuse_baked_by_path(&mut parts, donor)
     {
-        UsdAircraftAsset::from_parts(parts)
+        let mut model = UsdAircraftAsset::from_parts(parts);
+        model.gloss = super::gloss::Field::repaint(donor, model.parts());
+        model
     } else {
         UsdAircraftAsset::airframe_with_occlusion(identifier, parts, baked_occlusion)
     }

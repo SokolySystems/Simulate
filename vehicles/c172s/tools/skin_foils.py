@@ -121,10 +121,14 @@ def fixed(x, nose, aft, z, end, thick, lip, normal=Z, shape=None):
     )
     if shape is not None:
         t = np.array(shape.fixed_fractions)
-    if normal is not Z and x >= 1.37:
-        # Spend the cap ordinates on the tight return ahead of the beacon.
-        t = np.array([0,.004,.016,.038,.068,.103,.139,.175,.207,.237,
-                      .267,.303,.360,.465,.64,.84,1.])
+    if normal is not Z and x >= 1.30:
+        # Keep each generator aligned down the steep front wall of
+        # the beacon socket so opposite shoulders cannot cross.
+        from airframe_map import map_point
+        station = map_point("Airframe/Fin", [0.,nose,x])[1]
+        shoulder = np.array([5.066,5.084,5.090,5.094,5.097,5.101,5.115,5.162])
+        knots = (shoulder+station)/(nose-aft)
+        t = np.r_[knots[0]*np.array([0,.018,.065,.145,.255,.40,.57,.78]),knots,1.]
     slope, scale, camber = ((shape.arch_slope, shape.arch_scale, shape.camber)
                              if shape else (.48, .334, .12))
     u = t * (nose - aft)
@@ -540,22 +544,8 @@ def trim_tab(assembly):
     for i, (p, q) in enumerate(zip(ends, ends[1:])):
         knuckle = tab("Enamel", "Hinge") if i % 2 else part("WhitePaint", "FixedKnuckles")
         knuckle.bar(p + .00045*axis, q - .00045*axis, .0028, 8)
-    for name, d, r in (("HornBase", 0.006, 0.009), ("Horn", 0.026, 0.005)):
-        p = np.array([0.474, trim_line(0.474) - 0.037, z])
-        tab("Forging", name).bar(p, p - d * Z, r, 8)
-    tab("Chrome", "ClevisPin").bar(p - 0.026 * Z - 0.009 * X, p - 0.026 * Z + 0.009 * X, 0.002, 8)
-    part = assembly.group("ControlSurfaces/Elevator", "elevator")
-    part("Chrome", "TrimPushrod").bar(p - 0.026 * Z, p - 0.029 * Z + 0.159 * Y, 0.003, 8)
-    # Form an open U around the pushrod. The hem beds either side of the
-    # slot, with an unobstructed tunnel to the exposed clevis at the tab.
-    shroud = part("WhitePaint", "TrimActuatorShroud")
-    arc = np.linspace(0, np.pi, 11)
-    rows = []
-    for y, depth in [(.088,.015),(.104,.018),(.166,.018),(.182,.013),(.198,.004)]:
-        section = np.column_stack((.0165*np.cos(arc),np.full_like(arc,y),
-                                   -.013-depth*np.sin(arc)))
-        rows.append(p + section)
-    grid(shroud,rows)
+    # Install the horn and channel only after station transport. A turn
+    # around the displaced hinge must not shear drilled or pinned parts.
 
 
 def stabilizer_lip(assembly, side):
@@ -598,6 +588,9 @@ def stabilizer_lip(assembly, side):
     # enamel edge and leaves the moving leading radius uncovered.
     well = assembly.group("Airframe/TailServices","cabin_exterior")
     web = [(.091,.0344),(.21,.0344),(.313,.032),(.415,.027),(.481,.019)]
+    if side>0:
+        # Stop at the RH screw aperture, inboard of the bearing.
+        web[-1]=(.462,.0213)
     grid(well("OldZinc","RootFold"), [
         [ELEV+[x*side,.03445,z] for z in (top-.0078,top)] for x,top in web
     ],side>0)
@@ -830,7 +823,7 @@ def vertical_tail(assembly):
     profile = np.vstack([profile[:-5],catmull_rom(profile[-5:], 4)])
     for z in np.union1d(profile[:, 0], np.r_[np.linspace(-0.40, 0.15, 8),
                                               .2585,.260,.262,.264,.266,.268,.270,.275,.279,.282,
-                                              np.linspace(0.59, 1.175, 11),1.383,1.396,1.404]):
+                                              np.linspace(0.59, 1.175, 11),1.383]):
         y = np.interp(z, profile[:, 0], profile[:, 1])
         width = np.interp(z, profile[:, 0], profile[:, 2])
         row = fixed(z, y, fin_aft(z), 0, 0, width, 0.032, -X)
@@ -884,10 +877,11 @@ def rudder(assembly):
     stations.extend((z, 0) for z in (1.19, 1.22, 1.30, 1.34, 1.36, 1.373, 1.39))
     stations.extend((z, 0) for z in skin_post.stations())
     for z, _ in sorted(stations):
-        # Room for the rolled nose through 16 degrees. Increase the recess
-        # towards the upper hinge as the fairing departs from the pin axis.
-        gap = np.interp(z, [-0.447, -0.214, 0.04, 0.65, 1.19, 1.22, 1.30],
-                        [.006, .006, .005, .009, .015, .020, .013])
+        # Recess at the upper hinge, then wrap the balance around
+        # the canted axis. The cap steps up in the last cross-section.
+        # Both top corners clear through the full 17°44′ sweep.
+        gap = np.interp(z, [-0.447, -0.214, 0.04, 0.65, 1.19, 1.22, 1.30, 1.373, 1.39],
+                        [.006, .006, .005, .009, .015, .020, .0046, .0046, .010])
         # The relieved corner steps aft above the elevator bearing (0450).
         notch = np.interp(z, [-.235, -.214, -.199, -.181, -.164, -.149],
                             [0, .002, .012, .013, .003, 0])
@@ -917,6 +911,13 @@ def rudder(assembly):
         yz[:, 2] *= 1 - turn/radius * np.clip((yz[:, 1]-y+radius)/.012, 0, 1)
         height = np.full(len(yz), z, dtype=float)
         skin_post.leading(yz, height, z)
+        if z == 1.30:
+            # Step the balance shoulder up the oblique hinge 6.3 mm.
+            # In 0448/0452 the daylight gap narrows above the last
+            # knuckle. A forward translation alone fouls the fixed lip.
+            rise = .0063*np.clip((yz[:,1]+5.658)/.135,0,1)
+            height += rise/.962
+            yz[:,1] -= (.489+.033/.962)*rise
         if z > 1.373:
             # Nearly straight glass-fibre crown between the hinge split
             # and the lamp fairing. Both sight lines see the aft rise.

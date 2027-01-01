@@ -224,3 +224,29 @@ fn variant_livery_loader_composes_external_json_bundle() {
             .any(|p| p.prim_path.ends_with("/LiveryFinFlagGoldStarboard"))
     );
 }
+
+#[test]
+fn skyhawk_repaint_carries_the_matching_cabin_reflections() -> Result<(), Box<dyn std::error::Error>>
+{
+    let pack = builtin_c172s_package()?;
+    for (tail, baked) in [
+        ("n642sp", UsdAircraftAsset::embedded_n642sp()?),
+        ("n172sp", UsdAircraftAsset::embedded_c172s_n172sp()?),
+    ] {
+        let model = UsdAircraftAsset::from_syspack_livery(&pack, tail)?;
+        let from = baked.gloss.as_ref().ok_or("missing embedded reflections")?;
+        let to = model.gloss.as_ref().ok_or("missing livery reflections")?;
+        assert!(std::ptr::eq(from.atlas(), to.atlas()));
+        assert!(model.parts().iter().enumerate().any(|(i, p)| {
+            p.prim_path.ends_with("/Pilot/ControlWheel") && to.for_part(i).is_some()
+        }));
+        let mut parts = model.parts().to_vec();
+        let paint = parts
+            .iter_mut()
+            .find(|p| p.role.is_cabin())
+            .ok_or("empty cabin")?;
+        paint.material.roughness *= 0.5;
+        assert!(super::super::gloss::Field::repaint(&baked, &parts).is_none());
+    }
+    Ok(())
+}

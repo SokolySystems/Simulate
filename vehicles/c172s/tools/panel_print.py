@@ -7,6 +7,8 @@ Coordinates are in the artwork, independent of the size of an atlas tile.
 
 from functools import cache
 
+from label_type import NOTICE, mixed_case
+
 import numpy as np
 
 GLYPHS = {
@@ -69,6 +71,7 @@ GLYPHS = {
           " / 9 3 13 3 15.6 3.6 17.3 6 17.7 8.5 9 8.5 / 9 11.5 17.7 11.5 17.3 14 15.6 16.4 13 17 9 17"),
 }
 GLYPHS["0"] = GLYPHS["O"]
+GLYPHS.update(mixed_case(GLYPHS))
 
 
 @cache
@@ -97,6 +100,10 @@ def lettering(path, label, width, height):
         return .52*height * GLYPHS[label][0]/20, .52*height, 0.
     if "/Legends/" in path and "/Avionics/" in path:
         return min(width-.4, len(label)*height*.48), .61*height, 0.
+    if name in ("Flap0", "Flap1", "Flap2", "Flap3"):
+        return width - .88, 2.58, 0.
+    if name == "ArcLower":
+        return 1.27, 2.41, 3.75
     if name in ("WING", "FLAPS"):
         return 2.18, 2.92, 3.75
     if path.startswith("Cabin/ControlLock/Line"):
@@ -118,8 +125,16 @@ def lettering(path, label, width, height):
         return None
     if name in ("IgnitionOFF", "IgnitionR", "IgnitionL", "IgnitionBOTH", "IgnitionSTART"):
         return width - .45, 3.32, 0.
+    if name in ("TrimTake", "TrimOff"):
+        return 3.1, 3.33, 4.57
+    if name == "MicMake":
+        return 13.1, 4.1, 0.
+    if name == "MicModel":
+        return 11.68, 2.09, 0.
     if name in FUEL:
-        return width - 1.4, 3.65, 4.48
+        cap, pitch = ((3.43, 4.43) if name in ("Fuel0", "Fuel2") else
+                      (3.51, 5.0) if name == "Fuel1" else (3.21, 4.91))
+        return width - .68, cap, pitch
     if name.startswith("Starter"):
         row = int(name[7:] or 0)
         width -= (1.6 if row in (3, 5, 6, 7) else 0.)
@@ -166,7 +181,6 @@ def lettering(path, label, width, height):
         "Dimmer0": (21., 3.46, 4.21), "GoAround": (17.2, 3.83, 4.58),
         "Speed": (64., 3.29, 0.),
         "TrimDown": (15.03, 3.25, 4.61), "TrimUp": (13.9, 3.34, 4.1),
-        "Category": (102., 2.73, 3.93), "Utility": (98.5, 3.17, 4.80),
         "Shutoff": (32.8, 4.16, 5.27),
         "Jack": (9.98, 3.1, 4.49),
     }.get(name)
@@ -239,7 +253,7 @@ def word_fit(name, line, span, tracking, scale):
 # The replacement G5, ELT, fuel pump and A/P legends have visible tape.
 PRINTED = {
     "Bus0", "Bus1", "Bus2", "Bus3", "Bus4", "Bus5", "Bus7", "Bus8",
-    "Lights", "Shutoff", "Avionics", "AvionicsMaster", "AvionicsOn", "TrimDown", "TrimUp",
+    "TrimTake", "TrimOff", "Lights", "Shutoff", "Avionics", "AvionicsMaster", "AvionicsOn", "TrimDown", "TrimUp",
     *(f"{prefix}{i}" for prefix in ("Light", "Off") for i in range(1, 7)),
 }
 
@@ -257,11 +271,29 @@ def on_paint(path):
             or name.startswith(("Vents", "Power", "Alternate", "Dimmer", "Mixture")))
 
 
+def card_art(name, text, width, height):
+    """Fit both columns and the small plate number independently of the main rows."""
+    rows = NOTICE[name]
+    if text != "\n".join(" ".join(words for _, _, words in row) for row in rows):
+        raise ValueError(f"{name} lost a line")
+    ink = []
+    for i, row in enumerate(rows):
+        for left, right, words in row:
+            cap = 2.24 if words == "0505087-23" else 2.81
+            span = sum(GLYPHS[c][0] + 2.6 for c in words) - 2.6
+            for ch, x, step in word_fit(name, words, span, 2.6, (right-left)/span):
+                base = [(x + (left+right)/2)/width, (i+.406)/len(rows)]
+                ink.append((outline(ch, .48) - [0, 10]) * [step/width, cap/(20*height)] + base)
+    return np.vstack(ink)
+
+
 def edges(path, text, points, supports=None):
     """Fit the longest line between the measured ends. Shorter lines share its scale."""
     if any(ch not in GLYPHS and ch != "\n" for ch in text):
         return None
     width, height = np.linalg.norm(points[[1, 3]] - points[0], axis=1) * 1000
+    if path.split("/")[-1] in NOTICE:
+        return card_art(path.split("/")[-1], text, width, height)
     sizes = lettering(path, text, width, height)
     if sizes is None:
         return None
@@ -276,6 +308,8 @@ def edges(path, text, points, supports=None):
         weight = .25 if text == "!" else .405
     if name.startswith("Vents"):
         weight = .78
+    if name.startswith("Mic"):
+        weight = .41
     if "/Breakers/Row" in path:
         # Measured vertical stems of the condensed tape and recessed numerals in 0408.
         weight = -.32 if name.endswith("Label") else -.20
@@ -287,13 +321,10 @@ def edges(path, text, points, supports=None):
         name = "Guard" + name[-1]
     for row, (line, span) in enumerate(zip(lines, spans, strict=True)):
         y = (row - (len(lines) - 1) / 2) * pitch / height
+        if name == "Fuel1":
+            # Leave room for the descender under the gallon capacity.
+            y -= .34 / height
         inset = shift
-        if name == "Utility":
-            # The two headings share the icing line's indent. The last
-            # paragraph reaches farther left (0395 and oblique 0406).
-            y = (3.9, 9., 14., 19., 24.8, 28.9, 33., 38., 42.7, 46.25)[row] / height - .5
-            if row in (0, 4, 6, 7, 8):
-                inset = (8.7 if row < 7 else 4.) - (width - span * scale) * .5
         for ch, x, step in word_fit(path.split("/")[-1], line, span, tracking, scale):
             offset = [.5 + (x + inset) / width, .5 + y]
             if name == "Shutoff":

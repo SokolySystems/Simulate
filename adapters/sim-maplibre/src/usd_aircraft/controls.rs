@@ -25,6 +25,14 @@ pub enum ControlChannel {
     IgnitionMaster,
     /// A trim control, −1 to 1 (`0` aileron, `1` elevator, `2` rudder).
     Trim(usize),
+    /// Calibrated turns of the pitch wheel, positive with the crown going forward.
+    PitchTrimTurns,
+    /// Position on the pitch trim index, -1 nose up to +1 nose down.
+    PitchTrimPointer,
+    /// Rigid pitch trim channel. Its endpoints are the tab pin and the actuator eye.
+    PitchTrimLink,
+    /// Exposed actuator screw, constrained to the stabilizer bearing line.
+    PitchTrimScrew,
     /// A trim tab deflection, −1 to 1 (`0` aileron, `1` elevator, `2` rudder).
     Tab(usize),
     /// The flap selector's detent: 0 `UP`, 1 `CLOSED`, 2 `MANEUVER`, 3 `DOWN`.
@@ -33,6 +41,10 @@ pub enum ControlChannel {
     FlapSelectorOffUp,
     /// Continuous flap handle position, 0 up to 1 full.
     FlapHandle,
+    /// First third of the handle stroke, for a longer UP to 10 degree gate.
+    FlapHandleFirstThird,
+    /// Selector cam overtravel between the last two detents.
+    FlapHandleLastThird,
     /// The landing-gear lever: 0 up, 1 down.
     GearLever,
     /// Measured tricycle gear extension, 0 stowed to 1 deployed.
@@ -41,6 +53,12 @@ pub enum ControlChannel {
     GearLegPosition(usize),
     /// Measured flap angle in degrees, independent of the selector.
     FlapAngle,
+    /// Angle in degrees at this wing (0 left, 1 right).
+    FlapPanel(usize),
+    /// Aircraft-specific two-position contact. Unbound slots stay at rest.
+    PanelContact(u8),
+    /// Actual extension limited to the first N degrees, for a segmented indicator scale.
+    FlapAngleTo(u8),
     /// Glove box lid, zero shut to one fully open.
     GloveBox,
     /// Speed-brake / spoiler deployment, 0 stowed to 1 deployed.
@@ -139,17 +157,30 @@ impl ControlChannel {
                 _ => return None,
             },
             Some(("ignition", "master")) => Self::IgnitionMaster,
+            Some(("contact", number)) if number.bytes().all(|c| c.is_ascii_digit()) => {
+                Self::PanelContact(number.parse::<u8>().ok().filter(|slot| *slot < 64)?)
+            }
             Some(("throttle", engine)) => Self::Throttle(engine_index(engine)?),
             Some(("propeller", engine)) => Self::Propeller(engine_index(engine)?),
             Some(("mixture", engine)) => Self::Mixture(engine_index(engine)?),
             Some(("reverser", engine)) => Self::Reverser(engine_index(engine)?),
             Some(("fan", engine)) => Self::FanPhase(engine_index(engine)?),
+            Some(("trim", "elevator_turns")) => Self::PitchTrimTurns,
+            Some(("trim", "elevator_link")) => Self::PitchTrimLink,
+            Some(("trim", "elevator_screw")) => Self::PitchTrimScrew,
+            Some(("trim", "elevator_pointer")) => Self::PitchTrimPointer,
             Some(("trim", axis)) => Self::Trim(trim_axis(axis)?),
             Some(("tab", axis)) => Self::Tab(trim_axis(axis)?),
             Some(("flap", "selector")) => Self::FlapSelector,
             Some(("flap", "selector_off_up")) => Self::FlapSelectorOffUp,
             Some(("flap", "handle")) => Self::FlapHandle,
+            Some(("flap", "handle_first_third")) => Self::FlapHandleFirstThird,
+            Some(("flap", "handle_last_third")) => Self::FlapHandleLastThird,
+            Some(("flap", "left_angle")) => Self::FlapPanel(0),
+            Some(("flap", "right_angle")) => Self::FlapPanel(1),
             Some(("flap", "angle")) => Self::FlapAngle,
+            Some(("flap", "angle_10")) => Self::FlapAngleTo(10),
+            Some(("flap", "angle_30")) => Self::FlapAngleTo(30),
             Some(("gear", "position")) => Self::GearPosition,
             Some(("gear", "lever")) => Self::GearLever,
             Some(("gear", leg)) => Self::GearLegPosition(gear_leg_index(leg)?),
@@ -188,6 +219,15 @@ impl ControlChannel {
                 sim_core::MagnetoSwitch::Both | sim_core::MagnetoSwitch::Start => 3.0,
             },
             Self::IgnitionMaster => f64::from(u8::from(cockpit.ignition.master_on)),
+            Self::PitchTrimTurns => {
+                // The 172S basic plant reports only the command. Estimate the
+                // same three turns across the 19 down and 22 up tab stops as
+                // the systems model. A measured spindle always overrides it.
+                let pitch = pick(&cockpit.trim_norm, 1).clamp(-1., 1.);
+                let degrees = if pitch > 0. { 22. } else { 19. };
+                pitch * degrees * 3. / 41.
+            }
+            Self::PitchTrimPointer => pick(&cockpit.trim_norm, 1),
             Self::Trim(i) | Self::Tab(i) => pick(&cockpit.trim_norm, i),
             Self::FlapSelector => match cockpit.flap_selector {
                 FlapSelector::Up => 0.0,
@@ -199,12 +239,21 @@ impl ControlChannel {
                 f64::from(u8::from(cockpit.flap_selector != FlapSelector::Up))
             }
             Self::FlapHandle => cockpit.flap_handle_norm.clamp(0.0, 1.0),
+            Self::FlapHandleFirstThird => cockpit.flap_handle_norm.clamp(0.0, 1.0 / 3.0),
+            Self::FlapHandleLastThird => {
+                (cockpit.flap_handle_norm - 2.0 / 3.0).clamp(0.0, 1.0 / 3.0)
+            }
             Self::SpeedBrakeLever => cockpit.speed_brake_lever_norm.clamp(0.0, 1.0),
             Self::Brake(i) => pick(&cockpit.brake_norm, i).clamp(0.0, 1.0),
             Self::ParkingBrake => cockpit.parking_brake_norm.clamp(0.0, 1.0),
             Self::GearPosition
+            | Self::PitchTrimLink
+            | Self::PitchTrimScrew
             | Self::GearLegPosition(_)
             | Self::FlapAngle
+            | Self::FlapPanel(_)
+            | Self::PanelContact(_)
+            | Self::FlapAngleTo(_)
             | Self::SpeedBrake
             | Self::Tailplane
             | Self::Reverser(_)
@@ -242,14 +291,59 @@ pub struct ControlJoint {
     pub slides: bool,
 }
 
+impl super::UsdMeshPart {
+    /// The wheel, stick and anything carried on it disappear together.
+    /// Keep a pedestal lever, its index and the other panel controls visible
+    /// wherever they remain pickable. Legacy static sticks have no joints.
+    pub(crate) fn on_control_column(&self) -> bool {
+        use super::PartRole;
+        match self.role {
+            PartRole::CockpitControl if self.control_joints.is_empty() => true,
+            PartRole::CockpitControl | PartRole::DisplaySurface | PartRole::PanelLamp => self
+                .control_joints
+                .iter()
+                .any(|joint| matches!(joint.channel, ControlChannel::Pitch | ControlChannel::Roll)),
+            _ => false,
+        }
+    }
+}
+
 impl ControlJoint {
     fn matrix(&self, state: &AirframeArticulation) -> DMat4 {
         // With no feedback, leave the printed OFF sector in the aperture.
         // A lever setting does not tell us where a mechanism stopped.
         let value = match self.channel {
+            ControlChannel::PitchTrimTurns => state
+                .pitch_trim_wheel_rad
+                .filter(|x| x.is_finite())
+                .map_or_else(
+                    || self.channel.value(&state.cockpit),
+                    |angle| -angle / std::f64::consts::TAU,
+                ),
+            ControlChannel::PitchTrimPointer => state
+                .pitch_trim_indicator_norm
+                .filter(|x| x.is_finite())
+                .unwrap_or_else(|| self.channel.value(&state.cockpit))
+                .clamp(-1., 1.),
             ControlChannel::GearPosition => state.gear_pos_norm,
             ControlChannel::GearLegPosition(leg) => state.gear_leg_pos(leg),
             ControlChannel::FlapAngle => state.flap_deg,
+            ControlChannel::PanelContact(slot) => state
+                .electrical
+                .contact(slot)
+                .map_or(self.rest, |high| f64::from(u8::from(high))),
+            ControlChannel::FlapPanel(side) => state
+                .flap_panel_deg
+                .and_then(|pair| pair.get(side).copied())
+                .unwrap_or(state.flap_deg),
+            ControlChannel::FlapAngleTo(limit) => {
+                let indicated = state.flap_indicator_deg.unwrap_or(state.flap_deg);
+                if indicated.is_finite() {
+                    indicated.clamp(0., f64::from(limit))
+                } else {
+                    0.
+                }
+            }
             ControlChannel::SpeedBrake => state.speed_brake_norm,
             ControlChannel::Tailplane => state.tailplane_rad,
             ControlChannel::Reverser(i) => state.reverser_for(i),

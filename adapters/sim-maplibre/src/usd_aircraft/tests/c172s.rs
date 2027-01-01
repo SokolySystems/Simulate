@@ -2,7 +2,7 @@
 
 use glam::{DMat4, DVec3};
 use sim_core::{
-    AirframeArticulation, CockpitControls, FlapSelector,
+    AirframeArticulation, CockpitControls,
     analog::{Receiver, Sense},
 };
 use sim_indicate::analog::Input;
@@ -241,8 +241,6 @@ fn both_seats_and_the_engine_controls_follow_their_commands() -> Result<(), Test
                 yaw_norm: sign,
                 throttle_norm: [power, 0.],
                 mixture_norm: [1. - power, 0.],
-                trim_norm: [0., sign, 0.],
-                flap_selector: FlapSelector::Down,
                 ..CockpitControls::default()
             },
             ..AirframeArticulation::default()
@@ -273,7 +271,6 @@ fn both_seats_and_the_engine_controls_follow_their_commands() -> Result<(), Test
         for (suffix, expected) in [
             ("/throttle_left/Yoke", push * power * 0.062),
             ("/mixture_left/Red", push * (1. - power) * 0.062),
-            ("/TrimPointer/Selector", -UP * sign * 0.055),
         ] {
             let shift = pose(&asset, &art, suffix)?.transform_point3(DVec3::ZERO);
             assert!(
@@ -285,11 +282,49 @@ fn both_seats_and_the_engine_controls_follow_their_commands() -> Result<(), Test
     Ok(())
 }
 
+#[test]
+fn pedestal_pointer_wheel_and_tab_agree_on_nose_down() -> Result<(), TestError> {
+    // MM 27-31-00 Fig 204. At nose down the wheel crown rolls
+    // forward, the pointer climbs its inclined scale and the tab rises.
+    let slide = (UP + 0.182 * FORWARD).normalize();
+    for frame in [BuiltinAirframe::N642sp, BuiltinAirframe::N172sp] {
+        let asset = UsdAircraftAsset::builtin(frame)?;
+        for command in [-1., -0.25, 0., 0.25, 1.] {
+            let art = AirframeArticulation {
+                cockpit: CockpitControls {
+                    trim_norm: [0., command, 0.],
+                    ..CockpitControls::default()
+                },
+                trim_tab_rad: [0., command * 0.18, 0.],
+                ..AirframeArticulation::default()
+            };
+            for piece in ["Selector", "Carriage", "Tab"] {
+                let shift = pose(&asset, &art, &format!("/TrimPointer/{piece}"))?
+                    .transform_point3(DVec3::ZERO);
+                assert!(shift.abs_diff_eq(slide * command * 0.0275, 1e-6));
+                // Carriage and opening span 8.4 and 68.4 mm respectively.
+                assert!(shift.dot(UP).abs() + 0.0042 < 0.0342);
+            }
+            let crown = pose(&asset, &art, "/Trim/Yoke")?.transform_vector3(UP);
+            let stop = if command > 0. { 22. } else { 19. };
+            let phase = std::f64::consts::TAU * command * stop * 3. / 41.;
+            assert!((crown.dot(FORWARD) - phase.sin()).abs() < 1e-6);
+            assert!((crown.dot(UP) - phase.cos()).abs() < 1e-6);
+            let tab = pose(&asset, &art, "/Elevator/TrimTab/Surface")?;
+            let aft = tab.transform_vector3(-DVec3::Y);
+            assert!((aft.z - (command * 0.18).sin()).abs() < 0.002);
+        }
+    }
+    Ok(())
+}
+
 mod closeout;
 mod flaps;
 mod lettering;
 mod scoop;
 mod screens;
+mod switchgear;
+mod trim;
 
 #[test]
 fn struts_and_brakes_follow_their_wheel_centres_without_spinning() -> Result<(), TestError> {

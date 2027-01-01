@@ -1,0 +1,21 @@
+pick,y_mm,z_mm,host,source
+foot.0,-4178.096,493.489,shell,"0473 pitch, opposite side inferred"
+foot.1,-4216.774,491.427,shell,"0473 pitch, opposite side inferred"
+foot.2,-4253.037,489.404,shell,"0473 pitch, opposite side inferred"
+foot.3,-4291.381,488.11,shell,"0473 pitch, opposite side inferred"
+foot.4,-4328.68,486.289,shell,"0473 pitch, opposite side inferred"
+foot.5,-4365.833,484.43,shell,"0473 pitch, opposite side inferred"
+foot.6,-4403.367,482.228,shell,"0473 pitch, opposite side inferred"
+foot.7,-4439.769,480.288,shell,"0473 pitch, opposite side inferred"
+foot.8,-4477.691,477.59,shell,"0473 pitch, opposite side inferred"
+foot.9,-4516.57,474.37,shell,"0473 pitch, opposite side inferred"
+foot.10,-4557.109,470.806,shell,"0473 pitch, opposite side inferred"
+foot.11,-4600.221,465.785,shell,"0473 pitch, opposite side inferred"
+foot.12,-4649.842,459.075,shell,"0473 pitch, opposite side inferred"
+foot.13,-4696.807,450.953,shell,"0473 pitch, opposite side inferred"
+P.finB,-4420.8,477.9,Fin,0473 0448 0449
+S.finB,-4411.2,472.1,shell,0451 single ray and opposite side
+P.finBase,-4140.8,487,FinShoe,0473 0448 0449
+P.finC,-4141,368.4,FinShoe,0473 0448 0449
+S.finBase,-4146.5,485.3,FinShoe,0451 0453
+S.finC,-4149.3,376.2,FinShoe,0451 0453

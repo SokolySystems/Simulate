@@ -35,6 +35,7 @@ mod live_faces;
 mod node;
 mod panel_lamps;
 mod prim_binding;
+pub(crate) mod rain;
 mod shadow;
 mod skiway;
 mod sky;
@@ -181,6 +182,8 @@ pub(crate) struct AircraftSlotView<'a> {
     pub(crate) hide_cockpit_controls: bool,
     /// Whether the windshield pass is drawing the sweeping wiper itself.
     pub(crate) wipers_on_glass: bool,
+    /// Liquid rain retained by the exterior finish, zero to one.
+    pub(crate) rain: f32,
 }
 
 /// Transform pair placing a part into anchor ENU and clip space.
@@ -312,13 +315,14 @@ fn pack_instance(
     let uv_lamp_enu = asset
         .uv_flood_lamp_m()
         .map(|lamp| enu_from_aircraft.transform_point3(lamp));
-    let hide_controls = instance.ownship
-        && view.hide_cockpit_controls
-        && matches!(
-            role,
-            SlotCameraRole::CockpitInterior | SlotCameraRole::PilotEye
-        );
+    let inside = matches!(
+        role,
+        SlotCameraRole::CockpitInterior | SlotCameraRole::PilotEye
+    );
+    let hide_controls = inside && view.hide_cockpit_controls;
     let vertical = enu_from_aircraft.row(2).truncate();
+    let rain = rain::Coat::new(asset, instance, view.rain);
+    let reflections = draw_block::reflections(asset, inside, enu_from_aircraft);
     for part_draw in
         library.evaluate_instance_draws(asset_key, asset, instance, role, view.shutter_s)
     {
@@ -328,11 +332,7 @@ fn pack_instance(
         let own_cockpit = instance.ownship && role == SlotCameraRole::CockpitInterior;
         let wiper_on_glass =
             view.wipers_on_glass && own_cockpit && part.prim_path.contains("/Wipers/");
-        // A checklist clipped to the yoke goes with it.
-        let on_a_control = part.role == PartRole::CockpitControl
-            || (matches!(part.role, PartRole::DisplaySurface | PartRole::PanelLamp)
-                && !part.control_joints.is_empty());
-        if wiper_on_glass || (hide_controls && on_a_control) {
+        if wiper_on_glass || (hide_controls && part.on_control_column()) {
             continue;
         }
         let interior_shell = own_cockpit && is_shell_seen_from_inside(part);
@@ -351,6 +351,14 @@ fn pack_instance(
             },
             view,
         );
+        if let Some((field, frame)) = reflections
+            && let Some(col) = field.for_part(part_draw.part_index)
+        {
+            draw.uniform.display = frame.extend(2. + f32::from(col)).to_array();
+        }
+        #[cfg(feature = "survey-light")]
+        draw.survey_flash(instance.ownship, asset.survey_range_m);
+        rain.apply(&mut draw, part);
         draw.apply_instance(instance, part, vertical, part_draw.part_to_aircraft);
         packed.push((distance, draw));
     }

@@ -80,8 +80,7 @@ impl UsdAircraftAsset {
         let mut draws = Vec::with_capacity(self.parts.len());
         // Keep the unpowered lens visible by reflection alone. The electrical
         // controls scale emission from zero to the existing full-power levels.
-        let beacon_emissive = lamp_emission(articulation.lights.beacon_flash_norm, 2.70);
-        let land_emissive = lamp_emission(articulation.lights.landing_light_norm, 3.28);
+        let lamps = ExteriorLamps::new(articulation);
 
         for (part_index, part) in self.parts.iter().enumerate() {
             if !role_visible_to_camera(part.role, camera_role) {
@@ -112,8 +111,11 @@ impl UsdAircraftAsset {
                         false,
                     )
                 }
-                PartRole::BeaconLight => (part.material.opacity, beacon_emissive, false),
-                PartRole::LandingLight => (part.material.opacity, land_emissive, false),
+                _ if ExteriorLamps::powered(part) => (
+                    part.material.opacity,
+                    lamps.emission(part.role, &part.prim_path),
+                    false,
+                ),
                 PartRole::PanelLamp if panel_light.is_none() => (part.material.opacity, 0.0, false),
                 _ => (part.material.opacity, 1.0, false),
             };
@@ -133,13 +135,7 @@ impl UsdAircraftAsset {
                 opacity,
                 emissive_scale,
                 emissive_tint: panel_light.unwrap_or([1.0; 3]),
-                // Positive Y rotation moves the +X blade towards -Z in disc UV.
-                prop_phase_rad: if is_prop_disc && !part.prim_path.starts_with("/X500/") {
-                    let phase = joints::shaft_sign(part) as f32 * prop_vis.phase_rad;
-                    (-phase).rem_euclid(std::f32::consts::TAU)
-                } else {
-                    prop_vis.phase_rad
-                },
+                prop_phase_rad: disc_phase(part, is_prop_disc, prop_vis.phase_rad),
                 blade_pitch_rad: prop_vis.blade_angle_deg.to_radians(),
                 shutter_blur_rad: prop_vis.shutter_blur_angle_rad,
                 is_prop_disc,
@@ -154,5 +150,58 @@ fn lamp_emission(power: f64, peak: f32) -> f32 {
         peak * power.clamp(0.0, 1.0) as f32
     } else {
         0.0
+    }
+}
+
+/// The 172S skin shares materials between independent circuits. Resolve the few
+/// emissive parts only, after culling. The pulse envelopes have already been applied.
+// Positive Y rotation moves the +X blade towards -Z in disc UV.
+fn disc_phase(part: &super::UsdMeshPart, disc: bool, radians: f32) -> f32 {
+    if disc && !part.prim_path.starts_with("/X500/") {
+        (-joints::shaft_sign(part) as f32 * radians).rem_euclid(std::f32::consts::TAU)
+    } else {
+        radians
+    }
+}
+
+struct ExteriorLamps {
+    beacon: f32,
+    landing: f32,
+    taxi: f32,
+    navigation: [f32; 3],
+    strobes: [f32; 2],
+}
+
+impl ExteriorLamps {
+    fn powered(part: &super::UsdMeshPart) -> bool {
+        matches!(part.role, PartRole::BeaconLight | PartRole::LandingLight)
+            || (matches!(part.role, PartRole::Rudder | PartRole::CabinExterior)
+                && part.material.emissive_rgb != [0.; 3])
+    }
+
+    fn new(art: &AirframeArticulation) -> Self {
+        Self {
+            beacon: lamp_emission(art.lights.beacon_flash_norm, 2.70),
+            landing: lamp_emission(art.lights.landing_light_norm, 3.28),
+            taxi: lamp_emission(art.electrical.taxi_norm, 3.28),
+            navigation: art.electrical.navigation_norm.map(|v| lamp_emission(v, 1.)),
+            strobes: art.electrical.strobe_norm.map(|v| lamp_emission(v, 2.70)),
+        }
+    }
+
+    fn emission(&self, role: PartRole, path: &str) -> f32 {
+        let [port, starboard, white] = self.navigation;
+        let [left, right] = self.strobes;
+        match path {
+            "/C172/Airframe/StrobeLeft" => left,
+            "/C172/Airframe/StrobeRight" => right,
+            "/C172/Airframe/TaxiLight" => self.taxi,
+            "/C172/Airframe/NavLightLeft" => port,
+            "/C172/Airframe/NavLightRight" => starboard,
+            "/C172/ControlSurfaces/Rudder/Filament" => white,
+            _ if role == PartRole::BeaconLight => self.beacon,
+            _ if role == PartRole::LandingLight => self.landing,
+            _ => 1.,
+        }
     }
 }

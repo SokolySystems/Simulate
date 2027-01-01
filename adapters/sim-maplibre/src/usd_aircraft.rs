@@ -16,6 +16,7 @@ mod draws;
 mod export;
 mod finish;
 mod gear;
+pub(crate) mod gloss;
 mod joints;
 mod livery_compose;
 mod livery_loader;
@@ -27,6 +28,8 @@ mod resolver;
 mod roles;
 mod runtime_packs;
 mod skin;
+#[cfg(feature = "survey-light")]
+mod survey_light;
 mod suspension;
 #[cfg(test)]
 mod tests;
@@ -170,9 +173,35 @@ pub struct UsdAircraftAsset {
     live_screens: dials::LiveScreens,
     uv_flood_lamp_m: Option<DVec3>,
     enclosed_cabin: bool,
+    #[cfg(feature = "survey-light")]
+    pub(crate) survey_range_m: f32,
+    #[cfg(feature = "survey-light")]
+    pub(crate) survey_water: Option<f32>,
+    pub(crate) gloss: Option<gloss::Field>,
 }
 
 impl UsdAircraftAsset {
+    /// Reproduce a wet exterior on a survey copy even after the rain stops.
+    /// Live assets take their exposure from the slot weather instead.
+    #[cfg(feature = "survey-light")]
+    pub fn set_survey_water(&mut self, fraction: f32) {
+        self.survey_water = fraction.is_finite().then(|| fraction.clamp(0., 1.));
+    }
+
+    /// Equip this inspection copy with a coaxial camera flash.
+    ///
+    /// At the given range the pulse gives unit frontal exposure before
+    /// the material response. Only views of the survey aircraft use this light.
+    /// Zero turns it off. Assets loaded from an aircraft pack start dark.
+    #[cfg(feature = "survey-light")]
+    pub fn set_survey_flash_range_m(&mut self, range_m: f32) {
+        self.survey_range_m = if range_m.is_finite() {
+            range_m.clamp(0., 2.)
+        } else {
+            0.
+        };
+    }
+
     /// Decodes and composes an OpenUSD aircraft stage from in-memory `.usdc` or `.usda` bytes.
     pub fn from_usd_bytes(
         identifier: &str,
@@ -243,6 +272,11 @@ impl UsdAircraftAsset {
             live_screens: Default::default(),
             uv_flood_lamp_m: None,
             enclosed_cabin: false,
+            #[cfg(feature = "survey-light")]
+            survey_range_m: 0.0,
+            #[cfg(feature = "survey-light")]
+            survey_water: None,
+            gloss: None,
         }
     }
 

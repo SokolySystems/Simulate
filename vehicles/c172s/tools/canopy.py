@@ -1,6 +1,7 @@
 """Curved windscreen, sill and header, in the same metres as the 172S panel."""
 
 import numpy as np
+import arm_rest
 import coaming
 from surfaces import X, Y, Z, unit
 
@@ -56,8 +57,12 @@ def windscreen(inside, rims):
     edge = rims["sill"]
     up = unit(rims["sillTangent"] - edge)
     sill(inside, edge, up, unit(np.cross(up, np.gradient(edge, axis=0))))
+
+
+def outlets(inside):
+    """Draw both lower air outlets in a single fixture, independent of finish names."""
     copilot_outlet(inside)
-    outlet(inside, np.array([-.4726, .5396, .0735]), X - .24 * Y + .078 * Z)
+    outlet(inside, arm_rest.VENT, X - .24 * Y + .078 * Z)
 
 
 def valve_seat(part, center, axis):
@@ -98,26 +103,30 @@ def copilot_outlet(part):
 def outlet(part, center, facing):
     """Recessed directional eyeball air vent in a tapered molded surround."""
     axis = unit(facing)
-    # Turned satin-black retaining bezel with stepped inner groove.
-    part("AnodizedBlack").revolve(
-        center,
-        axis,
-        [
-            (-0.008, 0.0295),
-            (0.003, 0.0298),
-            (0.0065, 0.0285),
-            (0.0075, 0.0260),
-            (0.0072, 0.0235),
-            (0.0052, 0.0222),
-            (0.0010, 0.0218),
-            (-0.008, 0.0230),
-        ],
-        104,
-        True,
-    )
-    # 0398 shows the silver dished valve in the lower outlet. The upper
-    # one in 0404 has a projecting black sleeve and a smaller dark core.
-    part("HardRubber").bar(center - .002 * axis, center + .001 * axis, .022, 32)
-    part("Alloy").revolve(center, axis, [(.0005, .020), (.007, .0195), (.008, .018),
-                                         (.004, .011), (.003, .005)], 36)
-    part("Retainer").bar(center + .003 * axis, center + .009 * axis, .0045, 16)
+    # The retainer and cup share the same spherical centre. The outer
+    # skirt covers the edge of the pressing. The front bearing touches
+    # the port card on its flat annulus.
+    hub = center - .004*axis
+    part("AnodizedBlack","PortVentRing").revolve(center, axis, [
+        (-.0016,.0292), (.0007,.0299), (.0039,.0296), (.0065,.0285),
+        (.0075,.026), (.0072,.0235), (.0052,.0222), (.002,.0218),
+        (-.0016,.0224)], 64, True)
+    part("HardRubber","PortVentSeat").revolve(hub, axis, [
+        (-.0072,.0206), (-.001,.0213), (.001,.02148), (.0015,.02275),
+        (.0024,.0235), (.0024,.0218), (.0061,.0213),
+        (.0074,.0207), (.0072,.0192), (.0062,.01912), (.003,.01998),
+        (-.001,.0202), (-.0045,.01974), (-.0072,.0198)], 40, True)
+    # In 1831 the closed plate returns light almost along its axis.
+    # 1834 sees the same plate obliquely across the black bezel.
+    ball = unit(.737*X - .667*Y + .111*Z)
+    part("BootResin","PortVentBall").revolve(hub, ball, [
+        (-.011,.01617), (-.008,.01792), (-.004,.01922), (0.,.01965),
+        (.004,.01922), (.0075,.01813), (.00975,.01705), (.0103,.01664),
+        (.0101,.0163), (.009,.0161), (-.008,.0159), (-.011,.0156)],
+        40, True)
+    part("ShutPlate","PortVentPlate").revolve(hub, ball, [
+        (.0046,.01581), (.00872,.01584), (.0089,.01577), (.00867,.0151),
+        (.00796,.01486), (.00774,.012), (.00751,.006), (.00738,.00536),
+        (.00724,.00503)], 40)
+    part("SocketSteel","PortVentButton").revolve(hub, ball, [
+        (.00724,.00462), (.00815,.00456), (.00834,.00403), (.00832,.00358)], 20)

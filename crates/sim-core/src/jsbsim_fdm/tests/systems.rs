@@ -159,3 +159,58 @@ fn lid_follows_limited_command_and_sources_exclude_the_repeater() {
     assert!(!SystemControls::cold_and_dark().auxiliary.battery);
     assert_eq!(crate::EngineReadout::default().sources, Default::default());
 }
+
+#[test]
+fn the_c172_starter_is_a_command_and_the_beacon_is_on_the_master_bus() {
+    let mut plane = c172(0.);
+    let mut system = SystemControls {
+        starter: true,
+        landing_light: true,
+        ..SystemControls::cold_and_dark()
+    };
+    plane.set_system_controls(system);
+    run(&mut plane, 2, cruise());
+    let off = plane.articulation();
+    assert!(!off.starter_engaged);
+    assert_eq!(off.lights.beacon_flash_norm, 0.);
+    assert_eq!(off.lights.landing_light_norm, 0.);
+    system.auxiliary.throw_master(true, false);
+    plane.set_system_controls(system);
+    run(&mut plane, 2, cruise());
+    assert!(plane.articulation().starter_engaged);
+    system.starter = false;
+    plane.set_system_controls(system);
+    run(&mut plane, 2, cruise());
+    let on = plane.articulation();
+    assert!(!on.starter_engaged);
+    assert!(on.lights.beacon_flash_norm > 0.);
+    assert!(on.lights.landing_light_norm > 0.);
+}
+
+#[test]
+fn an_unpowered_c172_flap_handle_moves_without_backdriving_the_jack() {
+    let mut plane = c172(0.);
+    let mut system = SystemControls {
+        flaps_norm: 1.,
+        ..SystemControls::running_defaults()
+    };
+    plane.set_system_controls(system);
+    run(&mut plane, 120, cruise());
+    let stopped = plane.articulation().flap_deg;
+    assert!((stopped - 5.).abs() < 1e-6, "{stopped}");
+    system.auxiliary.throw_master(false, false);
+    system.flaps_norm = 0.;
+    plane.set_system_controls(system);
+    run(&mut plane, 72, cruise());
+    let held = plane.articulation();
+    assert_eq!(held.cockpit.flap_handle_norm, 0.);
+    assert_eq!(held.flap_deg, stopped);
+    let save = plane.snapshot();
+    system.auxiliary.throw_master(true, false);
+    plane.set_system_controls(system);
+    run(&mut plane, 6, cruise());
+    assert!((plane.articulation().flap_deg - (stopped - 0.25)).abs() < 1e-6);
+    plane.restore(&save);
+    run(&mut plane, 12, cruise());
+    assert_eq!(plane.articulation().flap_deg, stopped);
+}

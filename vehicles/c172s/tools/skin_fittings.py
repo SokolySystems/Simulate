@@ -45,21 +45,24 @@ def aerials(assembly):
     part("WhitePaint", "BeaconFoot").revolve(
         p, Z, [(-.057, .019), (-.044, .030), (-.036, .032)], 32, seated=True
     )
-    # Smoked upper ferrule and thin lower retaining band around the
-    # clear lens. The light channel owns only the lens between them.
-    hw("HardRubber", "BeaconFerrule").revolve(
-        p, Z, [(-.015, .032), (-.010, .0345), (-.005, .034), (-.001, .030)], 92, seated=True
+    # 0448/0452. The clear cylindrical lens has a thin dark ferrule,
+    # a rolled retaining band and separate socket. The unlit housing
+    # is neutral. The cap leaves the height set by the beacon itself.
+    hw("LensRing", "BeaconFerrule").revolve(
+        p, Z, [(-.006, .0323), (-.0048, .0347), (.0002, .034),
+               (.0015, .032), (.0027, .026), (.0033,.014)], 64, seated=True
     )
-    hw("BrakeSteel", "BeaconRing").revolve(
-        p, Z, [(-.039, .034), (-.035, .0347), (-.033, .033)], 92, seated=True
+    hw("RecessSteel", "BeaconRing").revolve(
+        p, Z, [(-.039, .034), (-.035, .0347), (-.032, .0338)], 64, seated=True
     )
-    hw("Chrome", "BeaconSocket").revolve(
-        p, Z, [(-.036,.025),(-.031,.026),(-.029,.014)],20)
-    assembly.group("Airframe", "beacon_light")("LensClear", "BeaconCore").revolve(
-        p, Z, [(-.030,.012),(-.026,.020),(-.016,.020),(-.012,.009)],20)
-    assembly.group("Airframe", "cabin_glass")("CoverGlass", "BeaconLight").revolve(
-        p, Z, [(-0.04, 0.030), (-0.032, 0.034), (-0.013, 0.034), (-0.005, 0.031), (0, 0.017)], 92, seated=True
-    )
+    hw("DullAlloy", "BeaconSocket").revolve(
+        p, Z, [(-.036,.028),(-.031,.031),(-.028,.030),(-.027,.027)],40)
+    assembly.group("Airframe", "beacon_light")("BeaconEmitter", "BeaconCore").revolve(
+        p, Z, [(-.030,.021),(-.026,.026),(-.014,.026),(-.012,.028),
+               (-.010,.027),(-.009,.026),(-.006,.025)],40)
+    lens = assembly.group("Airframe", "cabin_glass")("SmokeGlass", "BeaconLight")
+    lens.revolve(p, Z, [(-.035,.033),(-.031,.034),(-.018,.0347),
+                        (-.015,.0343),(-.014,.0347),(-.007,.034),(-.004,.032)],64,seated=True)
 
 
 def supports(assembly, side, hand, wing):
@@ -918,136 +921,6 @@ def clevis_seat(hw, moving, p, q, station):
             bond.sweep(braid, .00054, Z, 5)
         moving("HardRubber", "PinEnd").bar(q+.014*ax-.002*Y+.0025*Z,
                                             q+.014*ax-.007*Y, .0017, 8)
-
-
-def tail_root_covers(assembly):
-    """Seat the forward rubber and upper fairings on the finished weld (MM 55-10-00)."""
-    meshes = assembly.meshes
-    cone = meshes["Airframe/TailCone"]
-    plane = meshes["Airframe/Stabilizer"]
-    fin = Cast(meshes["Airframe/Fin"])
-    hw = assembly.group("Airframe/TailServices", "cabin_exterior")
-    # Use the shared rim, including the lower tangent, rather than the
-    # full section of an arbitrary rib projected across the tapered cone.
-    def vertices(mesh):
-        return set(map(tuple, np.vstack(mesh.points).round(6)))
-
-    rim = np.array(sorted(vertices(plane) & vertices(cone)))
-    fixed = Cast(plane, 2)
-    wall = Cast(cone)
-    for side in (-1, 1):
-        section = rim[side*rim[:, 0] > 0]
-        nose = section[section[:, 1] > -4.18]
-        angle = np.arctan2(nose[:, 2]-.308, nose[:, 1]+4.22)
-        nose = nose[np.argsort(angle)]
-        distance = np.r_[0, np.cumsum(np.linalg.norm(np.diff(nose, axis=0), axis=1))]
-        # Sample both flanks from the actual tangent. Keep the spacing
-        # tight through the bend and let it grow on the straight returns.
-        tip = distance[nose[:, 1].argmax()]
-        t = np.linspace(0, 1, 25)
-        t = t*(.36+.64*t)
-        stations = tip + np.r_[-tip*t[:0:-1], (distance[-1]-tip)*t]
-        path = np.stack([np.interp(stations, distance, q) for q in nose.T], 1)
-        # 0469. A broad bedding strip sits against the cone.
-        # The white rolled hem on its outboard edge is much narrower.
-        weight = _nose_weight(path[:, 1])
-        wear = .00018*np.sin(stations*188)+.00011*np.sin(stations*117)
-        rubber = .0035 + (.0068+wear)*weight
-        # Broad weathered bedding on the cone, with a slim outboard flange.
-        gasket = path + (.0012+.0011*weight[:,None])*side*X
-        hw("DoorSeal", "RootGasket").sweep(gasket, rubber, X, 9)
-        hw("WhitePaint", "RootFlange").sweep(path + (.0052+.0078*weight[:,None])*side*X, .00066, X, 6)
-        dorsal_saddle(hw, side, section, fixed, wall, fin)
-
-
-def _nose_weight(y):
-    return np.clip((y+4.18)/.105, 0., 1.)
-
-
-def dorsal_saddle(hw, side, section, fixed, wall, fin):
-    """Fold the two bolted fairings over the cone onto the exposed upper skin."""
-    upper = section[section[:, 2] > .322]
-    ys, widths = upper[upper[:, 1].argsort(), :2].T[::-1]
-    # One straight sheared edge. Following the width of each cross
-    # section individually put scallops in the foot of the fairing.
-    ends = [-4.716, -4.134]
-    land = np.maximum(.098, abs(np.interp(ends, ys, widths)) + .026)
-    # Wider toe at the front. The lower drive in 0469 and 0450 is
-    # on the return radius, 185 mm from the aircraft centre plane.
-    land += [-.006, .027]
-    rows = []
-    for y in np.linspace(-4.134, -4.716, 30):
-        # Carry the lip past the narrowing cone onto the inboard rib.
-        x = np.interp(y, ends, land)
-        foot = fixed.point((side*x, y), 1)
-        edge = []
-        # The forward return is lower at the starboard post in 0453.
-        height = .500 - .002*np.clip((y+4.48)/.25,0,1)
-        if side < 0:
-            # In 0473 the exposed top edge stays below the dorsal
-            # fasteners. Match its slope all the way to the bearing.
-            t = np.clip((-y-4.134)/.582, 0, 1)
-            height -= .035*t + .008*t**6
-        for z in np.linspace(height, foot[2]+.0013, 24):
-            width = 0
-            for skin in (fin, wall):
-                try:
-                    width = max(width, side*skin.point((y, z), side)[0])
-                except ValueError:
-                    pass  # Above the cone or below the fin.
-            edge.append([max(.029, width) + .0018, y, z])
-        edge = np.array(edge)
-        # Roll the last few millimetres outboard into a flat return.
-        edge[-1, 0] = x
-        roll = np.clip((y+4.46)/.30, 0, 1)
-        edge[-3, 0] = max(edge[-3, 0], x-.025-.014*(1-roll))
-        edge[-2, 0] = max(edge[-2, 0], x-.013-.008*(1-roll))
-        for _ in range(4):
-            mid = edge[1:-1, 0]
-            mid[:] = np.maximum(mid, (edge[:-2, 0]+2*mid+edge[2:, 0])*.25)
-        edge = np.vstack((edge, [x+.007, y, foot[2]+.0008]))
-        rows.append(edge*[side, 1, 1])
-    # The bolted top edge continues past the stabilizer to the lower
-    # clevis. 0450 shows its rolled corner. Carry the last run on a
-    # common tangent even where the cone turns in under the bracket.
-    for u in (.50, .83, 1.):
-        edge = rows[29].copy()
-        edge[:, 1] -= .040*u
-        # The heel turns away from the moving shoe, leaving the
-        # articulation below it free at both stops.
-        edge[-6:, 1] += u*np.linspace(0, .016, 6)**2/.016
-        edge[:, 2] += .003*u*np.linspace(0, 1, len(edge))
-        edge[-5:, 0] -= side*.012*u
-        rows.append(edge)
-    q = np.array(rows)
-    for edge in q[20:]:
-        z = edge[:, 2]
-        edge[:, 0] = side*np.maximum(side*edge[:, 0], .063+.013*np.clip((.452-z)/.075,0,1)**2)
-    for _ in range(9):
-        a = q[19:-1, :, 0]
-        a[:] = side*np.maximum(side*a, side*(q[18:-2, :, 0]+q[20:, :, 0])*.5)
-        a = q[19:, 1:-1, 0]
-        a[:] = side*np.maximum(side*a, side*(q[19:, :-2, 0]+q[19:, 2:, 0])*.5)
-    if side < 0:
-        # 0469 sees the rounded nose of this lap nearly end-on.
-        # 0473 constrains the setback between the two corner screws.
-        from skin_shoulder import ease
-        z = q[0, :, 2]
-        q[0, :, 1] -= .0065 * ease((.491 - z) / .045) * ease((z - .369) / .038)
-    grid(hw("Enamel", "FinShoe"), q[:18], side > 0)
-    grid(hw("Enamel", "Saddle"), q[17:], side > 0)
-    hw("Seam", "ShoeSeam").sweep(q[:, 0], .0011, X, 6)
-    hw("DoorSeal", "SaddleSeat").sweep(q[:, -1]-.00055*Z, .00072, Z, 5)
-    hw("LapEdge", "ShoeSeamEdge").sweep(q[0], .0012, Y, 6)
-    hw("Enamel", "ShoeFold").sweep(q[0]-.002*Y, .0015, Y, 6)
-    # No centre screw through the cut on the port fairing in 0473.
-    for p in q[0, [2, 22]]:
-        stud(hw("Fasteners", "ShoeBolts"), p, side*X, .005)
-    for p in q[2:30:6, 1]:
-        stud(hw("Fasteners", "SaddleScrews"), p, side*X, .004)
-    for p in q[4:30:6, -2]:
-        stud(hw("Fasteners", "SaddleScrews"), p, Z, .0037)
-    stud(hw("Oxide", "SaddleScrewsDark"), q[-1, -3], side*X, .0054)
 
 
 def root_sheet(moving, skin, pressed, side):

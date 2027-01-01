@@ -13,6 +13,9 @@ from airframe_map import map_point
 import wing_data as wd
 import wing_rows
 import wing_survey as survey
+import check_tail_seats
+import check_engine_bay
+import check_tab_channel
 from stations import STRUT_X, TIE_X, TIE_Y
 from check_gear import check_suspension
 from check_canopy import front_survey, intersections
@@ -94,7 +97,11 @@ def collect(stage, keys):
         for p in stage.Traverse() if p.IsA(UsdGeom.Mesh)
     )
     print(f"whole aircraft {triangles} triangles")
-    check(triangles <= 1_500_000, "over whole-aircraft triangle budget")
+    # The native analog instrument pack tessellates its round faces at
+    # load time. Reserve their observed cost here. The Rust bake checks
+    # the actual count on both assembled aircraft.
+    reserve = 17_000 if Path(stage.GetRootLayer().identifier).name=="n172sp.usda" else 500
+    check(triangles+reserve <= 1_500_000, "over whole-aircraft triangle budget including dials")
     # Stitch the three movable leaves into the same geometric tests as the
     # fixed shell. Keep the leaf keys for the hardware contact probes.
     for name in ("CabinGlass", "CabinStripe", "DoorRebates"):
@@ -181,7 +188,7 @@ def topology(meshes):
     closed(meshes, WING + " WingServices/RootNose", ("wing",))
     for name in ("GuideBlade","GuideCheek","GuideFlange"):
         closed(meshes,"WingServices/"+name)
-    closed(meshes, HUB + "Spinner " + HUB + "SocketReturn")
+    closed(meshes, HUB + "Spinner " + HUB + "SocketReturn " + HUB + "SpinnerSeal")
     closed(meshes, HUB + "PropellerBlades " + HUB + "PropellerSafetyTips")
     for key in meshes:
         if key.endswith("/Surface") or key in (
@@ -240,7 +247,20 @@ def dimensions(stage, meshes):
     ]:
         dim(name + " projected chord", chord, np.ptp(survey.surface(x,[0,1,-1])[:,1])/wd.INCH)
     dim("wheelbase", axles[0][1] - 0.5 * (axles[1][1] + axles[2][1]), 65)
-    dim("propeller", np.ptp(meshes[HUB + "PropellerSafetyTips"][:, :, 0]), 76)
+    # Diameter along the solid blades, independent of their clocking.
+    hub = stage.GetPrimAtPath("/C172/Powerplant/PropellerHub")
+    disc = stage.GetPrimAtPath("/C172/Powerplant/PropellerDiscMount")
+    poses = UsdGeom.XformCache()
+    a,b = [np.array(poses.GetLocalToWorldTransform(h)) for h in (hub,disc)]
+    yaw = np.deg2rad(1.18)
+    across = np.array([np.cos(yaw), -np.sin(yaw)*np.cos(np.deg2rad(1.31)),
+                       np.sin(yaw)*np.sin(np.deg2rad(1.31))])
+    clock = np.degrees(np.arccos(np.clip(a[0,:3]@across,-1,1)))
+    photo = stage.GetDefaultPrim().GetAttribute("sim:tail").Get()=="N642SP"
+    check(abs(clock-(32.66 if photo else 0))<.0001 and a[0,2]>=0,"propeller rest orientation")
+    check(np.max(np.abs(a[:3]-b[:3]))<1.e-8,"propeller disc clocking")
+    check(np.linalg.norm(np.cross((a-b)[3,:3],a[1,:3]))<1.e-8,"propeller disc eccentric")
+    dim("propeller", np.ptp(meshes[HUB + "PropellerSafetyTips"] @ a[0,:3]), 76)
     check(abs(panel[:, 1].max() - survey.surface(.6, 0.)[1]) < 1e-6, "wing datum")
     # 0448 / 0452 triangulate the flexible upper discharge wick aft
     # of the glass in level body coordinates. The POH parked projection
@@ -398,8 +418,8 @@ def contacts(m, survey):
     x, y = wing_rows.spec.pitot_xy
     footprint([x + .010, y - .015, 1], -Z, "HighWingTrim", "WingHardware/DoorSeal")
     footprint([0, -5.113, 0], Z, "Fin", "BeaconFoot")
-    footprint([0, 1.79, 0.055], Y, "NoseBowl/WhitePaint", HUB + "DriveFlange")
-    footprint([0.036, 2.40, 0.055], -Y, HUB + "Spinner", HUB + "DriveFlange")
+    # The drive passes through a clear aperture, measured in check_engine_bay.
+    footprint([0.036, 2.40, 0.055], -Y, HUB + "SpinnerSeal", HUB + "DriveFlange")
     print(
         "doors, steps, fuel caps, tip mounts, tie-downs, pitot, struts, legs, screws, beacon and spinner seated"
     )
@@ -548,6 +568,21 @@ def check_post(m, pivot, axis):
             mask[y0:y1,x0:x1] |= (first >= 0) & (second >= 0) & (first+second <= 1)
         return mask
 
+    # The mass balance sweeps sideways past the VOR boots. Include
+    # caps and exposed fasteners in this separate upper-joint test.
+    upper = np.vstack([f for k,f in m.items() if k.startswith(("Fin","Vor","TailServices/",
+                       "AntennaHardware/","Rivets/Tail","Beacon"))])
+    horn = np.vstack([f for k,f in m.items() if k.startswith("Rudder/")])
+    upper = upper[(upper[:,:,2].max(1)>1.62) & (upper[:,:,1].min(1)<-5.05)]
+    horn = horn[(horn[:,:,2].max(1)>1.62) & (horn[:,:,1].min(1)<-5.05)]
+    check(len(upper)>0 and len(horn)>0,"missing rudder balance")
+    v = horn-pivot
+    for angle in np.linspace(-17-44/60,17+44/60,41):
+        co,si = np.cos(np.radians(angle)),np.sin(np.radians(angle))
+        moved = pivot+co*v+si*np.cross(axis,v)+(1-co)*(v@axis)[:,:,None]*axis
+        clear(upper, moved, f"rudder balance {angle:.2f} deg")
+    print("Rudder balance and VOR hardware clear, 41 positions")
+
     base = coverage(fixed)
     v = moving-pivot
     for angle in np.linspace(-17-44/60,17+44/60,7):
@@ -571,7 +606,8 @@ def flap_slide(stage,path):
         for i in (0,1):
             def read(key):
                 return child.GetAttribute(f"sim:control{i}:"+key).Get()
-            check(read("channel")=="flap_angle" and read("rest")==0,path+" neutral flap")
+            channel = "flap_left_angle" if path.endswith("/FlapLeft") else "flap_right_angle"
+            check(read("channel")==channel and read("rest")==0,path+" neutral flap")
             check(read("slides")==(i==0),path+" slide before rotation")
             axis = np.asarray(read("axis"))
             delta = axis/np.linalg.norm(axis)*read("perUnit")
@@ -708,13 +744,16 @@ def main(package):
         meshes = collect(stage, keys)
         lettering(meshes, usd / (tail + "_livery.json"))
         topology(meshes)
+        check_tail_seats.verify(stage)
         dimensions(stage, meshes)
         check_suspension(stage, package)
         planform(meshes)
         contacts(meshes, front_survey(stage))
+        check_engine_bay.verify(stage,meshes)
         lining(stage, meshes)
         gaps(meshes)
         motion(stage, meshes)
+        check_tab_channel.verify(stage, meshes, clear)
 
 
 if __name__ == "__main__":

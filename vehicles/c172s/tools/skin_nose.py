@@ -386,11 +386,19 @@ def inlet(part, side):
             height -= .0058 if side < 0 else .0118
         seam = [skin_roll.split(r, height, inner) for r in rings[int(inner):]]
         part("LapEdge", "DuctJoint").sweep(seam, radius, Z, 6)
+    # The return stops just behind the rolled lip. Separate tunnel
+    # walls down to each cylinder would run through the ring gear.
     back = rings[-1].copy()
-    back[:, 1] = 1.767
-    grid(part("Baffle"), [rings[-1], back], side < 0, True)
-    part("HardRubber").cap(back[::side])
-    cylinder_bank(part, side)
+    out = np.clip((np.abs(back[:,0])-.188)/.095,0,1)
+    back[:,1] -= .00085+.005*out
+    back[:,0] += side*(.0022+.0026*out)
+    back[:,2] += (back[:,2]-.053)*.025
+    strip = part("Baffle")
+    # Preserve indices through the subsequent outer-mould fairing.
+    if side < 0:
+        strip.lip_edges = []
+    strip.lip_edges.append((len(strip.points),len(back)))
+    grid(strip, [rings[-1], back], side < 0, True)
     for ring, rake in ((1, 0.15), (3, 0.19), (5, 0.18)):
         # The three fasteners straddle the split, on its raised edge.
         # Follow the throat between stations so the heads stay seated.
@@ -407,88 +415,6 @@ def inlet(part, side):
         p = p + along * unit(tangent) + (up + dz) * Z
         stud(part("Fasteners"), p, unit(side * X + rake * Y), 0.0049)
     return rings[0]
-
-
-def cylinder_bank(part, side):
-    """Folded shield with a separate lower return and a recessed fin bank."""
-    x0, x1, front, top = ((0.204, 0.354, 1.893, 0.030) if side < 0
-                          else (0.282, 0.353, 1.888, 0.055))
-    plate = part("Shield")
-    span = x1 - x0
-    p = np.array([side * (x0 + x1) / 2, front, top])
-    plate.box(p - 0.054 * Z, (span, 0.004, 0.108), 0.003, 3)
-    plate.box(p - 0.006 * Y, (span, 0.015, 0.002), 0.00070, 1)
-    if side < 0:
-        # The return in 0437 steps behind the face at the first head.
-        plate.box((-.190, 1.886, -.020), (.029, .002, .105), .003, 3)
-        plate.box((-.204, 1.890, -.020), (.002, .009, .105))
-        part("Baffle", "Fold").bar((-.179,1.858,.001),(-.179,1.898,.001),.0084,12)
-        part("OldZinc", "UnionNut").bar((-.179,1.896,.001),(-.179,1.900,.001),.0058,6)
-        # Rivet line along the folded edge and vertical joint in 0437.
-        first = np.array(bowl_seat(side, "shieldTop", "shield"))
-        pitch = np.array(bowl_seat(side, "shieldPitch", "shield"))
-        for i in range(6):
-            x, z = first + i * pitch
-            stud(part("Rivet", "ShieldButtons"), [-x, front + .002, z], Y, .0018)
-        # Lower return steps inward towards the harness. The vertical
-        # joint on its outboard edge catches the light in 0437.
-        plate.box((-.224, front + .0038, -.051), (.050, .004, .058), .002, 2)
-        part("Baffle", "Fold").box((-.224, front + .0059, -.022), (.049, .0006, .0016))
-        part("Baffle", "Fold").box((-.249, front + .0059, -.048), (.0016, .0006, .052))
-        for name, depth in (("shieldUpper", .002), ("shieldLower", .0058)):
-            x, z = bowl_seat(side, name, "shield")
-            stud(part("Fasteners"), np.array([-x, front + depth, z]), Y, 0.005)
-        # The lower line turns down just inside the shield. Two short
-        # metal collars stand out against the hose in the port opening.
-        path = np.array([[-.161, 1.862, -.053], [-.152, 1.849, -.034],
-                         [-.151, 1.845, -.013], [-.155, 1.842, .011],
-                         [-.165, 1.835, .025], [-.188, 1.821, .029]])
-        part("HardRubber", "ReturnLine").sweep(path, .010, Y, 14)
-        for a, b in ((0, 1), (2, 3)):
-            u, v = path[[a, b]]
-            part("Brushed", "LineFerrules").bar(.75*u + .25*v, .4*u + .6*v, .0116, 14)
-    else:
-        # The inboard tab ends above the alternator in 0440. The belt
-        # passes behind the turned rim and stays clear of the drive nut.
-        plate.box((.257, front-.002, .041), (.057,.002,.030), .006, 3)
-        stud(part("Fasteners"), np.array([.291, front+.002, .023]), Y, .004)
-        hub = np.array([.189, 1.862, -.058])
-        part("Heat").bar(hub-.052*Y, hub, .030, 28)
-        part("HardRubber","DriveBelt").bar(hub-.013*Y,hub-.002*Y,.034,20)
-        part("BareAlloy","DriveLip").revolve(hub,Y,[
-            (-.003,.030),(-.002,.035),(.001,.034),(.001,.025),(-.003,.024)],20,True)
-        part("LipAlloy","UnionNut").bar(hub,hub+.007*Y,.010,6)
-        part("DullAlloy","Stay").bar(hub+.03*Z, (.289,1.853,.021), .009, 10)
-    # Thin folded inboard end and the dark joint against the cylinder.
-    # The front face remains behind the screws on the shield in 0437.
-    tab = part("Baffle", "DuctReturn")
-    tab.box(p-.053*Z-side*(span/2-.001)*X-.013*Y,
-            (.0018,.026,.103))
-    tab.box(p-.103*Z-.008*Y, (span,.017,.002))
-    # Keep the ribs and backing together at the depth recovered from
-    # the two opposed views through the lips (0437 and 0440).
-    cooler = np.array([side * .263 - .0015, 1.7721, .089])
-    part("Oxide").box(cooler, (.172, .028, .146), .012)
-    # Parallel fins visible above the folded baffle in the port inlet.
-    for i in range(26):
-        x = side * (-.063 + i * .0051)
-        bank = part("WellShadow", "CoolingFinsInner" if i < 12 else "CoolingFins")
-        bank.box(
-            cooler + [x, .019, -.004], (.0019, .019, .139), .0006, 1
-        )
-    lead = np.array([[.203, 1.842, -.052], [.186, 1.85, -.028],
-                     [.193, 1.85, .025], [.199, 1.847, .079], [.194, 1.783, .14]])
-    lead[:, 0] *= side
-    part("HardRubber", "Harness").sweep(lead, .006, X, 9)
-    part("WellShadow", "Hose").sweep(lead + [.012 * side, -.012, .013], .009, X, 10)
-    for a, b in zip(lead, lead[1:]):
-        for f in (.2, .5, .8):
-            p = a + f * (b - a)
-            part("ReturnPrimer", "HarnessWrap").bar(p, p + .003 * unit(b - a), .007, 7)
-    tube = np.array([0.151 * side, 1.835, 0.131])
-    part("WellShadow", "CrossPipe").bar(tube, tube + side * 0.204 * X, 0.009, 16)
-    for x in (0.183, 0.250):
-        part("ReturnPrimer", "Clips").bar(tube + side * (x - 0.151) * X, tube + side * (x - 0.145) * X, 0.012, 16)
 
 
 def induction(part):
@@ -643,6 +569,19 @@ def bowl(assembly):
     end = sections[-1]
     grid(part("WhitePaint"), sections, True, True)
     holes = [inlet(part, s) for s in (-1, 1)] + [induction(part)]
+    # The drive passes through a real opening in the front cowl.
+    # Keep a shoulder between the air seal and each rolled lip.
+    from skin_cooling import basis,installed
+    t = np.arange(64)*2*np.pi/64
+    axis = basis()[:,1]
+    opening = installed(np.stack([103*np.cos(t),0*t,103*np.sin(t)],1))
+    for _ in range(5):
+        x,y,z = opening.T
+        opening += np.outer((face_y(x,z)-y)/axis[1],axis)
+    holes.append(opening)
+    strip = part("Baffle")
+    strip.lip_edges.append((len(strip.points),len(opening)))
+    grid(strip,[opening,opening-.012*axis],True,True)
     patch(part("WhitePaint"), end, holes, (0, 2), True,
           lambda x, z: (x, face_y(x, z), z), 0.016, chart_scale=4)
     front = Cast(part("WhitePaint"), 1)
@@ -787,7 +726,7 @@ def seat_heel(section, span, side):
     section[:, 2] += side * .0095 * depth * aft * lower
 
 
-def spinner_shell(cone, socket, profile):
+def spinner_shell(cone, socket, seal, profile):
     """Rolled sockets in the spinner follow the skew of the two blade roots in 0437."""
     c, s = circle(96)
     direction = np.outer(c, X) - np.outer(s, Z)
@@ -812,12 +751,18 @@ def spinner_shell(cone, socket, profile):
                                chart[-1, :0:-1], chart[:0:-1, 0]))
         patch(cone, perimeter, (), (1, 2), sign < 0, flank, .010)
         back = rim.copy()
-        back[:, 0] = sign * .074
+        back[:, 0] = sign * .075
         grid(socket, [rim, back], reverse=True)
-        patch(socket, back, axes=(1, 2), flip=sign < 0)
-        rear.extend([chart[0, 0], rim[0], back[0], back[-1], rim[-1]])
+        edge = np.linspace(back[0], back[-1], 8)
+        patch(seal, np.vstack([back, edge[-2:0:-1]]), axes=(1, 2), flip=sign < 0)
+        rear.extend([chart[0, 0], rim[0], *edge, rim[-1]])
         rear.extend(body[0, start + 14:start + 34])
-    patch(cone, rear, axes=(0, 2))
+    # The game hides the empty spinner cavity. Group the two root stops
+    # and the central closure separately from the visible turned lip.
+    # The detailed inspection hub replaces just these faces and DriveFlange.
+    aperture = direction * .0738 + profile[0, 0] * Y
+    patch(cone, rear, [aperture], axes=(0, 2))
+    patch(seal, aperture, axes=(0, 2))
 
 
 def accessories(assembly):
@@ -860,7 +805,7 @@ def accessories(assembly):
         lip[:, 2] -= 0.0009 + 0.002 * (1.183 - rim[:, 1]) / .050
         grid(hw("Enamel"), [rim, lip], False, True)
     spinner = assembly.group("Powerplant/PropellerHub", "propeller_spinner")
-    spinner("Heat", "DriveFlange").bar(-0.062 * Y, .016 * Y, 0.076, 20)
+    spinner("Heat", "DriveFlange").bar(-0.0812 * Y, .016 * Y, 0.076, 20)
     cone = spinner("WhitePaint", "Spinner")
     # Finished meridian, mm in the spinner frame, with the aft lap at +8.
     # 0436/0437 nose and tangents, 0457 flanks, 0440 port of the socket.
@@ -876,7 +821,8 @@ def accessories(assembly):
     # Fair the small blunt nose independently of the formed fold at
     # the backplate. Preserve the measured length and end diameter.
     stations = np.vstack([stations[:19], fair_rim(stations[19:])])
-    spinner_shell(cone, spinner("HardRubber", "SocketReturn"), stations)
+    spinner_shell(cone, spinner("HardRubber", "SocketReturn"),
+                  spinner("HardRubber", "SpinnerSeal"), stations)
     spinner("DoorSeal", "Backplate").revolve(
         np.zeros(3), Y, [(-.019, .076), (-.019, .139), (-.0123, .139), (-.0123, .076)], 64, True
     )
@@ -920,7 +866,7 @@ def accessories(assembly):
     # 0437, 0457. The lip ends at the blade heel, ahead of the
     # mounting disc. Move the scallop and tongue with the backplate.
     # Keep the centre on the thrust axis through the entire revolution.
-    for name in ("Spinner","SocketReturn","Filler","Fasteners","Backplate"):
+    for name in ("Spinner","SocketReturn","SpinnerSeal","Filler","Fasteners","Backplate"):
         mesh = assembly.meshes["Powerplant/PropellerHub/"+name]
         for row in mesh.points:
             row[:,1] += .020

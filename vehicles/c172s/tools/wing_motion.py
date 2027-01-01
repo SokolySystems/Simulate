@@ -180,7 +180,7 @@ def roller(x,j):
 
 
 def travel(x,p,t):
-    """World-space path under the two existing flap_angle transforms."""
+    """World-space path under the two flap transforms on this side."""
     a = foil.mount('FlapRight' if x>0 else 'FlapLeft')[1]
     v = p-foil.pin(x,True)
     angle = np.deg2rad(30*t)
@@ -367,6 +367,7 @@ def schedule(assembly):
         a = foil.mount(mount)[1]
         rotation = np.array(Gf.Matrix3d(Gf.Rotation(Gf.Vec3d.XAxis(),Gf.Vec3d(*a))))
         stroke = np.array(wd.flap.travel_m) @ rotation.T
-        joints = (('flap_angle',np.zeros(3),unit(stroke),np.linalg.norm(stroke)/30,True),
-                  ('flap_angle',np.zeros(3),X,np.pi/180,False))
+        channel = 'flap_left_angle' if mount == 'FlapLeft' else 'flap_right_angle'
+        joints = ((channel,np.zeros(3),unit(stroke),np.linalg.norm(stroke)/30,True),
+                  (channel,np.zeros(3),X,np.pi/180,False))
         assembly.metadata[path] = mat,'cabin_exterior',joints,label

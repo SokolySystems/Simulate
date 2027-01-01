@@ -12,6 +12,9 @@ pub(crate) struct ControlsFile {
     pub(crate) carriers: Vec<CarrierSpec>,
     #[serde(default)]
     pub(crate) controls: Vec<ControlSpec>,
+    /// Alternative hardware fitted by a systems installation, selected by panel and id.
+    #[serde(default)]
+    pub(crate) fittings: Vec<ControlSpec>,
     #[serde(default)]
     pub(crate) lamps: Vec<LampSpec>,
 }
@@ -44,10 +47,26 @@ pub(crate) struct LampSpec {
     pub(crate) prims: Vec<String>,
 }
 
+/// An adjacent spring button operated by the same thumb as a directional switch.
+#[derive(Debug, Deserialize)]
+pub(crate) struct PairSpec {
+    pub(crate) button: String,
+    /// One named spring detent per picking box.
+    pub(crate) places: Vec<String>,
+}
+
 /// One control entry from the manifest.
 #[derive(Debug, Deserialize)]
 pub(crate) struct ControlSpec {
     pub(crate) id: String,
+    /// A fitting relinquishes its hardware to any of these avionics controls.
+    #[serde(default)]
+    pub(crate) fallback_for: Vec<String>,
+    #[serde(default)]
+    pub(crate) pair: Option<PairSpec>,
+    /// More travel by moving the hand down the instrument panel.
+    #[serde(default)]
+    pub(crate) increases_down: bool,
     /// The control comes with avionics, which not every aircraft of the model has: without
     /// them the entry is left out.
     #[serde(default)]
@@ -84,6 +103,9 @@ pub(crate) struct PrimsSpec {
 /// An oriented bounding box in USD airframe rest coordinates.
 #[derive(Debug, Deserialize)]
 pub(crate) struct TouchBoxSpec {
+    /// A rocker is pressed into its visible face. Its third box axis points out.
+    #[serde(default)]
+    pub(crate) rocker: bool,
     #[serde(default)]
     pub(crate) prims: Vec<String>,
     pub(crate) centre: [f64; 3],
@@ -102,6 +124,9 @@ pub(crate) struct MotionSpec {
     /// `step` of a knob without ends.
     #[serde(default)]
     pub(crate) travel: BTreeMap<String, f64>,
+    /// The detent photographed in the authored mesh, if different from inventory rest.
+    #[serde(default)]
+    pub(crate) drawn_at: Option<String>,
     #[serde(default)]
     pub(crate) prims: Vec<String>,
 }

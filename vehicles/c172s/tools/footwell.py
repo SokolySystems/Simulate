@@ -1,6 +1,7 @@
 """Floor coverings, pockets and extinguisher common to both 172S cabins."""
 
 import numpy as np
+import slip_forms
 from trim_section import section
 from cabin_stations import FLOOR, FLOOR_FRAME, INCH, TRACK_Y, carpet, installed_carpet, station, to_survey, tread_centre
 from surfaces import X, Y, Z, retaining_screw, rounded, smooth_curve, unit
@@ -21,98 +22,12 @@ def sill(y, z):
     return np.minimum(.506, section + behind)
 
 
-def document_sleeves(part):
-    """Pilot-side slip pockets in 0406 with a raised welt and a pale insert behind each window."""
-    # Four corners in order from the near end of the opening, clockwise
-    # as seen from the seat. The returns taper into the kick plate below.
-    outlines = [
-        [(-434, 329, -324.5), (-430, 613, -281.5), (-425, 674, -528), (-438, 355, -534)],
-        [(-439, 550, -282), (-432, 864, -227), (-421, 922, -480), (-433, 653, -538)],
-    ]
-    for corners in outlines:
-        a, b, c, d = PEDAL + np.array(corners)*.001
-        rings = []
-        for t in np.linspace(0., 1., 17):
-            curve = np.sin(np.pi * t)
-            bow = .012 * curve * X
-            upper = (1-t)*a + t*b + bow - .0035 * curve * Z
-            bottom = (1-t)*d + t*c + bow
-            fold = np.exp(-((t-.13)/.103)**2)
-            shoulder = .83*upper + .17*bottom + X*(.003+.005*fold)
-            hip = .36*upper + .64*bottom + X*(.0025-.005*fold)
-            rings.append([upper, shoulder, hip, bottom, bottom-.015*X, upper-.015*X])
-        part("Pocket", "SlipPockets").loft(rings)
-        edge = np.array([ring[0] for ring in rings])
-        part("Retainer", "PocketWelts").sweep(edge, .00185, Z, 8)
-        # The stitch follows the draw of the folded pocket, including
-        # the raised gusset. A vertical offset alone buries it in the fold.
-        draw = np.interp(np.linspace(0., 1., len(edge)), [0, .19, .61, .75, 1], [.87,.76,.70,.71,.80])
-        stitched = edge + draw[:,None]*(np.array([ring[1] for ring in rings])-edge)
-        part("Thread", "WeltSeam").sweep(stitched + .00026*X, .00032, X, 4)
-        part("Pocket").sweep([b, c], .0023, X, 8)
-    for i, rim in enumerate((
-            [(-422,399,-364), (-420,561,-347), (-420,599,-471), (-423,419,-479)],
-            [(-418,660,-336), (-418,889,-344), (-418,900,-487), (-418,691,-496)])):
-        window(part, np.array(rim), i == 0)
-
-
-def window(part, corners, near):
-    """One slip of paper under the arched, stitched cover. No identifying text."""
-    a, b, c, d = corners
-    def at(u, v, h):
-        p = (1-v)*((1-u)*a + u*b) + v*((1-u)*d + u*c)
-        p[0] += h + 7.2*np.sin(u*np.pi)
-        return PEDAL + .001*p
-
-    edge = np.linspace(0., 1., 9)
-    # The film is in contact with the slip. Isolate the thin returns
-    # from the face so the light cannot curl the print at a cut edge.
-    def sheet(mesh, left, right, top, foot, h, thickness, torn=False):
-        strip = []
-        thin = foot-top < .01
-        for j, u in enumerate(np.linspace(left, right, 9)):
-            chip = (0., .003, -.004, .012, -.001, .006, .008, -.006, 0.)[j] if torn else 0.
-            strip.append([at(u, v, height) for v, height in (
-                (top, h), (foot+chip, h), (foot+chip, h-thickness), (top, h-thickness))])
-        if thin:
-            section(mesh, strip)
-        else:
-            mesh.brow(np.array(strip), hard_sides=True)
-
-    sheet(part("WindowVinyl", "PouchFilm"), 0., 1., 0., 1., 0., .8)
-    part("WindowFilm", "Binding").sweep([at(u, .015, .69) for u in edge], .00058, Z, 5)
-    sheet(part("CoveredSheet", "Certificates"), .028, .922, .181, .732, .54, .35)
-    sheet(part("AgedSheet", "Patina"), .028, .922, .731, .966, .51, .35, torn=True)
-    ruled = part("Thread", "FormRules")
-    for v in (.26, .37, .525, .58, .71, .82, .89):
-        sheet(ruled, .072, .89, v, v+.0023, .76, .24)
-    for u in (.24, .56, .74):
-        ruled.bar(at(u,.26,.73),at(u,.37,.73),.00019,4)
-    border = part("Thread", "Stitching")
-    for i in range(4):
-        n = (20 if i%2 else 31) if near else 8
-        for j in range(n):
-            points = []
-            for along, inset in ((.1,.005), (.1,.011), (.68,.011), (.68,.005)):
-                u = (j+along)/n
-                uv = [(u,inset),(1-inset,u),(1-u,1-inset),(inset,1-u)][i]
-                points.append(at(*uv, 1.26))
-            # Short, tapered thread passing into the seam at each end.
-            a0, b0, c0, d0 = points
-            start, end = (a0+b0)/2, (c0+d0)/2
-            along, width = unit(end-start), unit(b0-a0)
-            normal = unit(np.cross(along, width))
-            centre = (start+end)/2 - .00052*X
-            ring = [centre+.00039*v for v in (width, normal, -width, -normal)]
-            faces = [(j, (j+1)%4, 4) for j in range(4)] + [((j+1)%4, j, 5) for j in range(4)]
-            border.add(ring+[end-.0012*X, start-.0012*X], faces)
-
-
-def pocket(part, side):
+def pocket(assembly, part, side):
     """The pouch opens away from a flat kick plate. Both ends are turned in."""
     axes = (Y, -X, Z)
     if side < 0:
-        document_sleeves(part)
+        slip_forms.cover(assembly, part, True)
+        slip_forms.cover(assembly, part, False)
         # A folded gusset carries the hem down to the two corner studs.
         gusset = PEDAL + np.array([[-.434,.331,-.325], [-.427,.336,-.357],
                                    [-.426,.351,-.436], [-.431,.363,-.514]])
@@ -204,8 +119,10 @@ def floor_outlet(part, side):
         # The end wraps behind the pocket instead of stopping in a
         # square cut through the visible pile. Bind the foot as well.
         edge = .001*np.array([[-443, 405, -347], [-426, 419, -329], [-414, 431, -324],
-                              [-410, 446, -323], [-410, 503, -321], [-411, 622, -334],
-                              [-411, 670, -344], [-407, 717, -336], [-402, 822, -327]])
+                              [-410, 446, -327], [-410, 503, -321], [-411, 622, -329],
+                              [-411, 670, -335], [-407, 717, -319], [-405, 764, -302],
+                              [-403, 802, -301], [-401, 851, -299], [-400, 889, -309],
+                              [-398, 942, -342], [-394, 979, -357]])
         rolls = []
         for p in edge:
             heel = p + .007*X - .392*Z - p[2]*Z
@@ -213,16 +130,18 @@ def floor_outlet(part, side):
                           heel+.007*X+.002*Z, heel, p-.026*Z+.004*X, p])
         part("Carpet", "CarpetReturn").loft([row[::-1] for row in rolls])
         welt = part("Binding", "CarpetWelt")
-        welt.sweep(edge, .0023, X, 7)
+        welt.sweep(edge[:7], .0023, X, 7)
+        part("Carpet","CarpetBend").sweep(edge[6:], .0027, X, 7)
         welt.sweep(np.array(rolls)[:5, 4], .0038, X, 7)
         welt.bar(edge[2]+.002*X, rolls[2][4], .0038, 8)
         # Loose fibres above the exposed lip in 0406. The return
         # behind the card is fully buried once the two hems meet.
+        frayed_hem(part)
         rng = np.random.default_rng(4018)
         for k in (3, 3, 3, 3, 4, 4, 4, 4, 4, 5, 5):
             p = edge[k] + rng.random()*(edge[k+1]-edge[k])
             along = rng.uniform(.016, .044) * (Y if k == 3 else rng.choice((-Y, Y)))
-            lift = rng.uniform(.006, .015)*Z
+            lift = rng.uniform(.004, .015)*Z
             strand = [p, p+.34*along+.003*X+.65*lift,
                       p+.74*along+.004*X+lift, p+along+.004*X+.48*lift]
             part("Slub", "Fray").sweep(smooth_curve(strand, 7), .00017, X, 3)
@@ -230,6 +149,32 @@ def floor_outlet(part, side):
             n = unit(X-.36*Y+.15*Z)
             part("SatinNickel", "HemCups").bar(p-.003*n, p, .00535, 12)
             retaining_screw(part, p, n, .0035, seated=True)
+
+
+def frayed_hem(part):
+    """Loose ivory threads at the turn-up. Anchor both ends of each high loop."""
+    # Turn-up profile measured in 0406 and 1832. Give the outstretched
+    # strand a kink where it catches on the coarse edge of the binding.
+    loops = (
+        [(-412,434,-324),(-404,445,-335),(-400,476,-341),(-402,499,-325),(-410,507,-321)],
+        [(-410,449,-326),(-401,473,-319),(-406,489,-316),(-409,504,-321)],
+        [(-410,501,-322),(-405,506,-316),(-405,510,-299),(-406,522,-291),
+         (-404,532,-308),(-409,531,-323)],
+        [(-410,532,-324),(-403,551,-323),(-406,565,-308),(-406,581,-315),(-411,589,-327)],
+        [(-411,548,-324),(-405,560,-312),(-405,585,-313),(-403,593,-324),(-411,609,-328)],
+        [(-411,610,-328),(-404,591,-332),(-402,586,-351),(-400,580,-357),
+         (-400,575,-382),(-396,570,-393)],
+        [(-411,598,-329),(-404,619,-321),(-407,636,-326),(-411,650,-332)])
+    strand = part("Slub","Fray")
+    for line in loops:
+        strand.sweep(smooth_curve(.001*np.array(line),17),.000241,X,4)
+    rng = np.random.default_rng(1832)
+    for _ in range(21):
+        t = rng.random()
+        p = .001*np.array([-411.5+1.8*t,438+62*t,-326+5*t])
+        finish = p + .001*np.array([rng.uniform(3,10),rng.uniform(-14,14),rng.uniform(-8,8)])
+        knot = .5*(p+finish)+rng.uniform(-.002,.002,3)
+        strand.sweep(np.array([p,knot,finish]),.00022,X,4)
 
 
 def extinguisher(assembly):
@@ -825,7 +770,7 @@ def build(assembly, part, rims):
     """Lay the carpet to the factory sections, then install the rigid fittings."""
     for side in (-1, 1):
         thresholds(part, assembly.group("Cabin/Lining/SillFixings"), side, rims["flangeLeft" if side<0 else "flangeRight"])
-        pocket(part, side)
+        pocket(assembly, part, side)
     # Rise onto the metal toe boards ahead of the heel pads.
     runs = []
     # Fig 6-4 stars span the flat carpet between the rising turns. The

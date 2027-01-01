@@ -45,6 +45,8 @@ pub(crate) struct DrawBlock {
     pub(crate) display: [f32; 4],
     /// The ultraviolet flood lamp lighting the part's luminous paint: its
     /// position in the slot's ENU frame and level, `w < 0` for none.
+    /// Without a lamp, y carries rain on exposed paint. A survey
+    /// flash uses x for intensity and w = −2.
     pub(crate) lamp: [f32; 4],
 }
 
@@ -155,7 +157,32 @@ pub(crate) fn sun_in_anchor_enu(stamp: &ConformalFrameStamp, sun_ecef: DVec3) ->
     (enu, (t * t * (3.0 - 2.0 * t)) as f32)
 }
 
+pub(super) fn reflections(
+    asset: &crate::UsdAircraftAsset,
+    inside: bool,
+    pose: DMat4,
+) -> Option<(&crate::usd_aircraft::gloss::Field, glam::Vec3)> {
+    let field = asset.gloss.as_ref().filter(|_| inside)?;
+    Some((field, reflection_frame(pose)))
+}
+
+/// On a reflecting opaque part, the spare display rectangle holds the
+/// ENU-to-cabin rotation (w ≥ 0) and the column plus two. Keep the window
+/// fixed in the cabin as a switch moves. The normal still moves with it.
+fn reflection_frame(enu_from_aircraft: DMat4) -> glam::Vec3 {
+    let q = DQuat::from_mat4(&enu_from_aircraft).normalize().conjugate();
+    let v = if q.w < 0. { -q } else { q };
+    glam::Vec3::new(v.x as f32, v.y as f32, v.z as f32)
+}
+
 impl PackedDraw {
+    #[cfg(feature = "survey-light")]
+    pub(super) fn survey_flash(&mut self, ownship: bool, range_m: f32) {
+        if ownship && range_m > 0. && matches!(self.uniform.lamp, [_, _, _, w] if w < 0.) {
+            self.uniform.lamp = [range_m * range_m, 0., 0., -2.];
+        }
+    }
+
     /// Apply per-instance visibility and the loaded contact patch to a posed draw.
     pub(super) fn apply_instance(
         &mut self,

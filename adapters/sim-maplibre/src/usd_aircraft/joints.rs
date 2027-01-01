@@ -186,6 +186,18 @@ fn surface_tab_matrix(
     joints: &[controls::ControlJoint],
     art: &AirframeArticulation,
 ) -> DMat4 {
+    if let [tab, link] = joints
+        && let controls::ControlChannel::Trim(1) = tab.channel
+        && matches!(
+            link.channel,
+            controls::ControlChannel::PitchTrimLink | controls::ControlChannel::PitchTrimScrew
+        )
+    {
+        let [_, angle, _] = art.trim_tab_rad;
+        let hinge = DQuat::from_axis_angle(tab.axis.normalize(), angle * tab.per_unit);
+        let pin = tab.origin + hinge * (link.origin - tab.origin);
+        return pitch_trim_link(placed, link, placed.transform_point3(pin));
+    }
     if joints.len() == 1
         && let Some(t) = joints.first()
         && !t.slides
@@ -204,6 +216,30 @@ fn surface_tab_matrix(
 fn plate_motion(p: sim_indicate::analog::Pose) -> DMat4 {
     let travel = DVec3::new(f64::from(p.right_m), 0., -f64::from(p.down_m));
     DMat4::from_rotation_y(f64::from(p.rotation_rad)) * DMat4::from_translation(travel)
+}
+
+/// The pin moves with the swept tab. The other eye slides along the fixed
+/// actuator in the stabilizer, maintaining the drilled length of the channel.
+/// All dimensions in the neutral elevator frame, with +Y toward the actuator.
+fn pitch_trim_link(placed: DMat4, link: &controls::ControlJoint, pin: DVec3) -> DMat4 {
+    let span = link.axis.normalize_or_zero() * link.per_unit;
+    let eye = link.origin + span;
+    let transverse = (eye - pin) * DVec3::new(1., 0., 1.);
+    let forward_sq = span.length_squared() - transverse.length_squared();
+    if !(forward_sq > 0. && span.y > 0.) {
+        return placed;
+    }
+    let new = transverse + DVec3::Y * forward_sq.sqrt();
+    if link.channel == controls::ControlChannel::PitchTrimScrew {
+        return DMat4::from_translation(pin + new - eye);
+    }
+    let start = placed.transform_vector3(span).normalize();
+    let end = new.normalize();
+    let correction = DQuat::from_vec4(start.cross(end).extend(1. + start.dot(end))).normalize();
+    DMat4::from_translation(pin)
+        * DMat4::from_quat(correction)
+        * DMat4::from_mat3(glam::DMat3::from_mat4(placed))
+        * DMat4::from_translation(-link.origin)
 }
 
 /// Engine index (`0..4`) a propeller prim path belongs to.

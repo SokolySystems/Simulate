@@ -17,10 +17,20 @@ const RELIEF_CRACKLE: i32 = 12;
 // Exact f32 grain pitches reserved within the corresponding relief family.
 // The C172 author rejects other users of these pairs (surfaces.py).
 const POLISHED_SLEEVE_M: f32 = 0.006;
+const PLATED_M: f32 = 0.00043;
+const BOOT_WEAR_M: f32 = 0.00145;
+const POCKET_GRAIN_M: f32 = 0.00196;
+const COVER_FILM_M: f32 = 0.00316;
+const COVER_PRINT_M: f32 = 0.00317;
+const PHENOLIC_M: f32 = 0.00232;
+const GUIDE_RUB_M: f32 = 0.00172;
 const WHEEL_HIDE_M: f32 = 0.00104;
+const WHEEL_ENAMEL_M: f32 = 0.0065;
 const COAMING_HIDE_M: f32 = 0.00102;
 const FOLDED_VINYL_M: f32 = 0.00118;
 const BENCH_HIDE_M: f32 = 0.0038;
+const WRINKLE_PAINT_M: f32 = 0.00092;
+const ANODIZED_M: f32 = 0.000105;
 
 // Pitch of leather's pores as a share of that of its dimples (assumed).
 const PORE_SHARE: f32 = 0.045;
@@ -341,7 +351,206 @@ fn clothed(finish: Finish, kind: i32, pitch: f32, local: vec3<f32>, local_normal
     return out;
 }
 
+// Two scales of powder coat. Resolved ridges turn the normal. Above
+// the Nyquist limit their spread becomes part of the roughness instead.
+// Sample in part space, including the returns around instrument cut-outs.
+fn powder_coat(finish: Finish, p: vec3<f32>, footprint: f32) -> Finish {
+    var out = finish;
+    let wide = 1.0 - smoothstep(0.45, 1.45, footprint);
+    if (wide <= 0.0) {
+        return out;
+    }
+    let fine = 1.0 - smoothstep(0.14, 0.50, footprint);
+    let fold = value_noise(p * 0.79) - 0.5;
+    let islands = value_noise(p * 1.76 + vec3<f32>(0.63 * fold)) - 0.5;
+    let peaks = value_noise(p.yzx * 2.17 + vec3<f32>(0.41 * islands, 0.0, 5.3)) - 0.5;
+    let rise = 0.38 * fold * wide + (0.55 * islands + 0.36 * peaks) * fine;
+    let slope = vec3<f32>(islands - 0.44 * peaks, peaks, -peaks - 0.23 * islands);
+    let bend = (draw.enu_from_part * vec4<f32>(slope, 0.0)).xyz * (0.57 * fine);
+    out.normal = normalize(out.normal + bend - out.normal * dot(out.normal, bend));
+    out.roughness = clamp(out.roughness - 0.067 * fine - 0.284 * rise, 0.22, 0.82);
+    out.albedo *= 1.0 + rise;
+    return out;
+}
+
+// A vertical lay left under the flap plate's tinted anodizing. Both
+// scales average away at the pilot eye, first across then along the lay.
+fn brushed_plate(finish: Finish, local: vec3<f32>, metres: f32) -> Finish {
+    var out = finish;
+    let fine = 1.0 - smoothstep(0.000065, 0.00027, metres);
+    let haze = 1.0 - smoothstep(0.00033, 0.0015, metres);
+    if (haze <= 0.0) {
+        return out;
+    }
+    let streak = value_noise(local * vec3<f32>(8850.0, 552.0, 296.0)) - 0.5;
+    let bloom = value_noise(local * vec3<f32>(608.0, 121.0, 186.0)) - 0.5;
+    let mark = streak * fine + 0.42 * bloom * haze;
+    out.albedo *= 1.0 + 0.37 * mark;
+    out.roughness = clamp(out.roughness - 0.21 * mark, 0.16, 0.65);
+    return out;
+}
+
+// Dull oxide in the recesses of plated hardware and the finer circumferential
+// tracks left on machined stock. The long runs are nearly along local Y.
+// Filter each scale in part space before the pilot can resolve individual pits.
+fn plating(finish: Finish, p: vec3<f32>, pixel: f32) -> Finish {
+    var out = finish;
+    let broad = 1.0 - smoothstep(1.8, 5.4, pixel);
+    if (broad <= 0.0) {
+        return out;
+    }
+    let fine = 1.0 - smoothstep(0.19, 0.89, pixel);
+    let ox = value_noise(p * vec3<f32>(0.52, 0.14, 0.49)) - 0.5;
+    let satin = value_noise(p.yxz * vec3<f32>(1.53, 0.17, 0.23)) - 0.5;
+    let speck = value_noise(p * 1.32) - 0.5;
+    let stain = ox * broad;
+    let lathe = (satin + 0.67 * speck) * fine;
+    let grain = vec3<f32>(speck, 1.42 * satin, ox - speck);
+    let bend = (draw.enu_from_part * vec4<f32>(grain, 0.0)).xyz * (0.118 * fine);
+    out.normal = normalize(out.normal + bend - out.normal * dot(out.normal, bend));
+    out.albedo *= (1.0 + 0.38 * stain + 0.32 * lathe);
+    out.albedo.b *= 1.0 - 0.36 * max(0.0, -stain);
+    out.roughness = clamp(out.roughness - 0.23 * stain - 0.127 * lathe, 0.13, 0.58);
+    return out;
+}
+
 // Wears `finish` with relief `kind` at `pitch` metres.
+// The casting carries its own wear map. S measures rubbing on each
+// land and T the intensity of use. Filter the pits separately from the
+// chipped paint and leave a continuous worn rim at normal eye distances.
+fn rubbed_metal(finish: Finish, p: vec3<f32>, pixel: f32, st: vec2<f32>) -> Finish {
+    let fine = 1.0 - smoothstep(0.11, 0.42, pixel);
+    let medium = 1.0 - smoothstep(0.38, 1.2, pixel);
+    let rub_area = (value_noise(p * 0.179) - 0.5) * (1.0 - smoothstep(2.0, 5.0, pixel));
+    let broken = (value_noise(p * 0.879) - 0.5) * medium;
+    let nicks = (value_noise(p.zxy * 3.40) - 0.5) * fine;
+    let abrasion = (value_noise(p * vec3<f32>(5.18, 1.21, 0.68)) - 0.5) * fine;
+    let exposure = st.x * st.y + 0.362 * rub_area + 0.225 * broken + 0.236 * nicks + 0.137 * abrasion;
+    let aa = 0.146 + 0.13 * (1.0 - medium);
+    let alloy = smoothstep(0.709 - aa, 0.709 + aa, exposure);
+    let buff = smoothstep(0.29, 0.65, exposure) * (1.0 - alloy);
+    var out = finish;
+    let scuffed = finish.albedo * (1.0 + 0.4 * rub_area + 0.72 * nicks) + 0.021 * buff;
+    let bright = vec3<f32>(0.789, 0.624, 0.477) * (1.0 + 0.29 * broken + 0.43 * nicks);
+    out.albedo = mix(scuffed, bright, alloy);
+    out.metallic = mix(out.metallic, 0.286, alloy);
+    out.roughness = clamp(mix(out.roughness, 0.303, alloy) - 0.060 * buff + 0.16 * abrasion, 0.21, 0.59);
+    let slope = vec3<f32>(abrasion, nicks, broken);
+    let bend = (draw.enu_from_part * vec4<f32>(slope, 0.0)).xyz;
+    out.normal = normalize(out.normal + 0.17 * bend);
+    return out;
+}
+
+// The optically thin cover shares the underlying paper's colour. A
+// single opaque receiver keeps the film and print in the same depth
+// order even at the very oblique angles from the other seat.
+fn covered_sheet(finish: Finish, local: vec3<f32>, uv: vec2<f32>, pitch: f32, pixel: f32) -> Finish {
+    let p = local * 315.0;
+    let near = 1.0 - smoothstep(0.13, 0.61, pixel);
+    let crease = value_noise(p * vec3<f32>(0.26,0.34,0.086)) - 0.5;
+    let cloud = value_noise(p * 0.19) - 0.5;
+    let mark = (value_noise(p * vec3<f32>(1.8, 2.5, 7.1)) - 0.5) * near;
+    let grain = (value_noise(p.zxy * 6.34) - 0.5) * near;
+    var out = finish;
+    if (pitch == COVER_PRINT_M) {
+        let rear = 1.0 - smoothstep(0.70, 0.74, local.y);
+        let stain = smoothstep(0.31, 0.94, uv.y + cloud * 0.36 + mark * 0.09) * rear;
+        let edge = smoothstep(0.86, 0.997, abs(2.0 * uv.x - 1.0));
+        let stock = mix(vec3<f32>(1.02,1.0,0.965), vec3<f32>(0.92,0.783,0.585),
+                        clamp(stain + 0.17 * edge + grain * 0.058, 0.0, 1.0));
+        // Retain the soft carbon impression under the film.
+        out.albedo = mix(out.albedo, vec3<f32>(0.385,0.33,0.286), 0.138 + 0.18 * grain) * stock;
+    } else {
+        let smudge = smoothstep(0.64, 0.93, cloud + mark + 0.23);
+        out.albedo *= 1.0 + 0.41 * crease + 0.32 * grain - 0.55 * smudge;
+    }
+    let slope = (draw.enu_from_part * vec4<f32>(grain, crease, 0.58 * cloud + 0.4 * mark, 0.0)).xyz;
+    out.normal = normalize(out.normal + (0.13 + 0.24 * near) * slope);
+    out.roughness = clamp(0.225 + 0.19 * mark + 0.11 * cloud, 0.11, 0.34);
+    return out;
+}
+
+// Small scratches in enamel widen and fade as the pixel footprint grows.
+// Coordinates here are millimetres on the aft face of the casting.
+fn paint_cut(q: vec2<f32>, a: vec2<f32>, b: vec2<f32>, mm: f32) -> f32 {
+    let v = b - a;
+    let u = clamp(dot(q - a, v) / dot(v, v), 0.0, 1.0);
+    let d = length(q - a - v * u);
+    let w = (0.18 + 0.14 * sin(PI * u)) * (1.0 - abs(u - 0.51));
+    let width = max(w, 0.73 * mm);
+    return (w / width) * (1.0 - smoothstep(0.0, 1.5 * width, d));
+}
+
+fn wheel_paint(finish: Finish, local: vec3<f32>, p: vec3<f32>, pixel: f32) -> Finish {
+    let mm = pixel * WHEEL_ENAMEL_M * 1000.0;
+    let near = 1.0 - smoothstep(0.48, 2.5, mm);
+    let palm = value_noise(p * 0.83) - 0.5;
+    let fleck = value_noise(p * 6.4) - 0.5;
+    var out = finish;
+    out.roughness = clamp(out.roughness + 0.09 * palm + 0.062 * near * fleck, 0.15, 0.37);
+    out.albedo *= 1.0 + 0.19 * palm + 0.48 * near * fleck;
+    // Scuffed heel of the pilot's right grip in the 1831 close-up.
+    let q = 1000.0 * local.xz + vec2<f32>(120.0, -180.0);
+    if (local.y < 0.437 && abs(q.x) < 48.0 && abs(q.y) < 22.0) {
+        let cut = paint_cut(q, vec2<f32>(1.4, -6.6), vec2<f32>(5.7, 8.2), mm)
+            + 0.67 * paint_cut(q, vec2<f32>(4.6, -3.6), vec2<f32>(7.8, 8.2), mm)
+            + 0.61 * paint_cut(q, vec2<f32>(10.7, 3.5), vec2<f32>(15.4, -4.6), mm)
+            + 0.45 * paint_cut(q, vec2<f32>(-23.8, -1.1), vec2<f32>(-15.9, 3.3), mm)
+            + 0.32 * paint_cut(q, vec2<f32>(-38.3, -3.0), vec2<f32>(-27.7, -8.9), mm);
+        let smear = vec2<f32>((q.x - 2.0) / 26.0, q.y / 7.5);
+        let dull = exp(-dot(smear, smear)) * (0.77 + 0.53 * fleck * near + 0.28 * palm);
+        out.albedo += vec3<f32>(0.86, 0.91, 1.0) * (0.149 * cut * near + 0.027 * dull);
+        out.roughness += 0.138 * cut * near + 0.058 * dull;
+    }
+    return out;
+}
+
+// S crosses the mould split at 0.5 and T measures radius. Both and the
+// fine grain remain in the spinning part's frame. Average the narrow seam
+// across a pixel before lighting so it never becomes a chain of glints.
+fn moulded_rim(finish: Finish, p: vec3<f32>, pixel: f32, uv: vec2<f32>) -> Finish {
+    var out = finish;
+    let mm = pixel * PHENOLIC_M * 1000.0;
+    let broad = 1.0 - smoothstep(0.82, 3.4, mm);
+    let near = 1.0 - smoothstep(0.16, 0.73, mm);
+    let touch = smoothstep(0.868, 0.967, uv.y);
+    let spread = max(0.109, 0.71 * mm);
+    let line = (0.109 / spread) * (1.0 - smoothstep(0.0, 1.66 * spread, abs(uv.x - 0.5) * 12.0));
+    let cloudy = broad * (value_noise(p * 0.51) - 0.5);
+    let grain = near * (value_noise(p * 3.86) - 0.5);
+    let fleck = near * (value_noise(p.zyx * 4.31 + vec3<f32>(19.0)) - 0.5);
+    let rubbing = near * (value_noise(p * vec3<f32>(4.81, 1.66, 1.73)) - 0.5);
+    let frost = vec3<f32>(rubbing - 0.24 * grain, fleck, grain - 0.42 * fleck);
+    let lift = (draw.enu_from_part * vec4<f32>(frost * 0.098, 0.0)).xyz;
+    out.normal = normalize(out.normal + lift - out.normal * dot(lift, out.normal));
+    out.albedo *= 1.0 + 0.137 * cloudy + 0.29 * grain + 0.163 * rubbing + 0.72 * line;
+    out.roughness = clamp(out.roughness + 0.049 * cloudy + 0.054 * grain
+        + 0.074 * (1.0 - touch) - 0.014 * touch + 0.071 * line, 0.20, 0.56);
+    return out;
+}
+
+// Wear on the cadmium-coloured return and the guide behind the bent index.
+// Their different wear fields share a scale. No transfer to the adjacent ink.
+fn guide_finish(finish: Finish, p: vec3<f32>, pixel: f32, uv: vec2<f32>) -> Finish {
+    var out = finish;
+    let close = 1.0 - smoothstep(0.09, 0.44, pixel);
+    let broad = 1.0 - smoothstep(0.68, 1.9, pixel);
+    let stain = (value_noise(p * 0.64) - 0.5) * broad;
+    let pits = (value_noise(p * 2.35) - 0.5) * close;
+    let bloom = (value_noise(p.zyx * 3.3) - 0.5) * close;
+    let patina = 0.58 * stain + 0.51 * pits + 0.32 * bloom;
+    let face = uv.y > 0.5;
+    let loss = smoothstep(0.19, 0.78, uv.x + patina * select(1.0, 0.55, face));
+    let shade = select(vec3<f32>(0.030, 0.026, 0.022), vec3<f32>(0.098, 0.096, 0.104), face);
+    let pits_scale = select(1.0, 0.92 - 0.35 * loss, face);
+    out.albedo = mix(out.albedo, shade, loss) * (1.0 + 1.29 * pits_scale * patina);
+    out.roughness = clamp(out.roughness + (0.22 * pits - 0.30 * bloom) * pits_scale, 0.28, 0.86);
+    let bevel = vec3<f32>(bloom, -pits, pits - 0.37 * stain);
+    let lift = (draw.enu_from_part * vec4<f32>(bevel * 0.38 * pits_scale, 0.0)).xyz;
+    out.normal = normalize(out.normal + lift - out.normal * dot(lift, out.normal));
+    return out;
+}
+
 fn relieved(finish: Finish, kind: i32, pitch: f32, local: vec3<f32>, local_normal: vec3<f32>, uv: vec2<f32>) -> Finish {
     if (kind == RELIEF_RIBBED || kind == RELIEF_CELLULAR) {
         return clothed(finish, kind, pitch, local, local_normal, uv);
@@ -351,6 +560,12 @@ fn relieved(finish: Finish, kind: i32, pitch: f32, local: vec3<f32>, local_norma
     let dx = dpdx(p);
     let dy = dpdy(p);
     let pixel = max(length(dx), length(dy));
+    if (kind == RELIEF_CRACKLE && pitch == WRINKLE_PAINT_M) {
+        return powder_coat(finish, p, pixel);
+    }
+    if (kind == RELIEF_CRACKLE && pitch == ANODIZED_M) {
+        return brushed_plate(finish, local, pixel * pitch);
+    }
     // The floor's 2.4 mm loop yarn carries dye variation even where the
     // smaller normal detail averages away. Sample in metres on the installed
     // fabric, including the rolled edges. Each frequency fades independently.
@@ -373,6 +588,24 @@ fn relieved(finish: Finish, kind: i32, pitch: f32, local: vec3<f32>, local_norma
         let lift = (draw.enu_from_part * vec4<f32>(grain, 0.0)).xyz;
         out.normal = normalize(out.normal + (lift - dot(lift, out.normal) * out.normal) * 0.21 * fine);
         return out;
+    }
+    if (kind == RELIEF_HANDLED && pitch == PHENOLIC_M) {
+        return moulded_rim(finish, p, pixel, uv);
+    }
+    if (kind == RELIEF_HANDLED && pitch == GUIDE_RUB_M) {
+        return guide_finish(finish, p, pixel, uv);
+    }
+    if (kind == RELIEF_HANDLED && pitch == WHEEL_ENAMEL_M) {
+        return wheel_paint(finish, local, p, pixel);
+    }
+    if (kind == RELIEF_HANDLED && pitch == BOOT_WEAR_M) {
+        return rubbed_metal(out, p, pixel, uv);
+    }
+    if (kind == RELIEF_HANDLED && (pitch == COVER_FILM_M || pitch == COVER_PRINT_M)) {
+        return covered_sheet(out, local, uv, pitch, pixel);
+    }
+    if (kind == RELIEF_HANDLED && pitch == PLATED_M) {
+        return plating(finish, p, pixel);
     }
     if (kind == RELIEF_HANDLED) {
         // Broad painted panels show the slight waviness of the substrate
@@ -454,18 +687,46 @@ fn relieved(finish: Finish, kind: i32, pitch: f32, local: vec3<f32>, local_norma
         let area = length(cross(dx, dy));
         return shearling(finish, local, facing, sqrt(area + 0.025 * pixel * pixel) * pitch * 1000.0);
     }
-    // The wheel pad has a vertical draw in the hide. The handled
-    // crown bleaches gradually across its full width, even at a distance.
+    // Drawn leather on the hub. Abrasion is concentrated at the
+    // middle of the pilot's top fold. Keep it legible beyond pore LOD.
     let pad = kind == RELIEF_LEATHER && pitch == WHEEL_HIDE_M;
-    if (pad) {
-        let crown = select(0.274, 0.287, local.x < 0.0);
-        let rub = value_noise(p * 0.26);
-        let wear = smoothstep(crown - 0.015, crown, local.z + (rub - 0.5) * 0.007);
-        out.albedo = mix(out.albedo, vec3<f32>(0.083, 0.088, 0.079), wear * (0.56 + 0.39 * rub));
-        out.roughness -= 0.073 * wear;
+    if (pad && local.x < 0.0) {
+        let rub = value_noise(p * 0.47) - 0.5;
+        let worn = (local.x + 0.228 + 0.0028 * rub) / 0.0043;
+        let top = smoothstep(0.268, 0.281, local.z + rub * 0.012);
+        let wear = exp(-worn * worn) * top;
+        out.albedo = mix(out.albedo, vec3<f32>(0.239, 0.233, 0.214), wear * (0.81 + 0.37 * rub));
+        out.roughness += 0.062 * wear;
     }
-    let near = 1.0 - smoothstep(0.22, 0.75, pixel);
+    let radius = select(pixel, sqrt(length(cross(dx, dy)) + 0.06 * pixel * pixel), pad);
+    // Once a pore occupies only a few samples its steep walls
+    // contribute a spread of normal directions, not isolated glints.
+    let blur = smoothstep(0.036, 0.237, radius);
+    var grain_left = 1.0;
+    if (pad) {
+        let face = dot(facing, vec3<f32>(0.0, -0.9822, 0.18775));
+        grain_left = smoothstep(0.89, 0.993, face);
+        let broad = mix(0.329, 0.402, blur);
+        let folded = mix(0.209, 0.248, blur);
+        let polished = max(broad, out.roughness + 0.026);
+        out.roughness = mix(folded, polished, grain_left);
+    }
+    let near = 1.0 - smoothstep(0.22, 0.75, radius);
     if (near <= 0.0) {
+        return out;
+    }
+    if (kind == RELIEF_LEATHER && pitch == POCKET_GRAIN_M) {
+        // Drawn vinyl on the card, with fine interrupted folds and
+        // larger undulations that follow the pull towards the binding.
+        let pull = value_noise(p * 0.092) - 0.5;
+        let q = vec3<f32>(p.x, p.y + 1.9 * pull, p.z - 0.56 * p.y + 2.1 * pull);
+        let draw_line = value_noise(q * vec3<f32>(0.82, 1.49, 2.81)) - 0.5;
+        let wrinkle = value_noise(q * vec3<f32>(1.12, 2.18, 0.86)) - 0.5;
+        let fine = 1.0 - smoothstep(0.14, 0.32, pixel);
+        let slope = vec3<f32>(wrinkle, pull + 0.71 * wrinkle, draw_line * 0.96);
+        let lift = (draw.enu_from_part * vec4<f32>(slope, 0.0)).xyz;
+        out.normal = normalize(out.normal + (0.037 + 0.090 * fine) * near * lift);
+        out.albedo *= 1.0 + 0.24 * near * ((draw_line + 0.63 * wrinkle) * fine + 0.19 * pull);
         return out;
     }
     let vinyl = kind == RELIEF_LEATHER && pitch == FOLDED_VINYL_M;
@@ -475,15 +736,25 @@ fn relieved(finish: Finish, kind: i32, pitch: f32, local: vec3<f32>, local_norma
             // Compression across the leather draw interrupts the tall
             // folds. Retain a fine pore at the crown, under the scuff.
             let warp = value_noise(p * 0.095) - 0.5;
-            let q = p + vec3<f32>(warp * 2.7, 0.0, warp * 4.2);
-            let draw_fold = value_noise(q * vec3<f32>(0.83, 0.51, 0.13));
-            let cross_fold = value_noise(q * vec3<f32>(0.15, 0.46, 0.57) + vec3<f32>(18.0));
-            let ridge = 0.59 * draw_fold + 0.41 * cross_fold;
+            let q = p + vec3<f32>(warp * 2.7 + 0.33 * p.z, 0.0, warp * 4.2);
+            let draw_fold = value_noise(q * vec3<f32>(1.11, 0.75, 0.29));
+            let cross_fold = value_noise(q * vec3<f32>(0.22, 0.46, 0.72) + vec3<f32>(18.0));
+            let ridge = 0.78 * draw_fold + 0.22 * cross_fold;
             let slope = vec3<f32>(draw_fold - 0.5, warp * 0.5, (cross_fold - 0.5) * 0.58);
             let bend = (draw.enu_from_part * vec4<f32>(slope, 0.0)).xyz;
-            out.normal = normalize(out.normal + 0.17 * near * bend);
-            out.albedo *= 1.0 + 0.31 * near * (ridge - 0.5);
-            return pebble(out, q * vec3<f32>(0.85, 0.81, 0.67), facing, 0.125 * near, false);
+            // The grain flattens on the stretched returns and in the
+            // pressed bevels. These are polished along the fold.
+            let strong = near * (0.23 + 0.77 * grain_left);
+            let pore = strong * mix(0.94, 0.48, blur);
+            out.normal = normalize(out.normal + 0.29 * strong * bend);
+            out.albedo *= 1.0 + 1.28 * strong * (ridge - 0.5);
+            // Retain the pigment in the crevices after the reflectance
+            // has spread across the pixel footprint.
+            var relief = pebble(out, q * vec3<f32>(0.88, 0.71, 0.52), facing, pore, false);
+            let share = mix(0.61, 0.23, blur);
+            relief.normal = normalize(mix(out.normal, relief.normal, share));
+            relief.roughness = mix(out.roughness, relief.roughness, share);
+            return relief;
         }
         return pebble(out, p, facing, near, vinyl);
     }

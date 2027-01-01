@@ -19,12 +19,25 @@ pub(crate) fn installed(
     arguments: impl Iterator<Item = String>,
     folder: &Path,
 ) -> Result<Equipment, OptionsError> {
+    installed_with_maker(
+        arguments,
+        folder,
+        sim1000_simulate::Maker::of_this_computer_blocking,
+    )
+}
+
+fn installed_with_maker(
+    arguments: impl Iterator<Item = String>,
+    folder: &Path,
+    make_sim1000: impl FnOnce(Option<PathBuf>) -> sim1000_simulate::Maker,
+) -> Result<Equipment, OptionsError> {
     let options = Options::given(arguments, |name| std::env::var_os(name))?;
+    let navdata_dir = options.data.first().cloned();
     let mut equipment = sim3x_simulate::install(Equipment::default(), options);
     match light_single(folder) {
         Ok((panel, package)) => {
             equipment = equipment
-                .with(Rc::new(sim1000_simulate::Maker::default()), Box::new(panel))
+                .with(Rc::new(make_sim1000(navdata_dir)), Box::new(panel))
                 .with_package_dir(package);
         }
         Err(error) => {

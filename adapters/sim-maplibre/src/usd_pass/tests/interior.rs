@@ -18,6 +18,60 @@ fn c172s_cockpit_draws_both_faces_of_the_enclosure() -> Result<(), crate::MapAda
     Ok(())
 }
 
+#[test]
+fn c172s_hidden_wheel_keeps_the_selector_and_follow_up_indices()
+-> Result<(), crate::MapAdapterError> {
+    for asset in [
+        UsdAircraftAsset::embedded_n642sp()?,
+        UsdAircraftAsset::embedded_c172s_n172sp()?,
+    ] {
+        let target = Geodetic::from_degrees(40.69, -74.17, 300.0);
+        let stamp = stamp_looking_north_at(&target);
+        let lib = library(asset);
+        let own = [aircraft_at(&target, true)];
+        for hide in [false, true] {
+            let view = AircraftSlotView {
+                stamp: &stamp,
+                sun_enu: DVec3::Z,
+                daylight: 1.0,
+                ownship_role: SlotCameraRole::CockpitInterior,
+                slot: slot(0),
+                shutter_s: UsdAircraftAsset::DISPLAY_SHUTTER_S,
+                hide_cockpit_controls: hide,
+                wipers_on_glass: false,
+                rain: 0.,
+            };
+            let draws = pack_slot_draws(&lib, &own, None, &view);
+            let contains = |suffix: &str| {
+                draws.iter().any(|draw| {
+                    lib.get(draw.asset)
+                        .and_then(|a| a.parts().get(draw.part_index))
+                        .is_some_and(|p| p.prim_path.ends_with(suffix))
+                })
+            };
+            for fixed in [
+                "/Flap/Selector",
+                "/FlapIndicator/Pointer",
+                "/Trim/Yoke",
+                "/TrimPointer/Selector",
+                "/LeftPedals/Charcoal",
+            ] {
+                assert!(contains(fixed), "{fixed} missing at hide = {hide}");
+            }
+            for moving in [
+                "/Pilot/ControlWheel",
+                "/Copilot/ControlWheel",
+                "/Pilot/DisconnectLabel",
+                "/Pilot/PaddleInk",
+                "/Pilot/PilotSpiral",
+            ] {
+                assert_eq!(contains(moving), !hide, "{moving}");
+            }
+        }
+    }
+    Ok(())
+}
+
 fn check_cabin_faces(asset: UsdAircraftAsset) {
     let target = Geodetic::from_degrees(40.69, -74.17, 300.0);
     let stamp = stamp_looking_north_at(&target);
@@ -33,6 +87,7 @@ fn check_cabin_faces(asset: UsdAircraftAsset) {
         shutter_s: UsdAircraftAsset::DISPLAY_SHUTTER_S,
         hide_cockpit_controls: false,
         wipers_on_glass: false,
+        rain: 0.,
     };
     let external_view = AircraftSlotView {
         ownship_role: SlotCameraRole::External,
@@ -93,6 +148,7 @@ fn hiding_cockpit_controls_omits_ownship_yoke_in_interior_views() {
         shutter_s: UsdAircraftAsset::DISPLAY_SHUTTER_S,
         hide_cockpit_controls: false,
         wipers_on_glass: false,
+        rain: 0.,
     };
     let shown = pack_slot_draws(&lib, &own, None, &view);
     let p38 = lib.get(shown.first().unwrap().asset).unwrap();
@@ -128,6 +184,7 @@ fn exterior_windshield_filter_includes_canopy_glazing_and_excludes_panel_cover_g
         shutter_s: UsdAircraftAsset::DISPLAY_SHUTTER_S,
         hide_cockpit_controls: false,
         wipers_on_glass: false,
+        rain: 0.,
     };
     let p38_draws = pack_slot_draws(&p38_lib, &own, None, &p38_view);
     let p38 = p38_lib.get(p38_draws.first().unwrap().asset).unwrap();
@@ -198,6 +255,7 @@ fn c172_mirror_drops_dial_details_but_keeps_their_self_shadows()
         shutter_s: UsdAircraftAsset::DISPLAY_SHUTTER_S,
         hide_cockpit_controls: false,
         wipers_on_glass: false,
+        rain: 0.,
     };
     let draws = pack_slot_draws(&lib, &[aircraft_at(&target, true)], None, &view);
     let mut omitted = Vec::new();
@@ -246,6 +304,7 @@ fn c172_mirror_keeps_the_complete_opaque_exterior_from_cockpit_and_close_chase()
                 shutter_s: UsdAircraftAsset::DISPLAY_SHUTTER_S,
                 hide_cockpit_controls: true,
                 wipers_on_glass: false,
+                rain: 0.,
             };
             let target = Geodetic::from_degrees(
                 stamp.anchor.lat_deg + (forward_m / stamp.render_body.radius_meters).to_degrees(),

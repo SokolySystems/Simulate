@@ -28,6 +28,8 @@ pub(in crate::jsbsim_fdm) struct SystemNodes {
     cutoff: Option<NodeId>,
     active_engine: Option<NodeId>,
     flaps: Option<NodeId>,
+    dc_master: Option<NodeId>,
+    flap_motor: Option<NodeId>,
     gear: Option<NodeId>,
     gear_pos: Option<NodeId>,
     brake_left: Option<NodeId>,
@@ -100,6 +102,8 @@ impl SystemNodes {
             cutoff: node("propulsion/cutoff_cmd")?,
             active_engine: node("propulsion/active_engine")?,
             flaps: node("fcs/flap-cmd-norm")?,
+            dc_master: node("systems/dc-master")?,
+            flap_motor: node("systems/flap-motor-powered")?,
             gear: node("gear/gear-cmd-norm")?,
             gear_pos: node("gear/gear-pos-norm")?,
             brake_left: node("fcs/left-brake-cmd-norm")?,
@@ -162,6 +166,8 @@ impl SystemNodes {
             &mut self.starter,
             &mut self.magnetos,
             &mut self.flaps,
+            &mut self.dc_master,
+            &mut self.flap_motor,
             &mut self.brake_left,
             &mut self.brake_right,
         ]
@@ -271,7 +277,8 @@ impl SystemNodes {
         if let Some(active) = self.active_engine.filter(|_| !selector_held) {
             fdm.write_node(active, -1.0).map_err(fdm_error)?;
         }
-        let cranking = controls.starter || controls.magnetos == MagnetoSwitch::Start;
+        let powered = self.dc_master.is_none() || controls.auxiliary.battery;
+        let cranking = powered && (controls.starter || controls.magnetos == MagnetoSwitch::Start);
         let base_mix = if controls.fuel_cutoff && self.cutoff.is_none() {
             0.0
         } else {
@@ -298,6 +305,12 @@ impl SystemNodes {
         let [cool_l, cool_r] = self.coolant_flap;
         let [oil_l, oil_r] = self.oil_shutter;
         let commands = [
+            (self.dc_master, flag(controls.auxiliary.battery)),
+            // A wired command already accounts for the actuator's own supply.
+            (
+                self.flap_motor,
+                flag(self.flaps.is_none() || controls.auxiliary.battery),
+            ),
             (self.magnetos, controls.magnetos.magneto_cmd()),
             (self.mixture, if f_left || c0 { 0.0 } else { m_left }),
             (self.prop_pitch, if f_left { 0.0 } else { p_left }),
@@ -324,7 +337,9 @@ impl SystemNodes {
                 fdm.write_node(node, value).map_err(fdm_error)?;
             }
         }
-        let starters = controls.starter_engines.filter(|_| !selector_held);
+        let starters = controls
+            .starter_engines
+            .filter(|_| !selector_held && powered);
         let cutoffs = controls.fuel_cutoff_engines.filter(|_| !selector_held);
         self.write_engine_command(fdm, self.starter, starters, cranking)?;
         self.write_engine_command(fdm, self.cutoff, cutoffs, controls.fuel_cutoff)?;

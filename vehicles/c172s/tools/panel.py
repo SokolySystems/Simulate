@@ -1,6 +1,7 @@
 """Analog 172S fascia and dual controls, referenced to the pilot's panel plane."""
 
 import numpy as np
+import switchgear
 import auxiliary_panel
 import coaming
 import panel_controls
@@ -56,7 +57,9 @@ WHEEL_TURN_RAD = 1.46
 PEDAL_TRAVEL_M = 0.048
 POWER_TRAVEL_M = 0.062
 FLAP_STEP_M = 0.0067
-TRIM_POINTER_M = 0.055
+# 68.4 mm visible slot, 8.4 mm moving shoe, 2.5 mm each end.
+# A normalized command spans -1 to +1, so perUnit is half the stroke.
+TRIM_POINTER_M = 0.0275
 TRIM_TURN_RAD = 2 * np.pi
 
 
@@ -534,13 +537,14 @@ def build(assembly, pack, equipment):
         auxiliary_panel.ink(assembly, f"BusPull{i}", p - .0003*Y - .012*Z, .020, .005, text)
         pulls("AnodizedBlack").revolve(p, -Y, [(0, .0084), (.0045, .0084), (.007, .0072)], 6)
         pulls("Brushed").bar(p - .005 * Y, p - .010 * Y, .0062, 14)
-        pulls("Selector").bar(p - .010 * Y, p - .0145 * Y, .005, 14)
-        pulls("HardRubber").revolve(
+        moving, _ = switchgear.breaker(assembly, switchgear.EARLY[i], p, .010)
+        moving("Selector", "Shank").bar(p - .010 * Y, p - .0145 * Y, .005, 14)
+        moving("HardRubber", "Cap").revolve(
             p - .014 * Y, -Y, [(0, .0052), (.0055, .0055), (.0068, .0048), (.0062, .002)], 16
         )
 
 
-def build_controls(assembly, lid_angle=0., *, parked_lead=False):
+def build_controls(assembly, lid_angle=0., *, parked_lead=False, pedestal_view=None, early_paddle=False):
     """Both tails retain the lower switch panel, flight controls and pedals."""
     brow = assembly.group(FASCIA + "/GlareShield")
     coaming.padding(brow)
@@ -554,6 +558,6 @@ def build_controls(assembly, lid_angle=0., *, parked_lead=False):
                             parked_lead=parked_lead)
     with switch_panel.inclined_fascia(assembly, lid_angle):
         switch_panel.lower_panel(assembly, fixed)
-        panel_controls.power_controls(assembly, fixed, FASCIA, POWER_TRAVEL_M, FLAP_STEP_M)
-    panel_controls.trim_controls(assembly, fixed, FASCIA, TRIM_POINTER_M, TRIM_TURN_RAD)
+        panel_controls.power_controls(assembly, fixed, FASCIA, POWER_TRAVEL_M, FLAP_STEP_M, early_paddle)
+    panel_controls.trim_controls(assembly, fixed, FASCIA, TRIM_POINTER_M, TRIM_TURN_RAD, pedestal_view)
     panel_controls.pedals(assembly, PEDAL_TRAVEL_M)

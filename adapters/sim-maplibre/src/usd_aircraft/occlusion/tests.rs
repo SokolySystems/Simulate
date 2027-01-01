@@ -293,3 +293,46 @@ fn a_lamp_of_the_panel_lights_nothing_around_it() {
     assert_ne!(table(PartRole::CabinInterior, 1.0), dark);
     assert_eq!(table(PartRole::PanelLamp, 1.0), dark);
 }
+
+#[test]
+fn repaint_reuses_only_coincident_receivers() -> Result<(), Box<dyn std::error::Error>> {
+    let mut source = part_from(&[[Vec3::ZERO, Vec3::X, Vec3::Y]], Vec3::Z);
+    for vertex in &mut source.vertices {
+        vertex.occlusion = 0.25;
+    }
+    let donor = crate::UsdAircraftAsset::from_parts(vec![source.clone()]);
+    let mut candidate = source;
+    candidate.material.diffuse_rgb = [0.77; 3];
+    for vertex in &mut candidate.vertices {
+        vertex.occlusion = 1.;
+    }
+    let apply = |a: &mut UsdMeshPart| super::reuse_baked_by_path(std::slice::from_mut(a), &donor);
+    let mut paint = candidate.clone();
+    assert!(apply(&mut paint));
+    assert!(paint.vertices.iter().all(|v| v.occlusion == 0.25));
+    let mut shifted = candidate.clone();
+    shifted.rest_to_aircraft = DMat4::from_translation(glam::DVec3::Y * 0.002);
+    assert!(!apply(&mut shifted));
+    let mut reversed = candidate.clone();
+    reversed.indices.reverse();
+    assert!(!apply(&mut reversed));
+    let mut bent = candidate.clone();
+    bent.vertices.first_mut().ok_or("no corner")?.normal = Vec3::X.to_array();
+    assert!(!apply(&mut bent));
+    let mut moved = candidate.clone();
+    moved.vertices.first_mut().ok_or("no corner")?.position = [0., 0., 0.001];
+    assert!(!apply(&mut moved));
+
+    // One of two matches is below the reuse floor. The caller may
+    // subsequently bake without any light from this donor.
+    moved.prim_path.push_str("/new");
+    let mut parts = [candidate, moved];
+    assert!(!super::reuse_baked_by_path(&mut parts, &donor));
+    assert!(
+        parts
+            .iter()
+            .flat_map(|p| &p.vertices)
+            .all(|v| v.occlusion == 1.)
+    );
+    Ok(())
+}

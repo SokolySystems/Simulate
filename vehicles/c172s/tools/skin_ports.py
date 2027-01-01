@@ -25,7 +25,8 @@ def ports(group):
     if group == 'fixed':
         # Trim cables meet the stabilizer underside after union with the cone.
         yield (114,-4641,308),(16,12,27)
-        yield (512,-4720,329),(13,23,22)
+        # 27-31-00 Fig 202. Exit of the threaded rod at the hinge gap.
+        yield (511,-4719,366),(20,37,23)
         for s in (-1,1):
             yield (59*s,-4635,221),(12,52,12)
         for y,z in ((-4682,263),(-4696,342)):
@@ -36,7 +37,9 @@ def ports(group):
             yield (24*s,-4828,208),(26,26,15)
             yield (48*s,-4767,366),(69,94,68)
     if group == 'Elevator':
-        yield (512,-4993,348),(18,104,30)
+        # Front connection and swept slot for the actuator channel (RH).
+        yield (512,-4745,360),(26,31,54)
+        yield (511,-4987,335),(22,214,58)
         for s in (-1,1):
             yield (79*s,-4762,361),(16,38,36)
 
@@ -69,6 +72,8 @@ def returns(assembly, group, faces, origin):
         if group == 'wing':
             direction = [0, 1, .34]
         elif group == 'Rudder' and x==0:
+            direction = [0,-1,0]
+        elif group == 'Elevator' and z==360:
             direction = [0,-1,0]
         elif group == 'Elevator' and z==361:
             direction = [np.sign(x),0,0]

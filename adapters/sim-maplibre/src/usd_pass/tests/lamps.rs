@@ -6,7 +6,7 @@ use glam::DVec3;
 use sim_geo::Geodetic;
 
 use super::{aircraft_at, library, slot, stamp_looking_north_at};
-use crate::usd_aircraft::ControlJoint;
+use crate::usd_aircraft::ControlChannel;
 use crate::{
     PartRole, SlotCameraRole, UsdAircraftAsset, usd_pass::AircraftLibrary,
     usd_pass::AircraftSlotView, usd_pass::pack_slot_draws,
@@ -22,9 +22,16 @@ const LAMPS: [(&str, [f32; 3]); 2] = [
 fn with_lamps() -> UsdAircraftAsset {
     let asset = UsdAircraftAsset::embedded_n642sp().unwrap();
     let mut parts = asset.parts().to_vec();
-    let on_a_control = |joints: &[ControlJoint]| !joints.is_empty();
-    let joints = parts.iter().map(|part| part.control_joints.clone());
-    let joints = joints.into_iter().find(|joints| on_a_control(joints));
+    // The first animated part may be a flap lever, pedestal wheel or pedal.
+    // Use a column that carries both of the yoke rotations.
+    let joints = parts
+        .iter()
+        .find(|p| {
+            [ControlChannel::Roll, ControlChannel::Pitch]
+                .into_iter()
+                .all(|axis| p.control_joints.iter().any(|c| c.channel == axis))
+        })
+        .map(|p| p.control_joints.clone());
     let fittings = parts
         .iter_mut()
         .filter(|part| part.role == PartRole::CabinInterior);
@@ -51,6 +58,7 @@ fn seen(lib: &AircraftLibrary, ownship: bool, hide_the_yoke: bool) -> [Option<[f
         shutter_s: UsdAircraftAsset::DISPLAY_SHUTTER_S,
         hide_cockpit_controls: hide_the_yoke,
         wipers_on_glass: false,
+        rain: 0.,
     };
     let draws = pack_slot_draws(lib, &[aircraft_at(&target, ownship)], None, &view);
     LAMPS.map(|(path, _)| {

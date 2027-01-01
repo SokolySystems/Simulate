@@ -51,6 +51,7 @@ fn the_orions_screens_light_up_in_their_own_colours_and_its_prints_do_not() {
         shutter_s: UsdAircraftAsset::DISPLAY_SHUTTER_S,
         hide_cockpit_controls: false,
         wipers_on_glass: false,
+        rain: 0.,
     };
     let lib = AircraftLibrary::new(orion.clone());
     let draws = pack_slot_draws(&lib, &[aircraft_at(&target, true)], None, &view);
@@ -117,6 +118,7 @@ fn the_orions_antenna_wires_blend_over_the_sky_with_their_true_radius() {
         shutter_s: UsdAircraftAsset::DISPLAY_SHUTTER_S,
         hide_cockpit_controls: false,
         wipers_on_glass: false,
+        rain: 0.,
     };
     let lib = AircraftLibrary::new(orion.clone());
     let draws = pack_slot_draws(&lib, &[aircraft_at(&target, true)], None, &view);

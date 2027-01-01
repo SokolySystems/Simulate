@@ -213,6 +213,9 @@ pub(crate) fn compile_travel(
         control: ctrl_id.to_owned(),
         expected,
     };
+    if ms.drawn_at.is_some() && !matches!(inv.travel, Travel::Detents { .. }) {
+        return Err(miss("drawn_at requires a named detent".to_owned()));
+    }
     match &inv.travel {
         Travel::Fixed => Ok(TravelMap::Fixed),
         Travel::Detents { places, rest } => {
@@ -226,9 +229,18 @@ pub(crate) fn compile_travel(
                     .ok_or_else(|| miss(place.name.clone()))?;
                 values.push(v);
             }
-            if let Some(&v) = values.get(usize::from(*rest)) {
-                check_rest_zero(ctrl_id, v)?;
-            }
+            let drawn = match &ms.drawn_at {
+                Some(name) => places
+                    .iter()
+                    .position(|place| place.name == *name)
+                    .ok_or_else(|| miss(name.clone()))?,
+                None => usize::from(*rest),
+            };
+            let value = values
+                .get(drawn)
+                .copied()
+                .ok_or_else(|| miss("rest".to_owned()))?;
+            check_rest_zero(ctrl_id, value)?;
             Ok(TravelMap::Detents(values))
         }
         Travel::Range {

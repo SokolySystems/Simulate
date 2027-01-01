@@ -348,7 +348,7 @@ def inlet_shoulders(meshes):
     paths = ("NoseBowl/WhitePaint", "NoseBowl/Fasteners", "NoseBowl/Seam",
              "NoseCowlingWhite", "NoseCowlingStripe", "CowlHardware/DoorSeal")
     fair_section(meshes, paths, bowl_split)
-    for path in ("NoseBowl/WhitePaint", "NoseBowl/Baffle", "NoseBowl/HardRubber",
+    for path in ("NoseBowl/WhitePaint", "NoseBowl/Baffle",
                  "NoseCowlingWhite", "CowlHardware/DoorSeal"):
         mesh = meshes["Airframe/" + path]
         for points, normals in zip(mesh.points, mesh.normals):

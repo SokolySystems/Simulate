@@ -190,6 +190,16 @@ def joint(mesh, outer, inner, normal, depth=0.004):
 
 def stud(mesh, p, n, r=0.0058, *, recessed=False):
     """Seat a bevelled head, retaining a visible cross drive even on small screws when requested."""
+    # A single drive has several buffers for the cap, well and bevel.
+    # Save their original association through the sheet fairing passes.
+    start = mesh.count
+    _stud(mesh, p, n, r, recessed)
+    if not hasattr(mesh, "turned_heads"):
+        mesh.turned_heads = []
+    mesh.turned_heads.append((start, mesh.count, r, recessed))
+
+
+def _stud(mesh, p, n, r, recessed):
     if r < 0.004 and not recessed:
         mesh.revolve(p, n, [(-0.002, r), (0.0006, r), (0.0016, 0.7 * r)], 10)
         return

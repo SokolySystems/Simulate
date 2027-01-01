@@ -48,6 +48,7 @@ pub struct PickHit {
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct PickDetail {
     pub(crate) hit: PickHit,
+    pub(crate) increases_down: bool,
     pub(crate) ctrl_idx: usize,
     pub(crate) touch_idx: Option<usize>,
 }
@@ -233,7 +234,9 @@ impl CockpitScene {
             );
         }
 
-        hits.select_winner().map(|hit| PickDetail {
+        let hit = hits.select_winner()?;
+        Some(PickDetail {
+            increases_down: self.controls.get(hit.ctrl_idx)?.increases_down,
             hit: PickHit {
                 control: hit.control,
                 target: hit.target,

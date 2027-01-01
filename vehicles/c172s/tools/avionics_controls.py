@@ -21,6 +21,8 @@ from pathlib import Path
 import numpy as np
 from pxr import Usd, UsdGeom
 
+import panel_pick
+
 VEHICLE = Path(__file__).resolve().parents[1]
 OUTPUT = VEHICLE / "cockpit/controls.json"
 PANEL = "/C172/Cabin/InstrumentPanel/"
@@ -210,11 +212,10 @@ def switches(stage):
     """Each rocks about a pin that points to the right for the crew."""
     for name, path, throw in SWITCHES:
         part = Part(stage, PANEL + "Surround/" + path)
-        motion = {"type": "turn", "origin": short(part.middle() + PIN * part.into()),
-                  "axis": short(part.axes[0]),
-                  "travel": {"off": round(math.radians(throw), 6), "on": 0.}}
+        motion = panel_pick.toggle(stage.GetPrimAtPath(part.path), ("off", "on"))
+        assert abs(motion["travel"]["off"]-math.radians(throw)) < 1.e-8
         yield {"id": name, "panel": "electrics", "prims": {"moving": [part.path]},
-               "touch": part.touch(), "motion": [motion]}
+               "touch": panel_pick.thumb(part, motion), "motion": [motion]}
 
 
 def dimmers(stage):
@@ -249,19 +250,29 @@ def trim_paddles(stage):
     """Both halves rock together about a pin across them. Nose down is their upper end, which is
     the forward one as well, and nose up the lower, assumed: the ends are not marked."""
     ribs = WHEEL + "Charcoal"
-    paddles = Part(stage, WHEEL + "HardRubber", ribs)
-    paddles.square_up()
-    right, into, up = paddles.axes
+    ink = WHEEL + "PaddleInk"
+    # The rocker is much wider than it is long. The housing has the
+    # unambiguous long edge and defines forward even on the inclined cap.
+    housing = Part(stage, WHEEL + "RockerBase")
+    housing.square_up()
+    paddles = Part(stage, WHEEL + "HardRubber", ribs, ink)
+    # Split the top face only. The sidewalls and moving plunger do not
+    # make either half any larger when viewed nearly edge on at full roll.
+    contact = Part(stage, ribs, ink)
+    for item in (paddles, contact):
+        item.origin, item.axes = housing.origin, housing.axes
+        item.measure()
+    right, into, up = housing.axes
     pin = short(paddles.middle() + PIN * into)
     carrier = "pilots_wheel"
     for name, end in (("trim_up", -1), ("trim_down", 1)):
-        [touch] = paddles.touch()
+        [touch] = contact.touch()
         touch["half"][1] = round(touch["half"][1] / 2, 6)
-        touch["centre"] = short(paddles.middle() + end * touch["half"][1] * up)
+        touch["centre"] = short(contact.middle() + end * touch["half"][1] * up)
         turn = {"out": 0., "in": round(-end * math.radians(TRIM), 6)}
         # They are one part, which takes the motion of either from the second.
         yield {"id": f"yoke.{name}", "avionics": True, "carried_by": [carrier],
-               "prims": {"moving": [paddles.path, ribs]}, "touch": [touch],
+               "prims": {"moving": [paddles.path, ribs, ink]}, "touch": [touch],
                "motion": [{"type": "turn", "origin": pin, "axis": short(right), "travel": turn}]}
         carrier = f"yoke.{name}"
 
@@ -277,6 +288,26 @@ def yoke(stage):
     button = Part(stage, plunger, cap, ring)
     yield {"id": "yoke.go_around", "avionics": True, "prims": {"moving": [plunger, cap]},
            "touch": button.touch(), "motion": button.pressed()}
+
+
+def standalone(placed):
+    """The same metal without an installed deck. Two contacts under one thumb."""
+    disconnect, aft, forward, around = placed
+    for part, name in ((disconnect, "autopilot_disconnect"), (around, "go_around")):
+        [stroke] = part["motion"]
+        yield {"id": f"button.{name}.left", "panel": "flight", "fallback_for": [part["id"]],
+               "carried_by": part.get("carried_by", []), "prims": part["prims"],
+               "touch": part["touch"], "motion": [{**stroke, "travel": {
+                   "released": 0., "pressed": stroke["travel"]["in"]}}]}
+    names = ["nose_up", "nose_down"]
+    contacts = (aft, forward)
+    travel = {name: item["motion"][0]["travel"]["in"] for name, item in zip(names, contacts)}
+    yield {"id": "switch.pitch_trim.left", "panel": "flight",
+           "fallback_for": [item["id"] for item in contacts],
+           "pair": {"button": "switch.pitch_trim_arm.left", "places": names},
+           "carried_by": aft["carried_by"], "prims": aft["prims"],
+           "touch": [item["touch"][0] for item in contacts],
+           "motion": [{**aft["motion"][0], "travel": {"neutral": 0., **travel}}]}
 
 
 def pitch_wheel(stage):
@@ -302,12 +333,20 @@ def avionics(stage):
                 push = f"{name}.{pushed}"
                 yield {"id": push, "avionics": True, "motion": part.pressed()}
                 entry |= {"push": push, "carried_by": [push]}
+            turns = {"step": CLICK}
+            if entry["id"] == "navigator.volume":
+                # Some installations provide a bounded volume knob in lieu of an encoder.
+                stop = round(math.radians(DIMMED / 2), 6)
+                turns.update(least=-stop, most=stop)
             yield entry | {"prims": {"moving": [part.path]}, "touch": part.touch(),
-                           "motion": part.motion("turn", part.into(), {"step": CLICK})}
+                           "motion": part.motion("turn", part.into(), turns)}
         for key, path in keys:
             part = Part(stage, f"{AVIONICS}{unit}/Keys/{path}")
+            motion = part.pressed()
+            if name == "navigator" and key == "home":
+                motion[0]["travel"].update(released=0., pressed=PUSH)
             yield {"id": f"{name}.{key}", "avionics": True, "prims": {"moving": [part.path]},
-                   "touch": part.touch(), "motion": part.pressed()}
+                   "touch": part.touch(), "motion": motion}
     yield pitch_wheel(stage)
 
 
@@ -326,8 +365,13 @@ def document():
     """The file, with one control, carrier or lamp on a line."""
     shared, glass = (Usd.Stage.Open(str(VEHICLE / "usd" / name))
                      for name in ("c172s_detail.usdc", "n642sp_panel.usdc"))
+    original = Usd.Stage.Open(str(VEHICLE / "usd" / "n172sp_panel.usdc"))
+    fittings = panel_pick.contacts((shared, glass, original), Part)
+    thumb = list(yoke(shared))
     lists = {"carriers": [pilots_wheel(shared)],
-             "controls": [*switches(shared), *dimmers(shared), *avionics(glass), *yoke(shared)],
+             "fittings": [panel_pick.flaps(shared, Part), panel_pick.trim_wheel(shared, Part),
+                          *fittings, *standalone(thumb)],
+             "controls": [*switches(shared), *dimmers(shared), *avionics(glass), *thumb],
              "lamps": lamps(glass)}
     text = '{\n  "schema_version": 1'
     for name, entries in lists.items():

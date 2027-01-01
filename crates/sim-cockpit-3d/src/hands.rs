@@ -9,6 +9,7 @@ use crate::geometry::CockpitScene;
 use crate::pick::{HitTarget, PickDetail, Ray};
 use crate::pose::PoseBuffer;
 
+mod contacts;
 mod event;
 mod press;
 mod push;
@@ -212,11 +213,23 @@ impl PointerSession {
         };
         let before_len = out.len();
         let is_guard = force_guard || detail.hit.target == HitTarget::Guard;
+        let mut push = Push::begun(scene, &detail, is_guard, now);
         let outcome = if is_guard {
             if ctrl.guard.is_none() {
                 return out;
             }
             apply_guard_press(id, ctrl, &mut inv, &mut out)
+        } else if let Some(pair) = scene
+            .controls
+            .get(detail.ctrl_idx)
+            .and_then(|c| c.pair.as_ref())
+        {
+            if self.other_hand_on(id, false) || !contacts::close(pair, &detail, &mut inv, &mut out)
+            {
+                return out;
+            }
+            push = Push::In(pair.button);
+            contacts::held()
         } else {
             self.used_guard(id);
             apply_control_press(ctrl, scene, &detail, poses, &mut inv, &mut out)
@@ -244,7 +257,7 @@ impl PointerSession {
                 start_value,
                 start_detent,
                 expected_at: after.at,
-                push: Push::begun(scene, &detail, outcome.is_guard, now),
+                push,
             },
         );
         out
@@ -277,7 +290,11 @@ impl PointerSession {
             reanchor(hold, standing.at);
         }
         let [dx, dy] = delta_px;
-        let delta = dx - dy;
+        let delta = if hold.detail.increases_down {
+            dx + dy
+        } else {
+            dx - dy
+        };
         if !delta.is_finite() {
             return Vec::new();
         }
@@ -419,9 +436,10 @@ impl PointerSession {
             return Vec::new();
         }
         let cur = self.shown(positions, now);
-        let Some(hit) = scene.pick(ray, cur, poses) else {
+        let Some(detail) = scene.pick_detail(ray, cur, poses) else {
             return Vec::new();
         };
+        let hit = detail.hit;
         let id = hit.control;
         let (Some(ctrl), Some(standing)) = (cockpit.control(id), cur.standing(id)) else {
             return Vec::new();
@@ -440,6 +458,13 @@ impl PointerSession {
             self.commit_ahead(now, ahead, !out.is_empty());
             return out;
         }
+        // Guards retain their own opening direction. This sign belongs
+        // only to the motion of the hand on the underlying control.
+        let steps = if detail.increases_down {
+            steps.saturating_neg()
+        } else {
+            steps
+        };
         apply_wheel(id, ctrl, standing.at, steps, &mut inv, &mut out);
         if !out.is_empty() && self.held_open.contains(&id) && !self.other_hand_on(id, true) {
             let _ = work_all(&id, &mut inv, [ControlWork::Release], &mut out);

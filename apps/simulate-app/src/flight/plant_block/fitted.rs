@@ -6,9 +6,12 @@
 
 mod asked;
 mod crew;
+mod flap;
 mod refusal;
 mod saved;
+mod switchgear;
 mod told;
+mod trim;
 
 use std::sync::Arc;
 
@@ -38,6 +41,9 @@ pub struct Fitted {
     cockpit: Arc<Cockpit>,
     checklists: Arc<[Checklist]>,
     signals: Arc<[Signal]>,
+    flap: Option<flap::Feedback>,
+    trim: Option<trim::Feedback>,
+    panel: switchgear::Panel,
     takes: Arc<[Signal]>,
     /// Steps of the flight model in one step of the systems.
     every: u64,
@@ -246,6 +252,9 @@ impl PlantBlock {
         );
         let mut fitted = Fitted {
             aircraft: aircraft.to_owned(),
+            flap: flap::Feedback::bind(aircraft, &signals),
+            trim: trim::Feedback::bind(aircraft, &signals),
+            panel: switchgear::Panel::bind(aircraft, &signals),
             cockpit,
             checklists,
             signals,

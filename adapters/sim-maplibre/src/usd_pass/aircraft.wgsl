@@ -26,10 +26,12 @@ struct Draw {
     // Otherwise x soot source |x|, y start station, z fade length, w strength.
     soot: vec4<f32>,
     // where a display part's uv 0..1 lands in the atlas: xy origin, zw extent; x the radius
-    // of a wire (m)
+    // of a wire (m). On an unprinted cabin part, w >= 2 selects a
+    // reflection column plus two, xyz holds the ENU-to-aircraft quaternion.
     display: vec4<f32>,
     // xyz the ultraviolet flood lamp in ENU, w its level; w < 0 for a part
-    // whose emission it does not drive
+    // whose emission it does not drive. In survey captures w = -2
+    // encodes a coaxial pulse with the squared unit range in x.
     lamp: vec4<f32>,
 };
 
@@ -45,6 +47,7 @@ const LAMP_REFERENCE_M: f32 = 0.35;
 // Dial faces printed once: sRGB colour, and in alpha the glow of luminous paint.
 @group(2) @binding(4) var display_atlas: texture_2d<f32>;
 @group(2) @binding(5) var display_sampler: sampler;
+@group(2) @binding(6) var cabin_gloss: texture_2d<f32>;
 
 struct VertexIn {
     @location(0) position: vec3<f32>,
@@ -200,6 +203,7 @@ const WINDOW_BAND: f32 = 0.4;
 struct Surface {
     albedo: vec3<f32>,
     emissive: vec3<f32>,
+    bare: bool,
 };
 
 fn surface(in: VertexOut) -> Surface {
@@ -217,28 +221,37 @@ fn surface(in: VertexOut) -> Surface {
         let lamp = textureSampleGrad(display_atlas, display_sampler, uv,
             dpdx(row) * step_uv, dpdy(row) * step_uv).r;
         if (draw.soot.w < 0.0) {
-            return Surface(mix(draw.base_color.rgb, draw.soot.rgb, lamp), vec3<f32>(0.0));
+            return Surface(mix(draw.base_color.rgb, draw.soot.rgb, lamp), vec3<f32>(0.0), false);
         }
         let ink = select(draw.soot.rgb, vec3<f32>(1.12,0.26,0.026), draw.soot.w == 0.0);
-        return Surface(vec3<f32>(0.007), ink * lamp);
+        return Surface(vec3<f32>(0.007), ink * lamp, false);
     }
+    var bare = false;
     var printed = vec4<f32>(draw.base_color.rgb, 1.0);
     if (abs(draw.params.w - 4.0) < 0.5) {
         let uv = draw.display.xy + clamp(in.uv, vec2<f32>(0.0), vec2<f32>(1.0)) * draw.display.zw;
         printed = textureSample(display_atlas, display_sampler, uv);
-        // Silk-screened lettering shares the panel's wrinkle paint. The atlas
-        // stores the unprinted field at sRGB 14 and the light strokes at 222.
+        // The printed sliver and the panel below it have different window
+        // probes. Leave the substrate visible through counters and spaces.
+        // Keep the filtered partial strokes, including the atlas mip levels.
         if (draw.detail.x == -f32(RELIEF_CRACKLE)) {
-            let ink = clamp((printed.r - 0.00439) / (0.73046 - 0.00439), 0.0, 1.0);
-            printed = vec4<f32>(mix(draw.base_color.rgb, vec3<f32>(0.73046, 0.71569, 0.64448), ink), printed.a);
+            // White sRGB 222 on a 14 field, or sRGB 19 on the ivory arc.
+            let dark = draw.base_color.r > 0.45 && draw.params.z == ANODIZED_M;
+            let field = select(0.00439, draw.base_color.r, dark);
+            let pigment = select(vec3<f32>(0.73046, 0.71569, 0.64448),
+                                 vec3<f32>(0.00651, 0.00605, 0.00518), dark);
+            let ink = clamp((printed.r - field) / (pigment.r - field), 0.0, 1.0);
+            bare = ink <= 0.016;
+            printed = vec4<f32>(mix(draw.base_color.rgb, pigment, ink), printed.a);
         }
         if (draw.params.w > 4.1) {
             // Dark glass giving off its picture's own colours.
-            return Surface(vec3<f32>(0.007), printed.rgb * draw.emissive.rgb);
+            return Surface(vec3<f32>(0.007), printed.rgb * draw.emissive.rgb, false);
         }
     }
     var out: Surface;
     out.albedo = printed.rgb;
+    out.bare = bare;
     // Luminous paint glows as the UV lamp's irradiance falls on it.
     let to_lamp = draw.lamp.xyz - in.world;
     let lamp_d = max(length(to_lamp), 0.05);
@@ -247,6 +260,27 @@ fn surface(in: VertexOut) -> Surface {
     let flood = select(1.0, draw.lamp.w * irradiance, draw.lamp.w >= 0.0);
     out.emissive = draw.emissive.rgb * printed.a * flood;
     return out;
+}
+
+// Eight station probes. The rim texels coincide across octahedral folds.
+// The four rows integrate GGX lobes at perceptual roughness 0.10 to 0.46.
+// RGB is unit-world light returned from cabin surfaces, alpha the share
+// leaving through windows. The latter sees the current exterior lighting.
+fn gloss_field(ray: vec3<f32>, roughness: f32) -> vec4<f32> {
+    let q = draw.display.xyz;
+    let w = sqrt(max(0.0, 1.0 - dot(q, q)));
+    let local = ray + 2.0 * cross(q, cross(q, ray) + w * ray);
+    let p = local.xy / max(dot(abs(local), vec3<f32>(1.0)), 1e-5);
+    let folded = (1.0 - abs(p.yx)) * select(vec2<f32>(-1.0), vec2<f32>(1.0), p >= vec2<f32>(0.0));
+    let uv = select(p, folded, local.z < 0.0) * 0.5 + 0.5;
+    let row = clamp((roughness - 0.10) / 0.12, 0.0, 3.0);
+    let first = min(floor(row), 2.0);
+    let cell = vec2<f32>(draw.display.w - 2.0, first);
+    let unit = vec2<f32>(1.0 / 8.0, 1.0 / 4.0);
+    let a = unit * (cell + (0.5 + uv * 63.0) / 64.0);
+    let lo = textureSampleLevel(cabin_gloss, display_sampler, a, 0.0);
+    let hi = textureSampleLevel(cabin_gloss, display_sampler, a + vec2<f32>(0.0, unit.y), 0.0);
+    return mix(lo * lo, hi * hi, row - first);
 }
 
 // Reflectance of the airframe's undersides (assumed: weathered pale paint).
@@ -261,7 +295,15 @@ fn shade(in: VertexOut, front: bool, printed: Surface, eye: vec3<f32>) -> vec3<f
     if (!front) {
         geometric = -geometric;
     }
-    let finish = surface_finish(printed.albedo, geometric, in.local, in.local_normal, in.occlusion, in.uv, in.tangent);
+    var finish = surface_finish(printed.albedo, geometric, in.local, in.local_normal, in.occlusion, in.uv, in.tangent);
+    // A cap bends its reflection considerably more than the light reaching
+    // the substrate. Leave enamel visible even under a steep meniscus.
+    let wet = draw.lamp.w < 0.0 && draw.lamp.y > 0.0;
+    var substrate = finish.normal;
+    if (wet) {
+        finish = rain_finish(finish, in.local, in.local_normal, draw.lamp.y);
+        substrate = normalize(mix(substrate, finish.normal, 0.38));
+    }
     let n = finish.normal;
     let v = normalize(eye - world);
     let l = normalize(draw.sun.xyz);
@@ -299,8 +341,8 @@ fn shade(in: VertexOut, front: bool, printed: Surface, eye: vec3<f32>) -> vec3<f
     // the ground: warmer and dimmer than the blue it hides.
     let hidden = in.window.x * (1.0 - step(0.5, in.window.w));
     let underside = UNDERSIDE_ALBEDO * sky.ground.rgb * ground_lit;
-    let above = mix(sky_irradiance(n), underside * PI * (0.5 + 0.5 * n.z), hidden);
-    var fill = above + ground_irradiance(n, ground_lit);
+    let above = mix(sky_irradiance(substrate), underside * PI * (0.5 + 0.5 * substrate.z), hidden);
+    var fill = above + ground_irradiance(substrate, ground_lit);
     var reflected = sky_reflection(mirrored, l, roughness, ground_lit);
     reflected = mix(reflected, underside, hidden * smoothstep(0.0, 0.4, mirrored.z));
     var shelter = finish.occlusion;
@@ -331,7 +373,17 @@ fn shade(in: VertexOut, front: bool, printed: Surface, eye: vec3<f32>) -> vec3<f
     // upper trim separately. The baked irradiance averages these into
     // one pale lining. Restrict the directional occlusion to the turned
     // metal finish and soften the sill reflection with the surface lobe.
-    if (draw.detail.x == -f32(RELIEF_HANDLED) && draw.params.z == POLISHED_SLEEVE_M && metallic > 0.45) {
+    if (draw.params.w == 0.0 && draw.display.w >= 2.0 && roughness < 0.56) {
+        let field = gloss_field(mirrored, roughness);
+        let exterior = sky_reflection(mirrored, l, roughness, ground_lit);
+        let lining = lining_irradiance(ground_lit) / PI + beam_on(in.window.w) * BEAM_SCATTER * length(l.xy) / PI;
+        let day = cabin_under_cloud();
+        let pane = exterior * mix(1.0, day * day / (0.17 * gain), draw.params.y);
+        let response = field.rgb * lining + field.a * pane;
+        let sharp = 1.0 - smoothstep(0.34, 0.56, roughness);
+        let strength = sharp * mix(0.46, 0.96, smoothstep(0.06, 0.50, metallic));
+        reflected = mix(reflected, response, strength);
+    } else if (draw.detail.x == -f32(RELIEF_HANDLED) && draw.params.z == POLISHED_SLEEVE_M && metallic > 0.45) {
         let up = normalize(draw.enu_from_part[2].xyz);
         let fore = normalize(draw.enu_from_part[1].xyz);
         let elevation = dot(up, mirrored);
@@ -349,8 +401,24 @@ fn shade(in: VertexOut, front: bool, printed: Surface, eye: vec3<f32>) -> vec3<f
     let diffuse_ao = multi_bounce(ao, albedo * (1.0 - metallic));
     let specular_ao = specular_occlusion(n_dot_v, ao, roughness);
     let ambient = fill * (vec3<f32>(1.0) - env_f) * (1.0 - metallic) * albedo / PI * diffuse_ao + reflected * env_f * specular_ao;
-    return (diffuse + spec * min(n_dot_l * 4.0, 1.0)) * sun * n_dot_l
-        + ambient * gain + glow;
+    var pulse = vec3<f32>(0.0);
+    if (SURVEY_LIGHT && draw.lamp.w == -2.0 && draw.params.w <= 4.1) {
+        // A point flash at the optical centre lights exactly what the
+        // camera sees. Its half vector is v. Use the same GGX material
+        // and keep the ambient adaptation, shadow and display paths.
+        let r2 = max(dot(world, world), 0.0036);
+        let axial = ggx(n_dot_v, roughness) * 0.25 / max(n_dot_v * n_dot_v, 0.05);
+        let matte = (vec3<f32>(1.0) - f0) * (1.0 - metallic) * albedo / PI;
+        let lobe = f0 * axial * min(n_dot_v * 4.0, 1.0);
+        let ndv = select(n_dot_v, clamp(dot(substrate, v), 0.001, 1.0), wet);
+        pulse = vec3<f32>(0.91, 0.96, 1.0) * (draw.lamp.x / r2) * (ndv * matte + n_dot_v * lobe);
+    }
+    let direct = (diffuse + spec * min(n_dot_l * 4.0, 1.0)) * sun * n_dot_l;
+    if (wet) {
+        let turn = max(dot(substrate, l), 0.0) - n_dot_l;
+        return pulse + direct + diffuse * sun * turn + ambient * gain + glow;
+    }
+    return pulse + direct + ambient * gain + glow;
 }
 
 struct CabinLight {
@@ -445,7 +513,9 @@ fn ground_bounce(world: vec3<f32>, pixel: vec2<f32>) -> f32 {
 
 @fragment
 fn fs_opaque(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
-    let color = shade(in, front, surface(in), vec3<f32>(0.0));
+    let paint = surface(in);
+    let color = shade(in, front, paint, vec3<f32>(0.0));
+    if (paint.bare) { discard; }
     return vec4<f32>(display(color, EXPOSURE * sky.sun.w), 1.0);
 }
 
@@ -454,8 +524,9 @@ fn fs_opaque(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) 
 @fragment
 fn fs_reflected(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     let eye = vec3<f32>(0.0, 0.0, 2.0 * mirror.axis_level.w);
-    let color = shade(in, front, surface(in), eye);
-    if (in.world.z < mirror.axis_level.w) { discard; }
+    let paint = surface(in);
+    let color = shade(in, front, paint, eye);
+    if (paint.bare || in.world.z < mirror.axis_level.w) { discard; }
     return vec4<f32>(filmic(color, EXPOSURE * sky.sun.w), 1.0);
 }
 

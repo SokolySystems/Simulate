@@ -29,10 +29,16 @@ import skin_join
 import skin_finish
 import wing_lamps
 import stations
-from surfaces import Assembly, FINISHES
+from surfaces import Assembly, FINISHES, LAMP_GLOW
+
+# The lens is clear with the beacon off. Power affects the emitter only.
+LAMP_GLOW["BeaconEmitter"] = (1., .019, .005)
 
 FINISHES.update(
     {
+        "BeaconEmitter": ((.125,.134,.148), .46, .23),
+        "SmokeGlass": ((.15,.18,.23), .04, .14, .32),
+        "LensRing": ((.115,.129,.15), .49, .27),
         "Enamel": ((0.873, 0.883, 0.895), 0.018, 0.245),
         "MouldRubber": ((.024,.025,.027),.01,.74),
         "BladeInk": ((.005,.006,.008),.025,.32),
@@ -44,6 +50,10 @@ FINISHES.update(
         "ZincPrimer": ((.204,.161,.102),.09,.78),
         "WellPrimer": ((.246,.226,.197),.055,.82),
         "DullAlloy": ((.288,.252,.203),.31,.63),
+        "InletCast": ((.084,.095,.116),.30,.59),
+        "InletIron": ((.022,.026,.034),.18,.69),
+        "InletRubber": ((.0045,.0054,.0072),.04,.88),
+        "InletCadmium": ((.202,.169,.122),.39,.57),
         "WellShadow": ((.0038,.0031,.0028),.015,.94),
         "RecessSteel": ((.14,.13,.116),.16,.68),
         "ReturnPrimer": ((.032,.027,.021),.04,.87),
@@ -54,6 +64,7 @@ FINISHES.update(
         "Tailpipe": ((.099, .086, .089), .38, .48),
         "RolledSteel": ((.229, .208, .191), .59, .43),
         "Carbon": ((.009, .008, .008), .02, .91),
+        "RootBedding": ((.485,.415,.310),.010,.72),
         "QuarterSeal": ((.215, .224, .236), .0, .64),
         "BayPaint": ((.175, .162, .15), .04, .71),
         "Phosphor": ((.84,.68,.08), .02, .5),
@@ -107,7 +118,7 @@ FINE = ("BeamGlass", "BeaconLight", "TailLight",
         "QuarterLap", "BoardingTread", "RootSleeve", "RootBead", "InboardSeam",
         "SaddleScrews", "CuffRivetsLeft", "CuffRivetsRight", "SaddleScrewsDark",
         "GroundTrimRivets", "HingeWeb", "HingeHem", "RootRing", "RootCollar",
-        "CoolingFins", "CoolingFinsInner", "ShieldButtons", "Fold", "LineFerrules", "ScoopLip",
+        "CoolingFins", "CoolingFinsInner", "ShieldHeads", "ShieldButtons", "Fold", "ScoopLip",
         "HarnessWrap", "CapSeam", "CuffScrews", "StabilizerLap", "BalanceBolts",
         "RootPivot", "RootBush", "StabilizerLip", "FlapLip", "UpperSkinJoints", "TankPanelReveal", "PitotCollar")
 
@@ -128,11 +139,11 @@ def exterior_mounts(stage, base):
 
 def spinner_axis(stage):
     """Fit the visual shaft and blurred disc together, before local Y spin."""
-    # Common tip (0,2415,38.3) mm from 0436/0437, with the 0457
-    # bisector and 0440 backplate. This is a visual mount correction.
-    # The flight model and the POH thrust reference stay at their datums.
-    tilt = Gf.Rotation(Gf.Vec3d.XAxis(), -1.31)
-    origin = Gf.Vec3d(0, stations.DISC_Y - .050, .047)
+    from skin_cooling import YAW, TILT, HUB
+    # Rotate about Z, then incline the complete shaft in the X plane.
+    # These are display stations. They do not set the FDM thrust vector.
+    tilt = Gf.Rotation(Gf.Vec3d.ZAxis(), -YAW) * Gf.Rotation(Gf.Vec3d.XAxis(), TILT)
+    origin = Gf.Vec3d(*HUB)
     # The POH gives longitudinal distance, not distance along the shaft.
     shaft = tilt.TransformDir(Gf.Vec3d.YAxis())
     for name, distance in (("PropellerHub", 0.), ("PropellerDiscMount", .050)):
@@ -224,6 +235,8 @@ def build(output, inside=None):
     skin_join.sew(assembly)
     skin_finish.spring_line(assembly)
     skin_nose_gear.install(assembly)
+    import skin_fin_cap
+    skin_fin_cap.form(assembly.meshes)
     skin_rivets.surveyed_tail(assembly)
     skin_fittings.install_receiver(assembly)
     skin_fittings.rudder_drive(assembly)
@@ -233,9 +246,18 @@ def build(output, inside=None):
     skin_access.overlap_tabs(assembly)
     skin_finish.post_lap(assembly)
     skin_finish.trailing_bow(assembly)
+    import skin_saddle
+    skin_saddle.install(assembly)
+    import tab_channel
+    tab_channel.install(assembly)
+    from skin_heads import restore, rivets
+    restore(assembly.meshes)
+    from skin_cooling import install
+    install(assembly)
     for mesh in assembly.meshes.values():
         compact(mesh)
         crease_normals(mesh)
+    rivets(assembly.meshes)
     skin_finish.domes(assembly)
     assembly.write()
     skin_doors.pivots(stage)
@@ -295,6 +317,7 @@ def build(output, inside=None):
                 or leaf in ("EntryReturn", "EntryFold", "EntryFlange", "EntryBead", "HingePads")
                 or name in ("Airframe/Jambs/LuggageReturn", "Airframe/Jambs/BaggageBay")
                 or "/Rivets/" in name or "/WindowSurrounds/" in name
+                or leaf.startswith(("Inlet", "StarterRing"))
                 or (leaf in FINE and leaf not in ("SocketFloor","SocketHem"))
                 or name in ("Airframe/WingServices/Brushed", "Airframe/TailServices/Forging",
                             "Airframe/ExteriorHardware/Brushed", "Airframe/WingLights/Chrome")

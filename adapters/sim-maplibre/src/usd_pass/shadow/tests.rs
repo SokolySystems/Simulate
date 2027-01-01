@@ -17,6 +17,7 @@ fn view<'a>(stamp: &'a crate::ConformalFrameStamp, daylight: f32) -> AircraftSlo
         shutter_s: crate::UsdAircraftAsset::DISPLAY_SHUTTER_S,
         hide_cockpit_controls: false,
         wipers_on_glass: false,
+        rain: 0.,
     }
 }
 

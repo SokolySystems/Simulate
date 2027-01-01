@@ -56,12 +56,12 @@ comparable to the examples below. Historical installation dates are unknown.
   pointer below them, and the audio panel carries the marker lamps. The
   transponder has a window of its own. See
   [radio controls](../../../book/src/flying.md#flying-the-mechanical-172-panels)
-  and [coverage](../../../crates/sim-navaids/data/README.md). The remaining
-  radio trays, audio controls, breakers and
-  switches are visual models, except for the master and the avionics switch.
-  The yokes, pedals, push-pull controls, flap
-  selector, trim wheel and pointer follow commands. The flap selector uses
-  coarse detents. The estimated throws are named in `tools/panel.py`.
+  and [coverage](../../../crates/sim-navaids/data/README.md). Check the
+  [contact list](contacts.csv) against the installed systems before assuming
+  that a drawn switch or breaker carries a live reading. The flap selector,
+  mechanical pointer and each wing can move independently. The trim wheel,
+  pointer and tab also have separate readings. See the [systems checks](../../skills/vehicle-systems/SKILL.md)
+  for the fitted and basic configurations.
 - The model opts into daylight interior adaptation via `sim:enclosedCabin`.
   It boosts indirect fill in the enclosed cockpit. Direct light retains
   the shadow map. A finish can specify `sim:grainPitchM` in metres to
@@ -1420,13 +1420,40 @@ points, and tests moving triangles against adjacent fixed panels at nine
 angles plus neutral. It also checks the rudder sweep against the space
 between the elevator halves, the flap to aileron gap and the blade to
 bowl clearance throughout a revolution. Ranges follow the XML
-travel limits, with ±15° assumed for the elevator tab. These discrete
+travel limits with a separate −22° to +19° tab sweep in the elevator
+frame. The [tab linkage](../tools/check_tab_channel.py) also tests
+combinations of elevator and tab travel. These discrete
 checks do not certify all possible combinations or mechanical loads.
 The cabin and baggage doors are delivered closed. Use the separate
 [door sweep check](canopy.md#door-assembly) for their painted leaves.
 Inspection lids remain static.
 Inspect reflections, edge thickness, remaining light leaks and control
 extremes in both clay and painted views before visual acceptance.
+
+### Forward drive and evidence limits
+
+The propeller hub defines the visual shaft. The 1.18° right and 1.31°
+down angles, the offset and the parked blade clock are display fits to the
+walkaround. They do not alter thrust in the flight model. The blade roots,
+shutter disc and the 149-tooth rim share the installation. The cooling
+sheets and generator stay in the engine frame. The inspection rig drives
+the accessory train. The exterior shows the visible fan at rest.
+
+The [bowl seats](bowl_seats.csv) use separate charts for the lip, the
+cowl shoulders and the staggered cylinders. On the 1440 × 1080 view of
+0437, check the two port shield screws near (895, 377) and (914, 411),
+then verify the depth in 0438 and 0439. The shield pitch and screw backs
+are estimates. The red feature in the two defocused views does not
+identify a specific starter. The motor and rear boot follow the early
+installation pending confirmation. The
+[drive clearance test](../tools/check_engine_bay.py) reads the composed
+triangles in millimetres against the support land, separately from the
+mesh builder. Its clearances apply only to these display surfaces.
+
+Use the [trim observations](survey/trim_points.json) and
+[cameras](survey/trim.json) for the indexed wheel, independently of
+which switch state is shown. Keep all original images and composites
+outside the package.
 
 ## Rebuild and inspect a change
 
@@ -1524,8 +1551,12 @@ can light. They have the proportions of `lit_mm`, since a picture fills it.
 Include intentional assembly edits separately. Changes to the shared
 instrument definitions require rehashing the instrument package and
 both dependent vehicles. A geometry change also requires a fresh bake
-of the occlusion and cabin light. The targeted test below writes only
-the two 172S pairs. Verify all four files are nonempty before the next build.
+of the occlusion, cabin light and directional reflections. Verify the
+`.ao`, `.light` and `.gloss` tables for each of the two tails before the
+next build. Check triangle cost after the loader adds dial geometry.
+[Matched camera views](../../skills/vehicle-photo-fit/SKILL.md) use the
+same flight renderer. The [service layers](../../skills/vehicle-inspection/SKILL.md)
+remain separate from that package.
 
 ```sh
 uv run --offline --script vehicles/c172s/tools/avionics_controls.py

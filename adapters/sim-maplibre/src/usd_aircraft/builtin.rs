@@ -204,6 +204,12 @@ impl BuiltinAirframe {
         {
             tracing::error!("the {root} cabin-light table does not fit; the cabin is lit evenly");
         }
+        let field: Option<&super::gloss::Atlas> = match self {
+            Self::N642sp => Some(include_bytes!("builtin/data/n642sp.gloss")),
+            Self::N172sp => Some(include_bytes!("builtin/data/n172sp.gloss")),
+            _ => None,
+        };
+        asset.gloss = field.map(|data| super::gloss::Field::new(data, &asset.parts));
         Ok(asset)
     }
 

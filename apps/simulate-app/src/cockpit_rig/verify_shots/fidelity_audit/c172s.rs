@@ -2,6 +2,7 @@
 
 mod main_display;
 mod reference;
+mod survey;
 
 use std::path::Path;
 use std::sync::Arc;
@@ -133,6 +134,7 @@ const CLOSE: &[Shot] = &[
 ];
 
 fn candidate(tail: &str) -> Result<Arc<UsdAircraftAsset>, AppSimError> {
+    let light = std::env::var_os("SIMULATE_C172_SURVEY_LIGHT");
     if let Some(dir) = std::env::var_os("SIMULATE_C172_PACKAGE") {
         let package = LoadedSyspack::load(&DirectoryPackageSource::new(dir))?;
         assert_eq!(package.manifest().id, "c172s");
@@ -140,9 +142,22 @@ fn candidate(tail: &str) -> Result<Arc<UsdAircraftAsset>, AppSimError> {
             package.instrument_pack(),
             sim_pack::builtin_c172s_package()?.instrument_pack()
         );
+        if let Some(path) = light {
+            let data = std::fs::read(path).map_err(|error| AppSimError::Screenshot {
+                detail: error.to_string(),
+            })?;
+            return Ok(Arc::new(UsdAircraftAsset::from_survey_livery(
+                &package, tail, &data,
+            )?));
+        }
         return Ok(Arc::new(UsdAircraftAsset::from_syspack_livery(
             &package, tail,
         )?));
+    }
+    if light.is_some() {
+        return Err(AppSimError::Screenshot {
+            detail: "supply a directory package for the survey lighting".to_owned(),
+        });
     }
     if tail == "n642sp" {
         return Ok(UsdAircraftAsset::builtin(BuiltinAirframe::N642sp)?);
@@ -421,31 +436,7 @@ fn render_c172_detail() -> Result<(), AppSimError> {
     let Some(dir) = out_dir()? else {
         return Ok(());
     };
-    let mut h = VerifyHarness::new()?.ok_or_else(|| AppSimError::Screenshot {
-        detail: "C172S detail shots require an offscreen GPU".to_owned(),
-    })?;
-    h.flight.select_vehicle(FreeFlightVehicle::JsbsimC172)?;
-    h.rig
-        .supervisor_mut()
-        .set_free_aerodrome(sim_scenery::AerodromeId::NewarkKewr);
-    h.rig.set_show_instruments(false);
-    h.rig.set_show_conformal_hud(false);
-    h.rig.set_hide_cockpit_controls(false);
-    h.rig
-        .supervisor_mut()
-        .set_viewport_mode(OperatorViewportMode::Chase);
-    let tail = std::env::var("SIMULATE_C172_TAIL").unwrap_or_else(|_| "n642sp".to_owned());
-    let model = candidate(&tail)?;
-    // The conventional engine instruments follow the livery the flight wears.
-    h.flight
-        .select_livery_candidate("c172s", &tail, Arc::clone(&model))?;
-    spawn(&mut h, SpawnMode::Threshold)?;
-    settle(&mut h, 30)?;
-    let maps = h.rig.maps_mut().ok_or_else(|| AppSimError::Screenshot {
-        detail: "C172S shot missing the aircraft renderer".to_owned(),
-    })?;
-    maps.truth_mut()
-        .set_ownship_livery_asset(Arc::clone(&model))?;
+    let survey::Mounted { mut h, model, tail } = survey::mount()?;
     for shot in CLOSE {
         let mode = match shot.name {
             "dual_panel"

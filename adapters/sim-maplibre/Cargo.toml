@@ -11,6 +11,8 @@ workspace = true
 
 [features]
 default = []
+# Coaxial flash and per-candidate lighting in the native photo survey only.
+survey-light = ["dep:sha2"]
 web-lazy-hangar = ["sim-pack/web-lazy-hangar", "sim-raketa/web-lazy-hangar"]
 
 [dependencies]
@@ -37,6 +39,7 @@ openusd = { workspace = true }
 openusd-schemas = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+sha2 = { workspace = true, optional = true }
 flightdeck-map = { workspace = true }
 sim-core = { workspace = true }
 sim-geo = { workspace = true }

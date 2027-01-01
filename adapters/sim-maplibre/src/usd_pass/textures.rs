@@ -1,13 +1,13 @@
 //! An airframe's textures on the GPU, one bind group per asset: the albedo,
-//! normal and occlusion/roughness/metallic maps of its baked skin, then the
-//! display atlas its printed faces sample. An asset without a skin or an
+//! normal and occlusion/roughness/metallic maps of its baked skin, the
+//! display atlas and the optional cabin reflection field. An asset without a skin or an
 //! atlas binds one-texel blanks in their place, so every part draws through
 //! the same layout; only parts of the skin and display draw kinds sample them.
 
 use maplibre::render::upload_queue::UploadQueue;
 use wgpu::util::DeviceExt;
 
-use crate::usd_aircraft::{DisplayAtlas, SkinFormat, SkinMap, SkinTextures};
+use crate::usd_aircraft::{DisplayAtlas, SkinFormat, SkinMap, SkinTextures, gloss};
 
 /// Anisotropic taps for skin seen along a wing or boom, where texels are
 /// foreshortened many times over.
@@ -58,6 +58,7 @@ impl AssetTexturesGpu {
                 sampler_entry(3),
                 texture_entry(4),
                 sampler_entry(5),
+                texture_entry(6),
             ],
         });
         let skin_sampler = sampler(device, "usd skin", SKIN_ANISOTROPY);
@@ -76,7 +77,7 @@ impl AssetTexturesGpu {
             device,
             &layout,
             [&skin_sampler, &display_sampler],
-            [albedo, normal, orm, atlas],
+            [albedo, normal, orm, atlas, orm],
         );
         Self {
             layout,
@@ -97,6 +98,7 @@ impl AssetTexturesGpu {
         queue: &impl TextureUpload,
         skin: Option<&SkinTextures>,
         atlas: Option<&DisplayAtlas>,
+        reflections: Option<&gloss::Atlas>,
     ) -> UploadedTextures {
         let limit = device.limits().max_texture_dimension_2d;
         let skin = skin.map(|skin| {
@@ -114,29 +116,44 @@ impl AssetTexturesGpu {
             .map_or([blank_albedo, blank_normal, blank_orm], |[a, n, o]| {
                 [a, n, o]
             });
+        let field = reflections.map(|data| {
+            let desc = descriptor(
+                (SkinFormat::Rgba8, TEXTURE_USAGE),
+                gloss::WIDTH as u32,
+                gloss::HEIGHT as u32,
+                1,
+            );
+            queue.texture_with_data(device, &desc, data)
+        });
         let group = bind(
             device,
             &self.layout,
             [&self.skin_sampler, &self.display_sampler],
-            [albedo, normal, orm, atlas.as_ref().unwrap_or(blank_atlas)],
+            [
+                albedo,
+                normal,
+                orm,
+                atlas.as_ref().unwrap_or(blank_atlas),
+                field.as_ref().unwrap_or(blank_orm),
+            ],
         );
         if let Some(maps) = skin {
             self.uploaded.extend(maps);
         }
         self.uploaded.extend(atlas.clone());
+        self.uploaded.extend(field);
         UploadedTextures { group, atlas }
     }
 }
 
-/// The bind group of the three skin maps and the display atlas, in binding
-/// order, with the skin's sampler and then the atlas's.
+/// Bind the baked skin, the display atlas and the optional directional light field.
 fn bind(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
     [skin_sampler, display_sampler]: [&wgpu::Sampler; 2],
-    textures: [&wgpu::Texture; 4],
+    textures: [&wgpu::Texture; 5],
 ) -> wgpu::BindGroup {
-    let [albedo, normal, orm, atlas] =
+    let [albedo, normal, orm, atlas, field] =
         textures.map(|t| t.create_view(&wgpu::TextureViewDescriptor::default()));
     let texture = |binding, view| wgpu::BindGroupEntry {
         binding,
@@ -154,6 +171,7 @@ fn bind(
                 resource: wgpu::BindingResource::Sampler(skin_sampler),
             },
             texture(4, &atlas),
+            texture(6, &field),
             wgpu::BindGroupEntry {
                 binding: 5,
                 resource: wgpu::BindingResource::Sampler(display_sampler),

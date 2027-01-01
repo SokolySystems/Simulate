@@ -304,7 +304,13 @@ fn write_cabin_tables(airframe: BuiltinAirframe, stem: &str) -> TestResult {
     }
     let table = occlusion::baked_table_compact(asset.parts());
     std::fs::write(dir.join(format!("{stem}.ao")), table)?;
-    let table = cabin_light::bake::table(asset.parts());
+    let table = if matches!(airframe, BuiltinAirframe::N642sp | BuiltinAirframe::N172sp) {
+        let (table, gloss) = cabin_light::bake::tables(asset.parts());
+        std::fs::write(dir.join(format!("{stem}.gloss")), gloss)?;
+        table
+    } else {
+        cabin_light::bake::table(asset.parts())
+    };
     std::fs::write(dir.join(format!("{stem}.light")), table)?;
     Ok(())
 }

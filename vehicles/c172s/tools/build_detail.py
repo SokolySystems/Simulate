@@ -63,11 +63,11 @@ def build_panels(shared, directory):
 
 
 def build(output, pilot_advance=0., open_glovebox=False, deployed=False,
-          *, parked_lead=False):
+          *, parked_lead=False, pedestal_view=None, early_paddle=False):
     """Author cabin furniture, controls and instrument layers."""
     assembly = layer("equipment")
     panel.build_controls(assembly, np.deg2rad(98.) if open_glovebox else 0.,
-                         parked_lead=parked_lead)
+                         parked_lead=parked_lead, pedestal_view=pedestal_view, early_paddle=early_paddle)
     build_panels(assembly, output.parent)
     cabin.build(assembly, pilot_advance, deployed)
     export(assembly, output)
@@ -87,8 +87,12 @@ if __name__ == "__main__":
     visor.add_argument("--fold-right-visor", action="store_true", help="Fold the copilot pane aft as in 0405")
     visor.add_argument("--deploy-visors", action="store_true", help="Swing the pilot visor to the door as in 0403")
     parser.add_argument("--parked-lead", action="store_true",
-                        help="Raise the pilot coil for parked 0393 and 0420 only. Fouls at full roll.")
+                        help="Gather the pilot loom as in the 0393, 0420 and 1831 surveys.")
+    parser.add_argument("--pedestal-view", choices=("0068", "1828", "1829", "1830"),
+                        help="Survey only. Loose cord in 1828, empty clip in others and LEFT in 1829–30")
+    parser.add_argument("--early-paddle", action="store_true",
+                        help="Survey only. Earlier flap grip roll in 0395, 0396, 0409 and 0412")
     args = parser.parse_args()
     build(args.output.resolve(), .001 * args.pilot_forward_mm, args.open_glovebox,
           "folded" if args.fold_right_visor else args.deploy_visors,
-          parked_lead=args.parked_lead)
+          parked_lead=args.parked_lead, pedestal_view=args.pedestal_view, early_paddle=args.early_paddle)

@@ -10,7 +10,7 @@ use sim_render::Camera;
 use sim_scenario::{OperatorViewportMode, SimTimeScale};
 use sim_scenery::AerodromeId;
 
-use super::{SHOT_SIZE, VerifyHarness, poll_gpu};
+use super::{VerifyHarness, poll_gpu};
 use crate::error::AppSimError;
 use crate::esc_menu::SpawnMode;
 use crate::gallery::save_png;
@@ -191,10 +191,10 @@ pub(super) fn draw_camera_lit(
     out: &Path,
 ) -> Result<(), AppSimError> {
     let rgba = capture_camera_lit(h, camera, sun_ecef)?;
-    save_png(out, SHOT_SIZE, rgba)
+    save_png(out, h.size_px, rgba)
 }
 
-/// The frame `camera` sees lit by a Sun along `sun_ecef`, as [`SHOT_SIZE`] RGBA rows,
+/// The frame `camera` sees lit by a Sun along `sun_ecef`, as RGBA rows at the harness size,
 /// once streamed tiles have settled.
 pub(super) fn capture_camera_lit(
     h: &mut VerifyHarness,
@@ -211,7 +211,7 @@ pub(super) fn capture_camera_lit(
         h.rig.invalidate_chart();
         let _globe = h
             .rig
-            .prepare_frame(&h.gpu.queue, SHOT_SIZE, &h.flight, &cam, &sky, &[])?;
+            .prepare_frame(&h.gpu.queue, h.size_px, &h.flight, &cam, &sky, &[])?;
         poll_gpu(&h.gpu)?;
         std::thread::sleep(std::time::Duration::from_millis(20));
     }

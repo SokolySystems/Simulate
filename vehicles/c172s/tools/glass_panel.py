@@ -1,6 +1,8 @@
 """N642SP panel. Unit coordinates are metres from the mounting plane, -Y toward the pilot."""
 
 import numpy as np
+import switchgear
+import panel_metal
 import panel
 import panel_sheet
 from pxr import Gf, UsdGeom
@@ -433,7 +435,7 @@ def sheet_breakers(assembly):
             c = np.array([x, panel_sheet.FRONT + panel_sheet.setback(x, height), height])
             # Six dark flats and a turned bright arris around the socket.
             collar = part("SteelNut", "Brushed")
-            collar.revolve(c, -Y, [(0, .0076), (.0009, .0078), (.0012, .0064)], 16, seated=True)
+            panel_metal.lock_ring(part("TurnedSteel", "Lock/SeatKnurls"), c, i)
             # The nut's flats lie almost parallel to the tape. The sleeve
             # steps out ahead of the hex, leaving only the corners exposed.
             phi = np.arange(6) * np.pi / 3 + (.04, -.09, .12)[i % 3]
@@ -448,7 +450,8 @@ def sheet_breakers(assembly):
             # In 0408 the digits are recessed in a rounded lip. The narrow
             # moving plunger ends where it enters the larger fixed barrel.
             reach = c[1] - face[1]
-            part("BreakerCap", "HardRubber").revolve(face, Y, [
+            moving, joints = switchgear.breaker(assembly, switchgear.GLASS[row][i], c, .0051)
+            moving("BreakerCap", "Cap").revolve(face, Y, [
                 (.00012, .00335), (-.00038, .00380), (-.00046, .00430), (.00009, .00483),
                 (.00076, .00497), (.00181, .00441),
                 (reach - .0051, .00441)], 20)
@@ -456,6 +459,7 @@ def sheet_breakers(assembly):
                                     (.00586, .00531), (.00586, .00447)], 16, seated=True)
             path = panel.FASCIA + f"/Breakers/Row{row}/Button{i}"
             assembly.display(path, face - .00018 * Y, .0057, .0061, str(amp))
+            switchgear.attach(assembly, path, joints)
             assembly.uvs[path] = legend_uvs(.044, .06)
             if title:
                 breaker_legend(assembly, path, title, row, i)

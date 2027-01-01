@@ -207,7 +207,7 @@ fn a_part_of_the_wheel_moves_with_it_and_with_the_press() {
 #[test]
 fn a_switch_that_the_avionics_lack_goes_with_the_wheel_all_the_same() {
     let flown = [0.6, 0.45];
-    let paddles = ["HardRubber", "Charcoal"].map(|part| format!("{WHEEL}{part}"));
+    let paddles = ["HardRubber", "Charcoal", "PaddleInk"].map(|part| format!("{WHEEL}{part}"));
     let bare = with_buttons(&[], flown);
     let scene = bare.cockpit_3d_scene().unwrap();
     for path in paddles.iter().chain([&format!("{WHEEL}Red")]) {
@@ -228,7 +228,10 @@ fn a_switch_that_the_avionics_lack_goes_with_the_wheel_all_the_same() {
 #[test]
 fn a_switch_of_the_wheel_is_hidden_with_it() {
     let model = UsdAircraftAsset::builtin(BuiltinAirframe::N642sp).unwrap();
-    for (_, name, _) in ON_THE_WHEEL.into_iter().chain([("", "HardRubber", None)]) {
+    for (_, name, _) in ON_THE_WHEEL
+        .into_iter()
+        .chain([("", "HardRubber", None), ("", "PaddleInk", None)])
+    {
         let path = format!("{WHEEL}{name}");
         let part = model.parts().iter().find(|part| part.prim_path == path);
         assert_eq!(part.unwrap().role, PartRole::CockpitControl, "{path}");
@@ -250,6 +253,46 @@ fn with_the_yoke_out_of_view_a_click_reaches_the_panel_behind_it() {
     assert!(!behind.is_empty());
     let of_the_wheel = |name: &String| ON_THE_WHEEL.iter().any(|(own, ..)| own == name);
     assert!(!behind.iter().any(of_the_wheel), "{behind:?}");
+}
+
+#[test]
+fn both_trim_caps_work_across_the_printed_face_even_at_full_roll()
+-> Result<(), Box<dyn std::error::Error>> {
+    let model = UsdAircraftAsset::builtin(BuiltinAirframe::N642sp)?;
+    let path = format!("{WHEEL}Charcoal");
+    let ink = format!("{WHEEL}PaddleInk");
+    let neutral = held_at([0., 0.]);
+    // Measure on both halves of the painted rocker. The top is inclined
+    // relative to the column, so a ray into the body can hit the other end.
+    let right = DVec3::new(0.9265, -0.1817, -0.3295).normalize();
+    let forward = DVec3::new(0.3365, 0.7921, 0.5092).normalize();
+    let normal = right.cross(forward).normalize();
+    let centre = drawn_at(&neutral, &model, "Charcoal", None) + 0.00015 * normal;
+    for flown in FLOWN {
+        let flight = held_at(flown);
+        let moved = posed(&flight, &path, None);
+        for (id, end) in [("yoke.trim_down", 1.), ("yoke.trim_up", -1.)] {
+            let turned = posed(&flight, &path, Some(id));
+            assert!(turned.abs_diff_eq(posed(&flight, &ink, Some(id)), 1e-10));
+            for side in [-1., 1.] {
+                let mark = centre + 0.00568 * side * right + 0.0024 * end * forward;
+                let at = moved.transform_point3(mark);
+                let ray = sight_of(&flight, at);
+                assert_eq!(
+                    found(&flight, ray, false).as_deref(),
+                    Some(id),
+                    "{flown:?}, {side}"
+                );
+                assert_ne!(found(&flight, ray, true).as_deref(), Some(id));
+                let pressed = turned.transform_point3(mark) - at;
+                assert!(
+                    pressed.dot(moved.transform_vector3(normal)) < -0.0002,
+                    "{id}"
+                );
+            }
+        }
+    }
+    Ok(())
 }
 
 #[test]

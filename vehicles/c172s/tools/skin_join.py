@@ -325,8 +325,6 @@ def sew(assembly):
         body = join(body,load(leaf,len(names),[.0000372,.0000193,.0000131]))
         names.extend(leaf)
     save(names,punch(punch(body,'fin'),'fixed'),'fixed')
-    from skin_fittings import tail_root_covers
-    tail_root_covers(assembly)
     names = air('HighWingTrim WingServices/RootNose WingServices/CoveReturn')
     save(names,punch(trim_root(load(names)),'wing'),'wing')
     names = air('CabinTrim CabinWhite GearStruts')

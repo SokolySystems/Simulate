@@ -56,9 +56,17 @@ def dimples(part, heads):
         seat = centre+(.00009 if flush else .00016)*n
         r = (.00212,.00336,.0051)
         slope = .030 if flush else .047
-        normals = np.vstack((unit(n-.3*slope*radial),unit(n-slope*radial),np.tile(n,(8,1))))
-        part.add([seat+height*n+radius*radial for height,radius in
-                  zip((.000035,.000072,.000105),r)],faces,normals)
+        rim = np.tile(n,(8,1))
+        rings = [seat+h*n+radius*radial for h,radius in zip((.000035,.000072,.000105),r)]
+        if abs(centre[0])>2.85:
+            # Outboard the middle witness ring is 8 microns above a
+            # straight return. Preserve both boundaries and the mean
+            # slope, leaving room for the analog dials at load time.
+            normals = np.vstack((unit(n-1.12*slope*radial),rim))
+            part.add([rings[0],rings[2]],band,normals)
+        else:
+            normals = np.vstack((unit(n-.3*slope*radial),unit(n-slope*radial),rim))
+            part.add(rings,faces,normals)
 
 
 def sheet(assembly):
@@ -236,6 +244,8 @@ def saddle(meshes):
         return p + weight[:,None]*np.array([-.0277,.0098,.0122])
 
     fair_section(meshes, [k[9:] for k in meshes if k.startswith("Airframe/")], form)
+    import skin_saddle
+    skin_saddle.form(meshes)
     # Short lap runs and fasteners interpolate a curved shoulder differently
     # from the coarser cone tessellation. Seat each one on the final triangles.
     from skin_mesh import Cast
@@ -283,8 +293,6 @@ def stabilizer_lap(meshes):
     # Each sweep has eight points per station and two separate end fans.
     for i in range(0, len(lap.points), 3):
         path = lap.points[i].reshape(-1, 8, 3).mean(axis=1)
-        if path[0, 0] > 0:
-            continue
         seated = [host.point(p[:2], 1, .00049) for p in path]
         strip = Mesh()
         strip.sweep(seated, .00042, Y, 8)

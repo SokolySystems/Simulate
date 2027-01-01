@@ -2,7 +2,7 @@
 
 use glam::{DMat4, DVec3};
 use sim_aircraft_systems::{
-    Control, ControlId, Keeps, Place, Positions, Refused, Standing, Travel,
+    Control, ControlId, Keeps, Place, Positions, Refused, Role, Standing, Travel,
 };
 use sim_core::{ControlWork, CrewAction};
 
@@ -58,6 +58,24 @@ pub(super) fn step_range(ctrl: &Control, now: f64, up: bool) -> Option<f64> {
     else {
         return None;
     };
+    // A slotted flap gate with named stops at both ends advances one catch per
+    // notch. Continuous drag and other marked ranges keep their intermediate travel.
+    let marked = |x: f64| marks.iter().any(|m| (m.at - x).abs() <= m.catch);
+    if ctrl.role == Some(Role::FlapLever) && marked(*least) && marked(*most) {
+        return if up {
+            marks
+                .iter()
+                .filter(|m| m.at - m.catch > now)
+                .map(|m| m.at)
+                .reduce(f64::min)
+        } else {
+            marks
+                .iter()
+                .filter(|m| m.at + m.catch < now)
+                .map(|m| m.at)
+                .reduce(f64::max)
+        };
+    }
     let step = (most - least) * WHEEL_RANGE_FRACTION;
     let raw = if up { now + step } else { now - step }.clamp(*least, *most);
     let to = if up {
@@ -260,7 +278,15 @@ pub(super) fn click_side_up(
             (p_local - touch.obb.centre).dot(axis * sign)
         }
         MotionAxis::Turn { origin, axis } => {
-            let tangent = axis.cross(touch.obb.centre - origin);
+            // A thumb loads the face; a deep case can put the box centre on
+            // the pin or even behind it. Other levers move about their own pin.
+            let radial = if touch.rocker {
+                let [_, _, out] = touch.obb.axes;
+                out
+            } else {
+                touch.obb.centre - origin
+            };
+            let tangent = axis.cross(radial);
             if tangent.length_squared() > 1e-10 {
                 let p_local = world.inverse().transform_point3(detail.hit.point);
                 (p_local - touch.obb.centre).dot(tangent * sign)

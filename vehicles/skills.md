@@ -8,7 +8,8 @@ description: >-
   (powerplant, measured and BEM propeller maps, governors, mass), air-data,
   instrument packs and cockpit, closed-loop test flying against the source test
   card with a validation record, per-vehicle camera views, and photo alignment
-  by camera resection for exterior and cockpit. Worked examples: vehicles/p38g,
+  by camera resection for exterior and cockpit. Routes to photo registration,
+  MBD signals and faults, or mechanical inspection and render tiers. Worked examples: vehicles/p38g,
   vehicles/c172s, vehicles/c172p, vehicles/apollo-11, vehicles/hst.
 ---
 
@@ -25,6 +26,18 @@ description: >-
 | 5 大氣資料、儀表與座艙 | 皮托靜壓裝置、PEC、儀表包引用、座艙契約 | PEC 載入與指示空速測試 |
 | 6 閉環試飛 | `performance/poh_benchmarks.json`、`performance/validation.json` | 試飛卡逐列結果與驗證紀錄一致 |
 | 7 視覺 | 表面、`views/cameras.json`、照片對齊 | 對齊視角下逐張目視、重投影殘差測試 |
+
+## 按任務選讀
+
+保留本頁的構型、來源與交接規則。只載入有關的工作指引。階段說明工作次序，下面的分工說明誰擁有資料和哪些證據足夠。
+
+| 任務 | 專項技能 | 交付依據 |
+| --- | --- | --- |
+| 外形、內裝、材質與相機 | [幾何與照片](skills/vehicle-photo-fit/SKILL.md) | 圖紙尺寸、同機位疊圖、保留視角和誤差 |
+| MBD、匯流排、襟翼、配平、指示或故障 | [系統與回授](skills/vehicle-systems/SKILL.md) | 命令、實際輸出、讀值分離的台架與整機測試 |
+| 鋼索、齒輪、裝配、檢修與飛行端可見性 | [檢修與可見層](skills/vehicle-inspection/SKILL.md) | 獨立零件、動態間隙、顯示成本、發行包隔離 |
+
+跨層改動沿同一個部件核對。例如襟翼改動從馬達供電與限位追到螺桿、兩翼與機械指針，再以實際顯示機位核對。只改塗裝時沿用原有運算模型。交接時逐項列出已驗證的層級。
 
 ## 接手與逐步交付
 

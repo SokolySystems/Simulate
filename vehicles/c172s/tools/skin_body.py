@@ -191,7 +191,7 @@ def fair_belly(assembly):
     for key in (
         "CabinWhite", "GearStruts", "TailCone", "NoseCowlingStripe",
         "NoseCowlingWhite", "CowlHardware/ServiceDoor", "CowlHardware/DoorSeal", "CowlHardware/Heat", "CowlHardware/HardRubber",
-        "NoseBowl/WhitePaint", "NoseBowl/Baffle", "NoseBowl/HardRubber", "NoseBowl/Enamel",
+        "NoseBowl/WhitePaint", "NoseBowl/Baffle", "NoseBowl/Enamel",
     ):
         mesh = assembly.meshes["Airframe/" + key]
         for i, points in enumerate(mesh.points):

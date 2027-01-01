@@ -17,10 +17,10 @@ P.upperScrew,shoulder,-360.0,1899.0,0436 0437 0440 0457
 S.upperScrew,shoulder,360.0,1899.0,0436 0437 0440 0457
 P.shoulder,shoulder,-238.0,1907.0,0436 0437
 induction,frame,0.0,-5.95,0437 0441
-P.shieldTop,shield,213.35,22.45,0437
-P.shieldPitch,shield,27.54,0.19,0437
-P.shieldUpper,shield,219.58,2.0,0437
-P.shieldLower,shield,244.35,-30.99,0437
+P.shieldTop,bank,153.67,-40.0,0437
+P.shieldPitch,bank,31.75,0.23,0437
+P.shieldUpper,bank,160.1,-63.2,0437
+P.shieldLower,bank,187.6,-101.7,0437
 S.shoulder,shoulder,238.0,1907.0,0436 0437
 lower.fastener1,lower,-285.6,33.7,0437 0441
 lower.fastener2,lower,-285.6,12.25,0437 0441

@@ -85,7 +85,9 @@ def _tailplane(x, y, z, part="tail"):
         "Elevator", "Bushing", "Clevis", "TorqueTube", "RootRing", "RootSeat",
         "RootBush", "RootSleeve", "BearingShield", "RootLink", "RootPivot",
         "RootBolts", "RootLug", "RootCollar", "PocketHanger", "Bond",
-        "WebReturn", "InnerWebReturn", "InnerHeel", "BracketRivets", "SparWell",
+        # Finish changes at the centre and RH outboard knuckles only.
+        # Both colours of the fixed support share one bearing datum.
+        "WebReturn", "InnerWebReturn", "InnerHeel", "BracketRivets", "SparWell", "PaintedSpar",
         "MiddleDoubler", "WellLiner", "SparBolts", "HangerBolts", "HingeNut", "HingeRace", "BronzeRace", "KnuckleStain",
         "SocketHeel", "HeelBolts", "PinEnd", "BrakeSteel", "Brushed", "Fasteners")
     horn = .024*_blend(a,1.32,1.54)*_blend(run,.035,.14)

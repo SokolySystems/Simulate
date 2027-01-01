@@ -328,12 +328,18 @@ impl Flight {
     #[must_use]
     pub fn articulation(&self) -> AirframeArticulation {
         match &self.mode {
-            Mode::Free { world, .. } => {
+            Mode::Free { world, vehicle, .. } => {
                 world
                     .session()
                     .map_or_else(AirframeArticulation::default, |session| {
                         let elapsed_s = seconds(session.physics_time());
-                        session.block().plant().articulation(elapsed_s)
+                        let block = session.block();
+                        let mut art = block.plant().articulation(elapsed_s);
+                        block.pose_systems(
+                            matches!(vehicle, FreeFlightVehicle::JsbsimC172),
+                            &mut art,
+                        );
+                        art
                     })
             }
             Mode::Scenario(run) => run.articulation(),

@@ -261,6 +261,11 @@
          steering when no linkage is connected (172S POH section 7, PDF 174). -->
     <property value="0"> systems/nosewheel-linked </property>
     <property value="0"> systems/nosewheel-deg </property>
+    <!-- The basic installation has a switched battery bus. A fitted plant
+         controls its own starter and delivers actual flap travel even when
+         the pilot's simplified master flag differs from the solved network. -->
+    <property value="1"> systems/dc-master </property>
+    <property value="1"> systems/flap-motor-powered </property>
     <!-- Control travel: elevator 28 up / 23 down, ailerons 20 up / 15 down (their
          mean, as one surface), rudder 16 each way. -->
     <channel name="Pitch">
@@ -315,7 +320,7 @@
         <output>fcs/steer-pos-deg</output>
       </pure_gain>
     </channel>
-    <channel name="Flaps">
+    <channel name="Flaps" execute="systems/flap-motor-powered">
       <kinematic name="fcs/flap-control">
         <input>fcs/flap-cmd-norm</input>
         <traverse>

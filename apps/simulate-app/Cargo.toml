@@ -92,6 +92,7 @@ sim-pilotage = { workspace = true }
 tokio = { workspace = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+sim-maplibre = { workspace = true, features = ["survey-light"] }
 sha2 = { workspace = true }
 wgpu = { workspace = true, features = ["noop"] }
 

@@ -13,6 +13,11 @@ from pathlib import Path
 
 import numpy as np
 from check_panel_motion import verify_panel_motion
+import check_pedestal
+import check_mic
+import check_trim_index
+import check_yoke
+import check_arm_rest
 from cabin_probes import receivers as light_counts
 from cabin_stations import PANEL_FRAME, PITCH_DEG, to_model, direction
 from panel_print import GLYPHS
@@ -32,6 +37,12 @@ def check(ok, description):
 
 def first_hit(triangles, labels, direction, eye=EYE):
     """Two-sided Möller–Trumbore test against the assembled, neutral USD meshes."""
+    index, _ = first_surface(triangles, direction, eye)
+    return labels[index]
+
+
+def first_surface(triangles, direction, eye):
+    """Triangle index and distance to the nearest positive hit in the mesh units."""
     direction = direction / np.linalg.norm(direction)
     a, b, c = triangles.transpose(1, 0, 2)
     e1, e2 = b - a, c - a
@@ -48,7 +59,8 @@ def first_hit(triangles, labels, direction, eye=EYE):
     eps = 1e-10
     hit = valid & (u >= -eps) & (v >= -eps) & (u + v <= 1 + eps) & (depth > 0)
     check(hit.any(), f"empty ray from pilot eye along {direction}")
-    return labels[np.argmin(np.where(hit, depth, np.inf))]
+    index = np.argmin(np.where(hit, depth, np.inf))
+    return index, depth[index]
 
 
 def verify_stations(package, tires, wing, disc):
@@ -83,9 +95,10 @@ def verify_stations(package, tires, wing, disc):
     )
     # The stopped hub and running disc share the photographed axis.
     # The XML BOGEY heights remain relative to the structural datum.
-    centre_z = .047 - .050*np.tan(np.deg2rad(1.31))
-    check(abs(centre[2] - centre_z) < 1e-5, "disc off visual shaft")
-    shaft = np.array([0., np.cos(np.deg2rad(1.31)), -np.sin(np.deg2rad(1.31))])
+    yaw, down = np.deg2rad([1.18, 1.31])
+    shaft = np.array([np.sin(yaw), np.cos(yaw)*np.cos(down), -np.cos(yaw)*np.sin(down)])
+    target = np.array([-.007, 2.03264, .047]) + .050*shaft/shaft[1]
+    check(np.linalg.norm(centre-target) < 1e-5, "disc off visual shaft")
     check(np.max(np.abs((disc-centre) @ shaft)) < 1e-5, "disc plane tilted off shaft")
     for wheel, contact in (
         ("NoseWheel", "NOSE"),
@@ -299,7 +312,12 @@ def panel_targets(stage, tail, surfaces):
         label = stage.GetPrimAtPath(path).GetAttribute("sim:placard").Get()
         if label:
             # A legend cut from the panel's own outlines needs no letter of that font.
-            drawn = bool(stage.GetPrimAtPath(path).GetAttribute("sim:inkEdges").Get())
+            ink = stage.GetPrimAtPath(path).GetAttribute("sim:inkEdges").Get()
+            drawn = bool(ink)
+            if drawn:
+                xy = np.asarray(ink)
+                check(len(xy) % 2 == 0 and len(xy) <= 2*8192 and
+                      ((xy >= 0) & (xy <= 1)).all(), f"atlas fallback at {path}")
             missing = sorted(set(label) - alphabet - (set(GLYPHS) if drawn else set()))
             check(not missing, f"unsupported placard characters {missing} at {path}")
     if tail == "n172sp":
@@ -365,10 +383,16 @@ def verify_control_frames(stage):
     push = direction([0., 51., -7.5])
     for group in ("throttle_left/Yoke", "mixture_left/Red"):
         joint(group, 0, push/np.linalg.norm(push))
-    joint("TrimPointer/Selector", 0, direction([0., 0., -1.]))
+    joint("Trim/Yoke", 0, [-1., 0., 0.])
+    slide = direction([0., .182, 1.])/np.hypot(.182, 1.)
+    for item in ("Selector", "Carriage", "Tab"):
+        joint("TrimPointer/"+item, 0, slide)
+        leaf = stage.GetPrimAtPath("/C172/Cabin/Controls/TrimPointer/"+item)
+        stroke = leaf.GetAttribute("sim:control0:perUnit").Get()
+        check(abs(stroke - .0275) < 1e-8, f"{item} lost trim stroke")
 
 
-def verify_cabin(stage, triangles, labels):
+def verify_cabin(stage, triangles, labels, left=False):
     """Check the exported upholstery, moving groups and exposed selector from the pilot seat."""
     cabin = "/C172/Cabin/"
     for path, finish in (
@@ -387,8 +411,10 @@ def verify_cabin(stage, triangles, labels):
     for group, channels in (
         ("Pilot/ControlWheel", ("pitch", "roll")), ("Copilot/ControlWheel", ("pitch", "roll")),
         ("LeftPedals/Charcoal", ("yaw",)), ("RightPedals/Charcoal", ("yaw",)),
-        ("Trim/Yoke", ("trim_elevator",)), ("TrimPointer/Selector", ("trim_elevator",)),
-        ("Flap/Selector", ("flap_selector", "flap_selector_off_up")),
+        ("Trim/Yoke", ("trim_elevator_turns",)),
+        ("TrimPointer/Selector", ("trim_elevator_pointer",)),
+        ("Flap/Selector", ("flap_handle", "flap_handle_first_third", "flap_handle_last_third")),
+        ("FlapIndicator/Pointer", ("flap_angle_30", "flap_angle_10")),
         ("throttle_left/Yoke", ("throttle_left",)),
         ("mixture_left/Red", ("mixture_left",)),
     ):
@@ -405,8 +431,10 @@ def verify_cabin(stage, triangles, labels):
     slope = np.radians(8.5)
     along = np.array([0., np.cos(slope), np.sin(slope)])
     normal = np.array([0., -along[2], along[1]])
+    pivot = axis + .00243 * along - [.00096, 0., 0.]
+    direction = np.array([-1., 0., 0.]) if left else along
     for reach in (-.018, .034):
-        point = to_model(axis + reach * along + .015 * normal)
+        point = to_model(pivot + reach * direction + .015 * normal)
         hit = first_hit(triangles, labels, point - EYE)
         check(hit == surround + "FuelPointer", f"{hit} masks the fuel pointer at {point}")
     plate = UsdGeom.Mesh(stage.GetPrimAtPath(surround + "SelectorPlate"))
@@ -438,9 +466,10 @@ def check_light_receiver(prim):
     omitted = bool(prim.GetAttribute("sim:omitCabinLight").Get())
     if prim.GetAttribute("sim:partRole").Get() in ("cabin_interior", "cockpit_control"):
         if omitted:
-            detail = ("Fasteners", "Washer", "Knurls", "Weave", "TrackHoles")
+            detail = ("Fasteners", "Washer", "Knurls", "Weave", "TrackHoles", "Band", "SeatKnurls")
+            roller = name.endswith("/ModeController/PitchWheel")
             pile = prim.GetName() in ("BackNap", "ApronNap")
-            check(prim.GetName() in detail or pile, f"missing light on {name}")
+            check(prim.GetName() in detail or pile or roller, f"missing light on {name}")
             check(
                 bool(prim.GetAttribute("sim:omitOcclusion").Get()) == pile,
                 f"unexpected shadow exclusion on {name}",
@@ -449,7 +478,7 @@ def check_light_receiver(prim):
         check(not omitted, f"unexpected light exclusion on {name}")
 
 
-def verify_stage(path):
+def verify_stage(path, left=False):
     stage = Usd.Stage.Open(str(path))
     verify_panel_motion(stage, path.stem)
     check(stage.GetDefaultPrim().GetAttribute("sim:enclosedCabin").Get(), "missing cabin")
@@ -457,6 +486,10 @@ def verify_stage(path):
     check(registration.GetAttribute("sim:placard").Get() == path.stem.upper(), "wrong registration")
     triangles, labels, dial_triangles, dial_labels, panels, tires, wing = [], [], [], [], {}, {}, []
     disc = None
+    pedestal = {}
+    trim = {}
+    loom = {}
+    cord = None
     shared = stage.GetDefaultPrim().GetAttribute("sim:shareLightProbes").Get()
     receivers = leaders = 0
     for prim in stage.Traverse():
@@ -465,10 +498,16 @@ def verify_stage(path):
         points, faces = verify_mesh(prim)
         name = str(prim.GetPath())
         check_light_receiver(prim)
+        check_arm_rest.collect(trim, prim, points, faces)
+        check_yoke.collect(loom, prim, points, faces)
         raw, stored = light_counts(prim, shared)
         receivers += raw
         leaders += stored
         tri = points[faces]
+        if name.startswith((check_pedestal.PANEL, check_pedestal.MOVING+"Trim", check_pedestal.MOVING+"Flap")):
+            pedestal[name] = tri
+        if name == check_pedestal.PANEL+"MicCable":
+            cord = points
         triangles.append(tri)
         labels.extend([name] * len(faces))
         if prim.GetName() == "CoverGlass":
@@ -492,6 +531,14 @@ def verify_stage(path):
     print(f"{path.name} {leaders:,} cabin leaders, {receivers:,} authored receiving vertices")
     check(leaders <= 250_000, f"{path.name} {leaders:,} cabin leaders")
     check(receivers <= 292_000, f"{path.name} {receivers:,} raw receivers")
+    check(cord is not None, "missing mic cable")
+    check_arm_rest.verify(trim, stage)
+    check_mic.verify(pedestal, cord)
+    check_yoke.verify(stage, loom, first_surface)
+    check_pedestal.verify_trim(pedestal)
+    if path.stem == "n642sp":
+        check_trim_index.verify(stage)
+    check_pedestal.verify_flap_gate(pedestal, stage)
     verify_stations(path.parents[1], tires, np.vstack(wing), disc)
     targets, description = panel_targets(stage, path.stem, panels)
     triangles = np.vstack(triangles)
@@ -501,7 +548,7 @@ def verify_stage(path):
         first_hit(triangles, labels, direction([0, 1, 0])) == "/C172/Airframe/CabinGlass",
         "pilot horizon obstructed",
     )
-    verify_cabin(stage, triangles, labels)
+    verify_cabin(stage, triangles, labels, left)
     for target, center in targets.items():
         verify_center(path.stem, target, center, dial_triangles, dial_labels)
         if target == AVIONICS + "MainDisplay/Screen":
@@ -600,6 +647,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("package", type=Path)
     parser.add_argument("--clay", type=Path, help="new disposable package directory")
+    parser.add_argument("--selector-left", action="store_true", help="check a LEFT photo pose")
     parser.add_argument("--compare", type=Path, help="reference directory of prior USD layers")
     args = parser.parse_args()
     source = args.package.resolve()
@@ -618,7 +666,7 @@ def main():
         check(any((args.compare / f"{t}.usda").is_file() for t in TAILS), "missing reference roots")
     for tail in TAILS:
         root = source / f"usd/{tail}.usda"
-        verify_stage(root)
+        verify_stage(root, args.selector_left)
         if args.compare and (args.compare / root.name).is_file():
             compare_meshes(args.compare / root.name, root)
     if args.clay:

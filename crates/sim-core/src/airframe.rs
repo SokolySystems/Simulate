@@ -3,9 +3,11 @@
 //! systems and the articulation drawn from them.
 
 pub(crate) mod articulation;
+mod electrical;
 mod system;
 
 pub use articulation::{AirframeArticulation, MAX_DOORS, PropellerVisualState};
+pub use electrical::ElectricalPose;
 pub use system::{EngineStartMode, EngineStatus, MagnetoSwitch, SystemControls};
 
 /// Blade pitch of a propeller at rest, degrees.

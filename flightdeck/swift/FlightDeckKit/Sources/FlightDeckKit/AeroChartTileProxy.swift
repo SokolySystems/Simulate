@@ -434,9 +434,15 @@ public final class AeroChartTileProxy: @unchecked Sendable {
     }
 
     private final class TileMemoryCache: @unchecked Sendable {
+        enum Lookup {
+            case tile(Data, String)
+            case blank
+        }
+
         private struct Entry {
             let data: Data
             let contentType: String
+            let isBlank: Bool
             var lastUsedSeq: UInt64
         }
 
@@ -452,14 +458,19 @@ public final class AeroChartTileProxy: @unchecked Sendable {
             self.maxEntries = maxEntries
         }
 
-        func get(key: String) -> (Data, String)? {
+        func lookup(key: String) -> Lookup? {
             lock.lock()
             defer { lock.unlock() }
             guard var entry = entries[key] else { return nil }
             seq &+= 1
             entry.lastUsedSeq = seq
             entries[key] = entry
-            return (entry.data, entry.contentType)
+            return entry.isBlank ? .blank : .tile(entry.data, entry.contentType)
+        }
+
+        func get(key: String) -> (Data, String)? {
+            guard case let .tile(data, contentType) = lookup(key: key) else { return nil }
+            return (data, contentType)
         }
 
         func set(key: String, data: Data, contentType: String) {
@@ -470,8 +481,23 @@ public final class AeroChartTileProxy: @unchecked Sendable {
                 totalBytes -= existing.data.count
             }
             seq &+= 1
-            entries[key] = Entry(data: data, contentType: contentType, lastUsedSeq: seq)
+            entries[key] = Entry(data: data, contentType: contentType, isBlank: false, lastUsedSeq: seq)
             totalBytes += data.count
+            evictIfNeededLocked()
+        }
+
+        func setBlank(key: String) {
+            lock.lock()
+            defer { lock.unlock() }
+            if let existing = entries.removeValue(forKey: key) {
+                totalBytes -= existing.data.count
+            }
+            seq &+= 1
+            entries[key] = Entry(data: Data(), contentType: "", isBlank: true, lastUsedSeq: seq)
+            evictIfNeededLocked()
+        }
+
+        private func evictIfNeededLocked() {
             while totalBytes > maxBytes || entries.count > maxEntries {
                 guard let victim = entries.min(by: { $0.value.lastUsedSeq < $1.value.lastUsedSeq })?.key else {
                     break
@@ -1032,9 +1058,15 @@ public final class AeroChartTileProxy: @unchecked Sendable {
                         do {
                             let (data, resp) = try await session.data(for: req)
                             guard let http = resp as? HTTPURLResponse else { return false }
-                            if http.statusCode == 200, Self.detectImageContentType(data) != nil {
-                                Self.writeAtomic(data: data, to: destTile, removingSiblingMiss: destMiss)
-                                return true
+                            if http.statusCode == 200, let contentType = Self.detectImageContentType(data) {
+                                switch Self.sanitizeChartTile(data, contentType: contentType, authority: authority) {
+                                case let .tile(cleanData, _):
+                                    Self.writeAtomic(data: cleanData, to: destTile, removingSiblingMiss: destMiss)
+                                    return true
+                                case .blank:
+                                    Self.writeAtomic(data: Data(), to: destMiss)
+                                    return false
+                                }
                             }
                             if http.statusCode == 404 {
                                 Self.writeAtomic(data: Data(), to: destMiss)
@@ -1394,36 +1426,67 @@ public final class AeroChartTileProxy: @unchecked Sendable {
         let memKey = "\(authority.rawValue)/\(effectiveDate)/\(z)/\(x)/\(y)"
 
         // Tier 0: Bounded in-memory LRU tile cache (sub-millisecond).
-        if let (memTile, memType) = memoryCache.get(key: memKey) {
-            sendHttpResponse(
-                on: connection,
-                status: "200 OK",
-                contentType: memType,
-                cacheControl: "no-store",
-                extraHeaders: ["X-Sokoly-Tile-Tier": "mem-cache"],
-                body: memTile,
-                headOnly: headOnly,
-                keepAlive: keepAlive,
-                remainingBuffer: remainingBuffer
-            )
+        if let cached = memoryCache.lookup(key: memKey) {
+            switch cached {
+            case let .tile(memTile, memType):
+                sendHttpResponse(
+                    on: connection,
+                    status: "200 OK",
+                    contentType: memType,
+                    cacheControl: "no-store",
+                    extraHeaders: ["X-Sokoly-Tile-Tier": "mem-cache"],
+                    body: memTile,
+                    headOnly: headOnly,
+                    keepAlive: keepAlive,
+                    remainingBuffer: remainingBuffer
+                )
+            case .blank:
+                sendHttpResponse(
+                    on: connection,
+                    status: "404 Not Found",
+                    contentType: "text/plain",
+                    cacheControl: "no-store",
+                    extraHeaders: ["X-Sokoly-Tile-Tier": "mem-blank"],
+                    body: Data(),
+                    headOnly: headOnly,
+                    keepAlive: keepAlive,
+                    remainingBuffer: remainingBuffer
+                )
+            }
             return
         }
 
         // Tier 1: Bundled or synced local PMTiles archive (microsecond lookup).
         if let localTile = source.reader?.tileData(z: z, x: x, y: y),
            let contentType = Self.detectImageContentType(localTile) {
-            memoryCache.set(key: memKey, data: localTile, contentType: contentType)
-            sendHttpResponse(
-                on: connection,
-                status: "200 OK",
-                contentType: contentType,
-                cacheControl: "no-store",
-                extraHeaders: ["X-Sokoly-Tile-Tier": "pmtiles"],
-                body: localTile,
-                headOnly: headOnly,
-                keepAlive: keepAlive,
-                remainingBuffer: remainingBuffer
-            )
+            switch Self.sanitizeChartTile(localTile, contentType: contentType, authority: authority) {
+            case let .tile(cleanTile, cleanType):
+                memoryCache.set(key: memKey, data: cleanTile, contentType: cleanType)
+                sendHttpResponse(
+                    on: connection,
+                    status: "200 OK",
+                    contentType: cleanType,
+                    cacheControl: "no-store",
+                    extraHeaders: ["X-Sokoly-Tile-Tier": "pmtiles"],
+                    body: cleanTile,
+                    headOnly: headOnly,
+                    keepAlive: keepAlive,
+                    remainingBuffer: remainingBuffer
+                )
+            case .blank:
+                memoryCache.setBlank(key: memKey)
+                sendHttpResponse(
+                    on: connection,
+                    status: "404 Not Found",
+                    contentType: "text/plain",
+                    cacheControl: "no-store",
+                    extraHeaders: ["X-Sokoly-Tile-Tier": "pmtiles-blank"],
+                    body: Data(),
+                    headOnly: headOnly,
+                    keepAlive: keepAlive,
+                    remainingBuffer: remainingBuffer
+                )
+            }
             return
         }
 
@@ -1449,42 +1512,80 @@ public final class AeroChartTileProxy: @unchecked Sendable {
 
         // Tier 2: Durable cycle-scoped disk cache (+ lazy promotion from legacy Caches).
         let diskTileUrl = tileFileUrl(authority: authority, effectiveDate: effectiveDate, z: z, x: x, y: y, ext: "tile")
+        let missUrl = tileFileUrl(authority: authority, effectiveDate: effectiveDate, z: z, x: x, y: y, ext: "miss")
         if let cachedBytes = try? Data(contentsOf: diskTileUrl),
            let contentType = Self.detectImageContentType(cachedBytes) {
-            memoryCache.set(key: memKey, data: cachedBytes, contentType: contentType)
-            sendHttpResponse(
-                on: connection,
-                status: "200 OK",
-                contentType: contentType,
-                cacheControl: "no-store",
-                extraHeaders: ["X-Sokoly-Tile-Tier": "disk-cache"],
-                body: cachedBytes,
-                headOnly: headOnly,
-                keepAlive: keepAlive,
-                remainingBuffer: remainingBuffer
-            )
+            switch Self.sanitizeChartTile(cachedBytes, contentType: contentType, authority: authority) {
+            case let .tile(cleanTile, cleanType):
+                if cleanType != contentType {
+                    Self.writeAtomic(data: cleanTile, to: diskTileUrl, removingSiblingMiss: missUrl)
+                }
+                memoryCache.set(key: memKey, data: cleanTile, contentType: cleanType)
+                sendHttpResponse(
+                    on: connection,
+                    status: "200 OK",
+                    contentType: cleanType,
+                    cacheControl: "no-store",
+                    extraHeaders: ["X-Sokoly-Tile-Tier": "disk-cache"],
+                    body: cleanTile,
+                    headOnly: headOnly,
+                    keepAlive: keepAlive,
+                    remainingBuffer: remainingBuffer
+                )
+            case .blank:
+                try? FileManager.default.removeItem(at: diskTileUrl)
+                Self.writeAtomic(data: Data(), to: missUrl)
+                memoryCache.setBlank(key: memKey)
+                sendHttpResponse(
+                    on: connection,
+                    status: "404 Not Found",
+                    contentType: "text/plain",
+                    cacheControl: "no-store",
+                    extraHeaders: ["X-Sokoly-Tile-Tier": "disk-blank"],
+                    body: Data(),
+                    headOnly: headOnly,
+                    keepAlive: keepAlive,
+                    remainingBuffer: remainingBuffer
+                )
+            }
             return
         }
         if let legacyTileUrl = legacyTileFileUrl(authority: authority, effectiveDate: effectiveDate, z: z, x: x, y: y, ext: "tile"),
            let legacyBytes = try? Data(contentsOf: legacyTileUrl),
            let contentType = Self.detectImageContentType(legacyBytes) {
-            Self.writeAtomic(data: legacyBytes, to: diskTileUrl)
-            memoryCache.set(key: memKey, data: legacyBytes, contentType: contentType)
-            sendHttpResponse(
-                on: connection,
-                status: "200 OK",
-                contentType: contentType,
-                cacheControl: "no-store",
-                extraHeaders: ["X-Sokoly-Tile-Tier": "disk-cache"],
-                body: legacyBytes,
-                headOnly: headOnly,
-                keepAlive: keepAlive,
-                remainingBuffer: remainingBuffer
-            )
+            switch Self.sanitizeChartTile(legacyBytes, contentType: contentType, authority: authority) {
+            case let .tile(cleanTile, cleanType):
+                Self.writeAtomic(data: cleanTile, to: diskTileUrl, removingSiblingMiss: missUrl)
+                memoryCache.set(key: memKey, data: cleanTile, contentType: cleanType)
+                sendHttpResponse(
+                    on: connection,
+                    status: "200 OK",
+                    contentType: cleanType,
+                    cacheControl: "no-store",
+                    extraHeaders: ["X-Sokoly-Tile-Tier": "disk-cache"],
+                    body: cleanTile,
+                    headOnly: headOnly,
+                    keepAlive: keepAlive,
+                    remainingBuffer: remainingBuffer
+                )
+            case .blank:
+                Self.writeAtomic(data: Data(), to: missUrl)
+                memoryCache.setBlank(key: memKey)
+                sendHttpResponse(
+                    on: connection,
+                    status: "404 Not Found",
+                    contentType: "text/plain",
+                    cacheControl: "no-store",
+                    extraHeaders: ["X-Sokoly-Tile-Tier": "disk-blank"],
+                    body: Data(),
+                    headOnly: headOnly,
+                    keepAlive: keepAlive,
+                    remainingBuffer: remainingBuffer
+                )
+            }
             return
         }
 
-        let missUrl = tileFileUrl(authority: authority, effectiveDate: effectiveDate, z: z, x: x, y: y, ext: "miss")
         if FileManager.default.fileExists(atPath: missUrl.path) {
             sendHttpResponse(
                 on: connection,
@@ -1568,9 +1669,16 @@ public final class AeroChartTileProxy: @unchecked Sendable {
             if http.statusCode == 200,
                let bytes = data,
                let contentType = Self.detectImageContentType(bytes) {
-                Self.writeAtomic(data: bytes, to: diskTileUrl, removingSiblingMiss: missUrl)
-                self.memoryCache.set(key: memKey, data: bytes, contentType: contentType)
-                deliverAll("200 OK", contentType, ["X-Sokoly-Tile-Tier": "upstream-faa"], bytes)
+                switch Self.sanitizeChartTile(bytes, contentType: contentType, authority: authority) {
+                case let .tile(cleanBytes, cleanType):
+                    Self.writeAtomic(data: cleanBytes, to: diskTileUrl, removingSiblingMiss: missUrl)
+                    self.memoryCache.set(key: memKey, data: cleanBytes, contentType: cleanType)
+                    deliverAll("200 OK", cleanType, ["X-Sokoly-Tile-Tier": "upstream-faa"], cleanBytes)
+                case .blank:
+                    Self.writeAtomic(data: Data(), to: missUrl)
+                    self.memoryCache.setBlank(key: memKey)
+                    deliverAll("404 Not Found", "text/plain", ["X-Sokoly-Tile-Tier": "upstream-blank"], Data())
+                }
             } else if http.statusCode == 404 {
                 Self.writeAtomic(data: Data(), to: missUrl)
                 deliverAll("404 Not Found", "text/plain", [:], Data())

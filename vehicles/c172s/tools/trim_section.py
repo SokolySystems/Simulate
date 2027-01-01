@@ -28,7 +28,7 @@ def end_cap(mesh, rim):
     mesh.add(rim, faces)
 
 
-def section(mesh, rings, *, curved_end=False):
+def section(mesh, rings, *, curved_end=False, openings=None):
     """Sweep a moulding, separating sharp return normals at re-entrant corners."""
     rows = np.array(rings)
     across = np.cross(rows, np.roll(rows, -1, axis=1)).sum(axis=1)
@@ -48,6 +48,10 @@ def section(mesh, rings, *, curved_end=False):
         pts = np.vstack((pts, pts[faces[sharp]]))
         normals = np.vstack((normals, flat[np.nonzero(sharp)[0]]))
         faces[sharp] = np.arange(len(normals) - sharp.sum(), len(normals))
+    if openings is not None:
+        # Keep the normals of the original rolled shoulder. Replace the
+        # flat part of the web with a sheet containing the actual holes.
+        faces = openings(mesh, pts, faces)
     mesh.add(pts, faces, normals)
     for end in (rows[0, ::-1], rows[-1]):
         if curved_end:

@@ -8,11 +8,13 @@ use crate::error::Cockpit3dError;
 use crate::schema::{ControlSpec, ControlsFile, GuardSpec, MotionSpec};
 
 mod carriers;
+mod contacts;
 mod fitted;
 mod flight;
 mod lamps;
 mod travel;
 
+pub(crate) use contacts::SpringPair;
 pub(crate) use flight::FlightCarrier;
 pub(crate) use travel::{MotionAxis, Obb, TravelMap};
 use travel::{compile_travel, parse_motion_axis, validate_obb};
@@ -36,6 +38,7 @@ pub(crate) struct CompiledGuard {
 
 #[derive(Debug, Clone)]
 pub(crate) struct CompiledTouch {
+    pub(crate) rocker: bool,
     pub(crate) obb: Obb,
     /// The motion that takes the box along. None does with a knob without ends: it is as
     /// round after any turn, and its box would swing out over its neighbours or away.
@@ -46,6 +49,7 @@ pub(crate) struct CompiledTouch {
 #[derive(Debug, Clone)]
 pub(crate) struct CompiledControl {
     pub(crate) id: ControlId,
+    pub(crate) increases_down: bool,
     pub(crate) motion_slots: Vec<usize>,
     pub(crate) touches: Vec<CompiledTouch>,
     pub(crate) guard: Option<CompiledGuard>,
@@ -57,6 +61,7 @@ pub(crate) struct CompiledControl {
     pub(crate) on_flight_controls: bool,
     /// The button a click on it pushes.
     pub(crate) push: Option<ControlId>,
+    pub(crate) pair: Option<SpringPair>,
 }
 
 /// Validated 3D cockpit scene compiled from `cockpit/controls.json` and a [`Cockpit`].
@@ -101,6 +106,7 @@ impl CockpitScene {
         if file.schema_version != 1 {
             return Err(Cockpit3dError::UnsupportedSchema(file.schema_version));
         }
+        fitted::install(&mut file.controls, file.fittings, cockpit)?;
         let left_out = fitted::leave_out_missing(&mut file.controls, cockpit);
         let mut seen = BTreeSet::new();
         let mut id_to_idx = BTreeMap::new();
@@ -134,6 +140,7 @@ impl CockpitScene {
             controls.push(compiled);
         }
 
+        contacts::bind(&file.controls, &mut controls, cockpit)?;
         let flight_carriers = flight::compile(&file.carriers, &file.controls)?;
         let topo_order = carriers::resolve(
             &file.controls,
@@ -169,11 +176,14 @@ impl CockpitScene {
     }
 
     /// Whether a hand reaches the control `id` in the scene: it has boxes to touch, or a
-    /// knob that has them pushes it.
+    /// control with boxes operates it as a second contact.
     #[must_use]
     pub fn reaches(&self, id: ControlId) -> bool {
         self.controls.iter().any(|control| {
-            !control.touches.is_empty() && (control.id == id || control.push == Some(id))
+            !control.touches.is_empty()
+                && (control.id == id
+                    || control.push == Some(id)
+                    || control.pair.as_ref().is_some_and(|pair| pair.button == id))
         })
     }
 
@@ -249,12 +259,14 @@ fn compile_control(
     let touches = compile_touches(spec, inv, &guard_set, &guard, &motion_slots, &prim_to_slot)?;
     Ok(CompiledControl {
         id: cid,
+        increases_down: spec.increases_down,
         motion_slots,
         touches,
         guard,
         carriers: Vec::new(),
         flight_carriers: Vec::new(),
         on_flight_controls: false,
+        pair: None,
         push: None,
     })
 }
@@ -322,6 +334,7 @@ fn compile_touches(
             g.shares_control_prims && ts.prims.iter().any(|p| guard_set.contains(p.as_str()))
         });
         touches.push(CompiledTouch {
+            rocker: ts.rocker,
             obb,
             motion_slot,
             shares_guard,

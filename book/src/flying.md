@@ -135,7 +135,11 @@ A click works them on the drawn panel too: on the upper half of a rocker for
 on, on the lower half for off. The master is a split rocker with the
 alternator to the left of the battery. The alternator goes off with the
 battery and does not go on without it. A flight that begins cold on a ramp
-begins with all three off.
+begins with all three off. In the built-in 172S without a separate systems
+installation, switch on the master with `Shift` + `6` before holding `E` to
+crank. With the battery switch off, the flap handle still moves but the
+motor stops. The flaps resume travel from their actual position when power
+returns.
 
 The tail N172SP has the whole mechanical panel. These keys work its clock,
 annunciators and failures:

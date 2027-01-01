@@ -34,7 +34,7 @@ impl SceneAsset {
         let textures = match asset.skin() {
             Some(skin) => {
                 textures
-                    .upload(device, queue, Some(skin.as_ref()), None)
+                    .upload(device, queue, Some(skin.as_ref()), None, None)
                     .group
             }
             None => textures.blank.clone(),

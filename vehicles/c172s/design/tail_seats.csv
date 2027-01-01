@@ -3,8 +3,6 @@ Airframe/TailServices/FilletBolts,0,Airframe/Fin,-1,-4167,801.9,0473+0448,P.finD
 Airframe/TailServices/FilletBolts,1,Airframe/Fin,-1,-4211.4,833,0473+0448,P.finE
 Airframe/TailServices/FilletBolts,2,Airframe/Fin,-1,-4245.4,870.9,0473+0448,P.finF
 Airframe/TailServices/FilletBolts,3,Airframe/Fin,-1,-4283.9,908.9,0473+0448,P.finG
-Airframe/TailServices/ShoeBolts,0,Airframe/TailServices/FinShoe,-1,-4151.35,489.15,0473,P.finBase
-Airframe/TailServices/ShoeBolts,2,Airframe/TailServices/FinShoe,-1,-4139.0,368.82,0473 0469 0449 0448 0450,P.finC
 Airframe/Rivets/Tail,40,Airframe/TailServices/StabilizerLip,1,-1538.98,-4729.68,0474 0449,P.hanger6
 Airframe/Rivets/Tail,39,Airframe/TailServices/StabilizerLip,1,-1518.11,-4729.8,0474 0449,P.hanger7
 Airframe/Rivets/Tail,38,Airframe/TailServices/StabilizerLip,1,-1463.6,-4727.85,0474 0449,P.hanger9
@@ -79,23 +77,8 @@ Airframe/Rivets/Bulkheads,-2,Airframe/TailCone,-1,-4145.263,120.37,0469,corner.-
 Airframe/Rivets/Bulkheads,-3,Airframe/TailCone,-1,-4148.6,141.7,0469,corner.-3
 Airframe/Rivets/Bulkheads,-4,Airframe/TailCone,-1,-4151.999,164.057,0469,corner.-4
 Airframe/Rivets/Bulkheads,-5,Airframe/TailCone,-1,-4152.859,192.558,0469,corner.-5
-Airframe/TailServices/SaddleScrews,2,Airframe/TailServices/FinShoe,-1,-4422.05,477.87,0473 0449 0448 0450,P.finB
-Airframe/TailServices/SaddleScrewsDark,0,Airframe/TailServices/BearingEar,-1,-4754.2,403.6,0448 0449 0450 0473,P.rootPivot
-Airframe/TailServices/SaddleScrewsDark,1,Airframe/TailServices/BearingEar,1,-4754.2,399.0,0451 0475,S.rootPivot
-Airframe/Rivets/Tail,-10,Airframe/TailServices/FinShoe,-1,-4178.096,493.489,0473,foot.0
-Airframe/Rivets/Tail,-11,Airframe/TailServices/FinShoe,-1,-4216.774,491.427,0473,foot.1
-Airframe/Rivets/Tail,-12,Airframe/TailServices/FinShoe,-1,-4253.037,489.404,0473,foot.2
-Airframe/Rivets/Tail,-13,Airframe/TailServices/FinShoe,-1,-4291.381,488.11,0473,foot.3
-Airframe/Rivets/Tail,-14,Airframe/TailServices/FinShoe,-1,-4328.68,486.289,0473,foot.4
-Airframe/Rivets/Tail,-15,Airframe/TailServices/FinShoe,-1,-4365.833,484.43,0473,foot.5
-Airframe/Rivets/Tail,-16,Airframe/TailServices/FinShoe,-1,-4403.367,482.228,0473,foot.6
-Airframe/Rivets/Tail,-17,Airframe/TailServices/FinShoe,-1,-4439.769,480.288,0473,foot.7
-Airframe/Rivets/Tail,-18,Airframe/TailServices/Saddle,-1,-4477.691,477.59,0473,foot.8
-Airframe/Rivets/Tail,-19,Airframe/TailServices/Saddle,-1,-4516.57,474.37,0473,foot.9
-Airframe/Rivets/Tail,-20,Airframe/TailServices/Saddle,-1,-4557.109,470.806,0473,foot.10
-Airframe/Rivets/Tail,-21,Airframe/TailServices/Saddle,-1,-4600.221,465.785,0473,foot.11
-Airframe/Rivets/Tail,-22,Airframe/TailServices/Saddle,-1,-4649.842,459.075,0473,foot.12
-Airframe/Rivets/Tail,-23,Airframe/TailServices/Saddle,-1,-4696.807,450.953,0473,foot.13
+Airframe/TailServices/SaddleScrewsDark,-1,Airframe/TailServices/BearingEar,-1,-4754.2,403.6,0448 0449 0450 0473,P.rootPivot
+Airframe/TailServices/SaddleScrewsDark,-2,Airframe/TailServices/BearingEar,1,-4754.2,399.0,0451 0475,S.rootPivot
 Airframe/Rivets/Tail,-30,Airframe/Fin,-1,-4194.181,512.216,0473,dorsal.0
 Airframe/Rivets/Tail,-31,Airframe/Fin,-1,-4217.606,541.979,0473,dorsal.1
 Airframe/Rivets/Tail,-32,Airframe/Fin,-1,-4240.28,571.153,0473,dorsal.2
@@ -114,10 +97,6 @@ Airframe/Rivets/Tail,-44,Airframe/Fin,-1,-4495.105,909.403,0473,dorsal.14
 Airframe/Rivets/Tail,-45,Airframe/Fin,-1,-4514.65,934.564,0473,dorsal.15
 Airframe/Rivets/Tail,-46,Airframe/Fin,-1,-4536.936,963.32,0473,dorsal.16
 Airframe/Rivets/Tail,-47,Airframe/Fin,-1,-4555.93,989.649,0473,dorsal.17
-Airframe/TailServices/SaddleScrews,0,delete,,,,0473,blank above saddle hem
-Airframe/TailServices/SaddleScrews,1,delete,,,,0473,blank above saddle hem
-Airframe/TailServices/SaddleScrews,3,delete,,,,0473,blank above saddle hem
-Airframe/TailServices/SaddleScrews,4,delete,,,,0473,blank above saddle hem
 ControlSurfaces/Elevator/HornButtons,0,ControlSurfaces/Elevator/BalanceHorn,1,-1562.0,12.36,0474 0449,P.hanger11
 ControlSurfaces/Elevator/BalanceBolts,5,ControlSurfaces/Elevator/BalanceHorn,1,1705.0,151.0,0451 0475,tip.BalanceBolts5
 ControlSurfaces/Elevator/BalanceBolts,7,ControlSurfaces/Elevator/BalanceHorn,1,1640.23,103.131,0451 0475,tip.BalanceBolts7
@@ -178,10 +157,10 @@ ControlSurfaces/Elevator/Pressings,-23,ControlSurfaces/Elevator/BalanceHorn,1,-1
 ControlSurfaces/Elevator/Pressings,-24,ControlSurfaces/Elevator/Surface,1,-1488.63,-82.85,0474 0449,P.hanger27
 ControlSurfaces/Elevator/Pressings,-25,ControlSurfaces/Elevator/Surface,1,-1511.49,-109.36,0474 0449,P.hanger28
 ControlSurfaces/Elevator/Pressings,-26,ControlSurfaces/Elevator/Surface,1,-1558.6,-119,0474 0449,P.hanger29
-Airframe/TailServices/FilletBolts,6,Airframe/Fin,1,-4167,801.9,0473+0448,S.finD
-Airframe/TailServices/FilletBolts,7,Airframe/Fin,1,-4211.4,833,0473+0448,S.finE
-Airframe/TailServices/FilletBolts,8,Airframe/Fin,1,-4245.4,870.9,0473+0448,S.finF
-Airframe/TailServices/FilletBolts,9,Airframe/Fin,1,-4283.9,908.9,0473+0448,S.finG
+Airframe/TailServices/FilletBolts,4,Airframe/Fin,1,-4167,801.9,0473+0448,S.finD
+Airframe/TailServices/FilletBolts,5,Airframe/Fin,1,-4211.4,833,0473+0448,S.finE
+Airframe/TailServices/FilletBolts,6,Airframe/Fin,1,-4245.4,870.9,0473+0448,S.finF
+Airframe/TailServices/FilletBolts,7,Airframe/Fin,1,-4283.9,908.9,0473+0448,S.finG
 ControlSurfaces/Rudder/Pressings,-1,ControlSurfaces/Rudder/Surface,-1,-756.59,1562.491,0448,0448.rud-1
 ControlSurfaces/Rudder/Pressings,-2,ControlSurfaces/Rudder/Surface,-1,-739.157,1518.499,0448,0448.rud-2
 ControlSurfaces/Rudder/Pressings,-3,ControlSurfaces/Rudder/Surface,-1,-721.765,1474.63,0448,0448.rud-3
@@ -259,3 +238,17 @@ ControlSurfaces/Elevator/Pressings,-27,ControlSurfaces/Elevator/Surface,1,-168.2
 ControlSurfaces/Elevator/Pressings,-28,ControlSurfaces/Elevator/Surface,1,-209.1,-98.3,0450,0450.inner1
 ControlSurfaces/Elevator/Pressings,-29,ControlSurfaces/Elevator/Surface,1,-219.8,-160.5,0450,0450.inner2
 ControlSurfaces/Elevator/Pressings,-30,ControlSurfaces/Elevator/Surface,1,-230.6,-222.8,0450,0450.inner3
+Airframe/Rivets/Tail,259,Airframe/Stabilizer,1,143.3,-4702.3,Assumed mirror 0450,S.return0
+Airframe/Rivets/Tail,260,Airframe/Stabilizer,1,175.6,-4702.7,Assumed mirror 0450,S.return1
+Airframe/Rivets/Tail,261,Airframe/Stabilizer,1,207.1,-4703.8,Assumed mirror 0450,S.return2
+Airframe/Rivets/Tail,262,Airframe/Stabilizer,1,237.8,-4705,Assumed mirror 0450,S.return3
+Airframe/Rivets/Tail,263,Airframe/Stabilizer,1,268,-4707,Assumed mirror 0450,S.return4
+Airframe/Rivets/Tail,264,Airframe/Stabilizer,1,328,-4710.2,Assumed mirror 0450,S.return5
+Airframe/Rivets/Tail,69,Airframe/Fin,-1,-5215.27,1751.2,0448 0452 joint return,P.lap0
+Airframe/Rivets/Tail,68,Airframe/Fin,-1,-5253.6,1731.89,0448 0452 joint return,P.lap1
+Airframe/Rivets/Tail,67,Airframe/Fin,-1,-5292.88,1710.77,0448 0452 joint return,P.lap2
+Airframe/Rivets/Tail,66,Airframe/Fin,-1,-5333.28,1690.67,0448 0452 joint return,P.lap3
+Airframe/Rivets/Tail,328,Airframe/Fin,1,-5215.27,1751.2,0448 0452 joint return,S.lap0
+Airframe/Rivets/Tail,327,Airframe/Fin,1,-5253.6,1731.89,0448 0452 joint return,S.lap1
+Airframe/Rivets/Tail,326,Airframe/Fin,1,-5292.88,1710.77,0448 0452 joint return,S.lap2
+Airframe/Rivets/Tail,325,Airframe/Fin,1,-5333.28,1690.67,0448 0452 joint return,S.lap3

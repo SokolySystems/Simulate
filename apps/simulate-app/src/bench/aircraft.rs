@@ -52,6 +52,13 @@ impl Bench {
             .unwrap_or(AIRCRAFT)
     }
 
+    /// Returns the same actuator, indicator and light positions that a frame
+    /// drawn at this bench instant would use. Reading it does not step the plant.
+    #[must_use]
+    pub fn display_articulation(&self) -> sim_core::AirframeArticulation {
+        self.flight.display_articulation()
+    }
+
     /// Has the crew work the control called `control` in the cockpit of the aircraft, from
     /// the aircraft's next step on: a hand moves it, opens or shuts its guard, or lets it
     /// go. The cockpit answers as the control allows, so a move that a shut guard keeps it

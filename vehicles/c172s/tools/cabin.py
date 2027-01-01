@@ -18,13 +18,19 @@ def glazing(assembly, openings):
     """The inner seals follow the surveyed glass edges, in outward winding."""
     group = "Cabin/WindowReveals/Windscreen"
     canopy.windscreen(assembly.group(group), openings)
-    # The two eyeball outlets were drawn in the instrument frame.
+    # Install every part of the same fixture together, including the
+    # nested swivel. A list of finish names misses newly split pieces.
     from cabin_stations import PANEL_FRAME
-    for name in ("DoorTrim", "Yoke", "AnodizedBlack", "HardRubber", "Alloy", "Retainer", "Brushed",
-                 "ValvePearl"):
-        path = group + "/" + name
-        if path in assembly.meshes:
-            assembly.origins[path] = PANEL_FRAME - .006*Y
+    make = assembly.group(group)
+
+    def fitted(material, name=None):
+        path = group + "/" + (name or material)
+        if path in assembly.meshes and path not in assembly.origins:
+            raise ValueError(f"outlet uses the windscreen mesh {path}")
+        assembly.origins[path] = PANEL_FRAME - .006*Y
+        return make(material, name)
+
+    canopy.outlets(fitted)
 
 
 def side_walls(part, side, door):

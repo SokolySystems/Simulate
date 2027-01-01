@@ -29,9 +29,9 @@ mod visual_harness;
 mod weather;
 
 pub use airframe::{
-    AirframeArticulation, AirframeLights, CanopyOpening, CockpitControls, EngineStartMode,
-    EngineStatus, FlapSelector, IgnitionControls, MAX_DOORS, MagnetoSwitch, PropellerShaft,
-    PropellerVisualState, SystemControls,
+    AirframeArticulation, AirframeLights, CanopyOpening, CockpitControls, ElectricalPose,
+    EngineStartMode, EngineStatus, FlapSelector, IgnitionControls, MAX_DOORS, MagnetoSwitch,
+    PropellerShaft, PropellerVisualState, SystemControls,
 };
 pub use block::{Block, BlockError};
 pub use camera_sensor::{

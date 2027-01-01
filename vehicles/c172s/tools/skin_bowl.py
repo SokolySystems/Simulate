@@ -287,7 +287,7 @@ def follow(meshes, samples):
         if path.endswith(("Drives", "BowlWashers", "NoseBowl/Fasteners")):
             # One translation per drive, including the countersink.
             parts = np.vstack(mesh.points)
-            count = 4 if "ExteriorHardware" in path else 15
+            count = 4 if "ExteriorHardware" in path else 12
             for stud in parts.reshape(count, -1, 3):
                 pos = stud.mean(0)
                 if count == 4 and abs(pos[0]) > .3:
@@ -295,7 +295,7 @@ def follow(meshes, samples):
                     chart = charts[int(pos[0] > 0)]
                     skin = chart.point(pos[:2], 1)
                     stud[:, 2] += skin[2] - pos[2] + (.0014 if "Drives" in path else .0002)
-                elif count == 15 and abs(pos[0]) > .4:
+                elif count == 12 and abs(pos[0]) > .4:
                     # Preserve the front elevation of the outer stud on
                     # the sloping cheek. Allow the head to stand .7 mm proud.
                     for _ in range(4):

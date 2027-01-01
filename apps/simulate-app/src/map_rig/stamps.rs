@@ -115,9 +115,35 @@ pub fn build_camera_stamp(
     )?)
 }
 
+// A survey photograph may be focused inside the cockpit's normal 50 mm near plane.
+// Restrict the shorter clip distance to this capture, including on the parallel test runner.
+#[cfg(test)]
+thread_local! {
+    static MACRO_LENS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[cfg(test)]
+impl super::MapLibreRig {
+    /// Allow 5 mm near focus for one offscreen macro inspection on this thread.
+    pub(crate) fn with_macro_lens<T>(capture: impl FnOnce() -> T) -> T {
+        struct Reset(bool);
+        impl Drop for Reset {
+            fn drop(&mut self) {
+                MACRO_LENS.set(self.0);
+            }
+        }
+        let _reset = Reset(MACRO_LENS.replace(true));
+        capture()
+    }
+}
+
 /// Near clip distance for window cameras: honors finite positive caller values clamped to
 /// `[COCKPIT_NEAR_M, DEFAULT_FAR_CLIP_M)`, falling back to `DEFAULT_NEAR_CLIP_M`.
 pub(crate) fn effective_near_m(near_m: f64) -> f64 {
+    #[cfg(test)]
+    if MACRO_LENS.get() && (0.005..COCKPIT_NEAR_M).contains(&near_m) {
+        return near_m;
+    }
     if near_m.is_finite() && near_m > 0.0 {
         near_m.clamp(COCKPIT_NEAR_M, DEFAULT_FAR_CLIP_M - 1.0)
     } else {
@@ -130,6 +156,17 @@ mod tests {
     use super::*;
     use crate::camera_view::pilot_eye_mount;
     use sim_geo::Geodetic;
+
+    #[test]
+    fn macro_focus_is_local_to_the_inspection() {
+        let inspect = crate::map_rig::MapLibreRig::with_macro_lens;
+        assert_eq!(effective_near_m(0.005), COCKPIT_NEAR_M);
+        inspect(|| {
+            assert_eq!(effective_near_m(0.005), 0.005);
+            assert_eq!(effective_near_m(0.0), DEFAULT_NEAR_CLIP_M);
+        });
+        assert_eq!(effective_near_m(0.005), COCKPIT_NEAR_M);
+    }
 
     #[test]
     fn svs_stamp_applies_model_origin_from_cg_lever_arm() -> Result<(), AppSimError> {

@@ -394,7 +394,7 @@ dependencies = [
 [[package]]
 name = "avionics-afcs"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/avionics-core?rev=8cf13c1add4cc64f25504d820b88f478e86e905a#8cf13c1add4cc64f25504d820b88f478e86e905a"
+source = "git+https://github.com/luofang34/avionics-core?rev=85733192850bc13baeff2d3d32c7a75ea2aba00f#85733192850bc13baeff2d3d32c7a75ea2aba00f"
 dependencies = [
  "avionics-base",
  "libm",
@@ -404,7 +404,7 @@ dependencies = [
 [[package]]
 name = "avionics-base"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/avionics-core?rev=8cf13c1add4cc64f25504d820b88f478e86e905a#8cf13c1add4cc64f25504d820b88f478e86e905a"
+source = "git+https://github.com/luofang34/avionics-core?rev=85733192850bc13baeff2d3d32c7a75ea2aba00f#85733192850bc13baeff2d3d32c7a75ea2aba00f"
 dependencies = [
  "libm",
  "serde",
@@ -413,7 +413,7 @@ dependencies = [
 [[package]]
 name = "avionics-memory"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/avionics-core?rev=8cf13c1add4cc64f25504d820b88f478e86e905a#8cf13c1add4cc64f25504d820b88f478e86e905a"
+source = "git+https://github.com/luofang34/avionics-core?rev=85733192850bc13baeff2d3d32c7a75ea2aba00f#85733192850bc13baeff2d3d32c7a75ea2aba00f"
 dependencies = [
  "serde",
  "serde_json",
@@ -423,7 +423,7 @@ dependencies = [
 [[package]]
 name = "avionics-navfiles"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/avionics-core?rev=8cf13c1add4cc64f25504d820b88f478e86e905a#8cf13c1add4cc64f25504d820b88f478e86e905a"
+source = "git+https://github.com/luofang34/avionics-core?rev=85733192850bc13baeff2d3d32c7a75ea2aba00f#85733192850bc13baeff2d3d32c7a75ea2aba00f"
 dependencies = [
  "avionics-base",
  "avionics-navpacks",
@@ -436,7 +436,7 @@ dependencies = [
 [[package]]
 name = "avionics-navpacks"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/avionics-core?rev=8cf13c1add4cc64f25504d820b88f478e86e905a#8cf13c1add4cc64f25504d820b88f478e86e905a"
+source = "git+https://github.com/luofang34/avionics-core?rev=85733192850bc13baeff2d3d32c7a75ea2aba00f#85733192850bc13baeff2d3d32c7a75ea2aba00f"
 dependencies = [
  "avionics-base",
  "flightbag-airports",
@@ -453,7 +453,7 @@ dependencies = [
 [[package]]
 name = "avionics-plan"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/avionics-core?rev=8cf13c1add4cc64f25504d820b88f478e86e905a#8cf13c1add4cc64f25504d820b88f478e86e905a"
+source = "git+https://github.com/luofang34/avionics-core?rev=85733192850bc13baeff2d3d32c7a75ea2aba00f#85733192850bc13baeff2d3d32c7a75ea2aba00f"
 dependencies = [
  "avionics-base",
  "libm",
@@ -463,12 +463,12 @@ dependencies = [
 [[package]]
 name = "avionics-scales"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/avionics-core?rev=8cf13c1add4cc64f25504d820b88f478e86e905a#8cf13c1add4cc64f25504d820b88f478e86e905a"
+source = "git+https://github.com/luofang34/avionics-core?rev=85733192850bc13baeff2d3d32c7a75ea2aba00f#85733192850bc13baeff2d3d32c7a75ea2aba00f"
 
 [[package]]
 name = "avionics-screens"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/avionics-core?rev=8cf13c1add4cc64f25504d820b88f478e86e905a#8cf13c1add4cc64f25504d820b88f478e86e905a"
+source = "git+https://github.com/luofang34/avionics-core?rev=85733192850bc13baeff2d3d32c7a75ea2aba00f#85733192850bc13baeff2d3d32c7a75ea2aba00f"
 dependencies = [
  "pollster 0.4.0",
  "sim-avionics-panel",
@@ -484,7 +484,7 @@ dependencies = [
 [[package]]
 name = "avionics-simulate"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/avionics-core?rev=8cf13c1add4cc64f25504d820b88f478e86e905a#8cf13c1add4cc64f25504d820b88f478e86e905a"
+source = "git+https://github.com/luofang34/avionics-core?rev=85733192850bc13baeff2d3d32c7a75ea2aba00f#85733192850bc13baeff2d3d32c7a75ea2aba00f"
 dependencies = [
  "avionics-afcs",
  "avionics-base",
@@ -504,7 +504,7 @@ dependencies = [
 [[package]]
 name = "avionics-systems"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/avionics-core?rev=8cf13c1add4cc64f25504d820b88f478e86e905a#8cf13c1add4cc64f25504d820b88f478e86e905a"
+source = "git+https://github.com/luofang34/avionics-core?rev=85733192850bc13baeff2d3d32c7a75ea2aba00f#85733192850bc13baeff2d3d32c7a75ea2aba00f"
 dependencies = [
  "avionics-base",
  "libm",
@@ -514,7 +514,7 @@ dependencies = [
 [[package]]
 name = "avionics-terrain"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/avionics-core?rev=8cf13c1add4cc64f25504d820b88f478e86e905a#8cf13c1add4cc64f25504d820b88f478e86e905a"
+source = "git+https://github.com/luofang34/avionics-core?rev=85733192850bc13baeff2d3d32c7a75ea2aba00f#85733192850bc13baeff2d3d32c7a75ea2aba00f"
 dependencies = [
  "avionics-base",
  "libm",
@@ -524,7 +524,7 @@ dependencies = [
 [[package]]
 name = "avionics-traffic"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/avionics-core?rev=8cf13c1add4cc64f25504d820b88f478e86e905a#8cf13c1add4cc64f25504d820b88f478e86e905a"
+source = "git+https://github.com/luofang34/avionics-core?rev=85733192850bc13baeff2d3d32c7a75ea2aba00f#85733192850bc13baeff2d3d32c7a75ea2aba00f"
 dependencies = [
  "avionics-base",
  "libm",
@@ -534,7 +534,7 @@ dependencies = [
 [[package]]
 name = "avionics-variation"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/avionics-core?rev=8cf13c1add4cc64f25504d820b88f478e86e905a#8cf13c1add4cc64f25504d820b88f478e86e905a"
+source = "git+https://github.com/luofang34/avionics-core?rev=85733192850bc13baeff2d3d32c7a75ea2aba00f#85733192850bc13baeff2d3d32c7a75ea2aba00f"
 dependencies = [
  "avionics-base",
  "world-core",
@@ -544,7 +544,7 @@ dependencies = [
 [[package]]
 name = "avionics-weather"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/avionics-core?rev=8cf13c1add4cc64f25504d820b88f478e86e905a#8cf13c1add4cc64f25504d820b88f478e86e905a"
+source = "git+https://github.com/luofang34/avionics-core?rev=85733192850bc13baeff2d3d32c7a75ea2aba00f#85733192850bc13baeff2d3d32c7a75ea2aba00f"
 dependencies = [
  "avionics-base",
  "serde",
@@ -873,7 +873,7 @@ dependencies = [
 [[package]]
 name = "cockpit-link"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/avionics-core?rev=8cf13c1add4cc64f25504d820b88f478e86e905a#8cf13c1add4cc64f25504d820b88f478e86e905a"
+source = "git+https://github.com/luofang34/avionics-core?rev=85733192850bc13baeff2d3d32c7a75ea2aba00f#85733192850bc13baeff2d3d32c7a75ea2aba00f"
 dependencies = [
  "avionics-base",
 ]
@@ -881,7 +881,7 @@ dependencies = [
 [[package]]
 name = "cockpit-screen"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/avionics-core?rev=8cf13c1add4cc64f25504d820b88f478e86e905a#8cf13c1add4cc64f25504d820b88f478e86e905a"
+source = "git+https://github.com/luofang34/avionics-core?rev=85733192850bc13baeff2d3d32c7a75ea2aba00f#85733192850bc13baeff2d3d32c7a75ea2aba00f"
 dependencies = [
  "cockpit-link",
  "thiserror 2.0.21",
@@ -1566,18 +1566,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "fallible-iterator"
-version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2acce4a10f12dc2fb14a218589d4f1f62ef011b2d0cc4b3cb1bba8e94da14649"
-
-[[package]]
-name = "fallible-streaming-iterator"
-version = "0.1.9"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7360491ce676a36bf9bb3c56c1aa791658183a54d2744120f27285738d90465a"
-
-[[package]]
 name = "fastrand"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1603,18 +1591,6 @@ name = "find-msvc-tools"
 version = "0.1.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1c66915cc5391097de7a2b0b972e8505aa33c0df401fd3a6811dbdb32881ba48"
-
-[[package]]
-name = "fixed_decimal"
-version = "0.7.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2214fb00f669ee96bee5bb29dfb1ddabe058b2bc426817efc79afa03c9bc55ae"
-dependencies = [
- "displaydoc",
- "ryu",
- "smallvec",
- "writeable",
-]
 
 [[package]]
 name = "fixedbitset"
@@ -2311,7 +2287,7 @@ dependencies = [
 [[package]]
 name = "glass-instruments"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/avionics-core?rev=8cf13c1add4cc64f25504d820b88f478e86e905a#8cf13c1add4cc64f25504d820b88f478e86e905a"
+source = "git+https://github.com/luofang34/avionics-core?rev=85733192850bc13baeff2d3d32c7a75ea2aba00f#85733192850bc13baeff2d3d32c7a75ea2aba00f"
 dependencies = [
  "avionics-scales",
  "sim-glass",
@@ -2452,15 +2428,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ed5909b6e89a2db4456e54cd5f673791d7eca6732202bbf2a9cc504fe2f9b84a"
 dependencies = [
  "foldhash 0.2.0",
-]
-
-[[package]]
-name = "hashlink"
-version = "0.12.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a596f1b20ed2cc5ecac41a164aaebc7258057060f06c0cf7a2ba3991ee7990fb"
-dependencies = [
- "hashbrown 0.17.1",
 ]
 
 [[package]]
@@ -2801,31 +2768,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "icu_collator"
-version = "2.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "24cb0205c419b2036da3f9082964905d6849b3f2130dd4a517940c45899a544b"
-dependencies = [
- "icu_collator_data",
- "icu_collections",
- "icu_locale_core",
- "icu_locale_fallback",
- "icu_normalizer",
- "icu_properties",
- "icu_provider",
- "smallvec",
- "utf16_iter",
- "utf8_iter",
- "zerovec",
-]
-
-[[package]]
-name = "icu_collator_data"
-version = "2.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "183f47e821a327661c1ebe152f61d5b6c2000010d228cadbbf226e0e2b8c2634"
-
-[[package]]
 name = "icu_collections"
 version = "2.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2840,30 +2782,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "icu_decimal"
-version = "2.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1150ad5e272740670464934ee76facda43ef2e11f85c27b7ba76ccb33edf2d05"
-dependencies = [
- "displaydoc",
- "fixed_decimal",
- "icu_decimal_data",
- "icu_locale_core",
- "icu_locale_fallback",
- "icu_plurals",
- "icu_provider",
- "serde",
- "writeable",
- "zerovec",
-]
-
-[[package]]
-name = "icu_decimal_data"
-version = "2.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5595ab78370d48abd24a062f3db115d5108dd0b65634352036cae532aebb0df8"
-
-[[package]]
 name = "icu_locale_core"
 version = "2.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2871,31 +2789,10 @@ checksum = "25d29b57c17c6528d0dc4c2141cfa2d08200465acb537a3909c8b9b8a4a984c0"
 dependencies = [
  "displaydoc",
  "litemap",
- "serde",
  "tinystr",
  "writeable",
  "zerovec",
 ]
-
-[[package]]
-name = "icu_locale_fallback"
-version = "2.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "406e9ae5b95d8aa37db6293405931b766a6172d1848daee22d70eb44aa78a43c"
-dependencies = [
- "icu_locale_core",
- "icu_locale_fallback_data",
- "icu_provider",
- "potential_utf",
- "tinystr",
- "zerovec",
-]
-
-[[package]]
-name = "icu_locale_fallback_data"
-version = "2.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3632ebbd0c5c3637ba1a40bdf8288f2cb9d2268e73441a69d5fc73d7cfbaa87c"
 
 [[package]]
 name = "icu_normalizer"
@@ -2908,9 +2805,6 @@ dependencies = [
  "icu_properties",
  "icu_provider",
  "smallvec",
- "utf16_iter",
- "utf8_iter",
- "write16",
  "zerovec",
 ]
 
@@ -2919,25 +2813,6 @@ name = "icu_normalizer_data"
 version = "2.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "20f0088bfb7441f7a37fa0c9e20cb1e9cba1cac6b9ce8cd2a6dc44294f8e8cbc"
-
-[[package]]
-name = "icu_plurals"
-version = "2.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2ef046647b445acf95ce0f8083fa292467d3df649959fa9a20f3f8abfd957c5d"
-dependencies = [
- "fixed_decimal",
- "icu_locale_fallback",
- "icu_plurals_data",
- "icu_provider",
- "zerovec",
-]
-
-[[package]]
-name = "icu_plurals_data"
-version = "2.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d43ff7df2c1a1d41588a6ddcba354d513d4a3e10eec22c06fe56d13c12a848ea"
 
 [[package]]
 name = "icu_properties"
@@ -2968,8 +2843,6 @@ checksum = "413099315636c588ee8f011190b329b971a09a8fae9d157e01dcae8379468514"
 dependencies = [
  "displaydoc",
  "icu_locale_core",
- "serde",
- "stable_deref_trait",
  "writeable",
  "yoke",
  "zerofrom",
@@ -3625,17 +3498,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "libsqlite3-sys"
-version = "0.40.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b06e69070b7e12262b0cd90832f0a7396f142a2b330181255562decf9f0c6215"
-dependencies = [
- "cc",
- "pkg-config",
- "vcpkg",
-]
-
-[[package]]
 name = "libudev-sys"
 version = "0.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3975,7 +3837,7 @@ checksum = "dae608c151f68243f2b000364e1f7b186d9c29845f7d2d85bd31b9ad77ad552b"
 [[package]]
 name = "maplibre"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/maplibre-rs-experimental?rev=2bb5466bd976d1a05eb79163f9eb0fe8f11c1b0c#2bb5466bd976d1a05eb79163f9eb0fe8f11c1b0c"
+source = "git+https://github.com/luofang34/maplibre-rs-experimental?rev=380cd3035df166d1c7565ad0d0add639966c7050#380cd3035df166d1c7565ad0d0add639966c7050"
 dependencies = [
  "async-trait",
  "bytemuck",
@@ -3985,16 +3847,12 @@ dependencies = [
  "csscolorparser",
  "downcast-rs 2.0.2",
  "earcut",
- "fixed_decimal",
  "flate2",
  "futures",
  "geo",
  "geo-types",
  "geozero",
  "http-cache-reqwest",
- "icu_collator",
- "icu_decimal",
- "icu_locale_core",
  "image",
  "instant",
  "js-sys",
@@ -4010,7 +3868,6 @@ dependencies = [
  "reqwest",
  "reqwest-middleware",
  "rstar 0.12.2",
- "rusqlite",
  "rustc-hash 2.1.3",
  "serde",
  "serde_json",
@@ -4030,7 +3887,7 @@ dependencies = [
 [[package]]
 name = "maplibre-build-tools"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/maplibre-rs-experimental?rev=2bb5466bd976d1a05eb79163f9eb0fe8f11c1b0c#2bb5466bd976d1a05eb79163f9eb0fe8f11c1b0c"
+source = "git+https://github.com/luofang34/maplibre-rs-experimental?rev=380cd3035df166d1c7565ad0d0add639966c7050#380cd3035df166d1c7565ad0d0add639966c7050"
 dependencies = [
  "flate2",
  "log",
@@ -4043,7 +3900,7 @@ dependencies = [
 [[package]]
 name = "maplibre-coords"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/maplibre-rs-experimental?rev=2bb5466bd976d1a05eb79163f9eb0fe8f11c1b0c#2bb5466bd976d1a05eb79163f9eb0fe8f11c1b0c"
+source = "git+https://github.com/luofang34/maplibre-rs-experimental?rev=380cd3035df166d1c7565ad0d0add639966c7050#380cd3035df166d1c7565ad0d0add639966c7050"
 dependencies = [
  "bytemuck",
  "bytemuck_derive",
@@ -4055,7 +3912,7 @@ dependencies = [
 [[package]]
 name = "maplibre-tcs"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/maplibre-rs-experimental?rev=2bb5466bd976d1a05eb79163f9eb0fe8f11c1b0c#2bb5466bd976d1a05eb79163f9eb0fe8f11c1b0c"
+source = "git+https://github.com/luofang34/maplibre-rs-experimental?rev=380cd3035df166d1c7565ad0d0add639966c7050#380cd3035df166d1c7565ad0d0add639966c7050"
 dependencies = [
  "downcast-rs 2.0.2",
  "maplibre-coords",
@@ -5644,8 +5501,6 @@ version = "0.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d83eb9bc6d8e5cf568e7a1101d60ee05e81ed50ea106026f3d18deeb046d7661"
 dependencies = [
- "serde_core",
- "writeable",
  "zerovec",
 ]
 
@@ -6204,15 +6059,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rsqlite-vfs"
-version = "0.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "353b74f9810d5b085b6c42c9d86a5f0fdb795553235cdd48753b32e3809d18a7"
-dependencies = [
- "thiserror 2.0.21",
-]
-
-[[package]]
 name = "rstar"
 version = "0.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6298,21 +6144,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7787960e978c1c675fd6b8eb7d56b9c7162aec55c41d368add6f3ff39251b96e"
 dependencies = [
  "pqueue",
-]
-
-[[package]]
-name = "rusqlite"
-version = "0.43.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f172c4812a19b26d1c23cdb0070e69db335503dfa378b910eb857386e5b8beba"
-dependencies = [
- "bitflags 2.13.2",
- "fallible-iterator",
- "fallible-streaming-iterator",
- "hashlink",
- "libsqlite3-sys",
- "smallvec",
- "sqlite-wasm-rs",
 ]
 
 [[package]]
@@ -7005,7 +6836,7 @@ dependencies = [
 [[package]]
 name = "sim-glass"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/avionics-core?rev=8cf13c1add4cc64f25504d820b88f478e86e905a#8cf13c1add4cc64f25504d820b88f478e86e905a"
+source = "git+https://github.com/luofang34/avionics-core?rev=85733192850bc13baeff2d3d32c7a75ea2aba00f#85733192850bc13baeff2d3d32c7a75ea2aba00f"
 dependencies = [
  "indicate-instrument-glyphs",
  "indicate-instrument-scene",
@@ -7017,7 +6848,7 @@ dependencies = [
 [[package]]
 name = "sim-glass-link"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/avionics-core?rev=8cf13c1add4cc64f25504d820b88f478e86e905a#8cf13c1add4cc64f25504d820b88f478e86e905a"
+source = "git+https://github.com/luofang34/avionics-core?rev=85733192850bc13baeff2d3d32c7a75ea2aba00f#85733192850bc13baeff2d3d32c7a75ea2aba00f"
 dependencies = [
  "postcard",
  "serde",
@@ -7028,7 +6859,7 @@ dependencies = [
 [[package]]
 name = "sim-glass-maps"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/avionics-core?rev=8cf13c1add4cc64f25504d820b88f478e86e905a#8cf13c1add4cc64f25504d820b88f478e86e905a"
+source = "git+https://github.com/luofang34/avionics-core?rev=85733192850bc13baeff2d3d32c7a75ea2aba00f#85733192850bc13baeff2d3d32c7a75ea2aba00f"
 dependencies = [
  "async-trait",
  "glam 0.33.12",
@@ -7050,7 +6881,7 @@ dependencies = [
 [[package]]
 name = "sim-glass-screen"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/avionics-core?rev=8cf13c1add4cc64f25504d820b88f478e86e905a#8cf13c1add4cc64f25504d820b88f478e86e905a"
+source = "git+https://github.com/luofang34/avionics-core?rev=85733192850bc13baeff2d3d32c7a75ea2aba00f#85733192850bc13baeff2d3d32c7a75ea2aba00f"
 dependencies = [
  "sim-glass",
  "thiserror 2.0.21",
@@ -7059,7 +6890,7 @@ dependencies = [
 [[package]]
 name = "sim-glass-view"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/avionics-core?rev=8cf13c1add4cc64f25504d820b88f478e86e905a#8cf13c1add4cc64f25504d820b88f478e86e905a"
+source = "git+https://github.com/luofang34/avionics-core?rev=85733192850bc13baeff2d3d32c7a75ea2aba00f#85733192850bc13baeff2d3d32c7a75ea2aba00f"
 dependencies = [
  "sim-glass",
  "sim-indicate",
@@ -7217,6 +7048,7 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
+ "sha2 0.11.1",
  "sim-core",
  "sim-geo",
  "sim-indicate",
@@ -7654,7 +7486,7 @@ dependencies = [
 [[package]]
 name = "sim1000"
 version = "0.1.0"
-source = "git+https://github.com/SokolySystems/Sim1000?rev=b50e14fece8a7bdc30a69c4be3bfd982e98a0f41#b50e14fece8a7bdc30a69c4be3bfd982e98a0f41"
+source = "git+https://github.com/SokolySystems/Sim1000?rev=36608affb49ef496f0b26ef126ed9188ec79376b#36608affb49ef496f0b26ef126ed9188ec79376b"
 dependencies = [
  "avionics-afcs",
  "avionics-base",
@@ -7669,7 +7501,7 @@ dependencies = [
 [[package]]
 name = "sim1000-aircraft"
 version = "0.1.0"
-source = "git+https://github.com/SokolySystems/Sim1000?rev=b50e14fece8a7bdc30a69c4be3bfd982e98a0f41#b50e14fece8a7bdc30a69c4be3bfd982e98a0f41"
+source = "git+https://github.com/SokolySystems/Sim1000?rev=36608affb49ef496f0b26ef126ed9188ec79376b#36608affb49ef496f0b26ef126ed9188ec79376b"
 dependencies = [
  "serde_json",
  "sha2 0.11.1",
@@ -7681,7 +7513,7 @@ dependencies = [
 [[package]]
 name = "sim1000-avionics"
 version = "0.1.0"
-source = "git+https://github.com/SokolySystems/Sim1000?rev=b50e14fece8a7bdc30a69c4be3bfd982e98a0f41#b50e14fece8a7bdc30a69c4be3bfd982e98a0f41"
+source = "git+https://github.com/SokolySystems/Sim1000?rev=36608affb49ef496f0b26ef126ed9188ec79376b#36608affb49ef496f0b26ef126ed9188ec79376b"
 dependencies = [
  "avionics-afcs",
  "avionics-base",
@@ -7698,7 +7530,7 @@ dependencies = [
 [[package]]
 name = "sim1000-cockpit"
 version = "0.1.0"
-source = "git+https://github.com/SokolySystems/Sim1000?rev=b50e14fece8a7bdc30a69c4be3bfd982e98a0f41#b50e14fece8a7bdc30a69c4be3bfd982e98a0f41"
+source = "git+https://github.com/SokolySystems/Sim1000?rev=36608affb49ef496f0b26ef126ed9188ec79376b#36608affb49ef496f0b26ef126ed9188ec79376b"
 dependencies = [
  "avionics-afcs",
  "avionics-base",
@@ -7708,6 +7540,7 @@ dependencies = [
  "avionics-weather",
  "cockpit-link",
  "cockpit-screen",
+ "sha2 0.11.1",
  "sim-glass",
  "sim-glass-screen",
  "sim1000",
@@ -7719,7 +7552,7 @@ dependencies = [
 [[package]]
 name = "sim1000-simulate"
 version = "0.1.0"
-source = "git+https://github.com/SokolySystems/Sim1000?rev=b50e14fece8a7bdc30a69c4be3bfd982e98a0f41#b50e14fece8a7bdc30a69c4be3bfd982e98a0f41"
+source = "git+https://github.com/SokolySystems/Sim1000?rev=36608affb49ef496f0b26ef126ed9188ec79376b#36608affb49ef496f0b26ef126ed9188ec79376b"
 dependencies = [
  "avionics-base",
  "avionics-screens",
@@ -7730,19 +7563,23 @@ dependencies = [
  "sim-avionics-bay",
  "sim-avionics-panel",
  "sim-core",
+ "sim-geo",
+ "sim-glass-maps",
  "sim-glass-screen",
+ "sim-glass-view",
  "sim-render",
  "sim1000",
  "sim1000-avionics",
  "sim1000-cockpit",
  "tracing",
+ "web-time",
  "wgpu",
 ]
 
 [[package]]
 name = "sim3x"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/Sim3X?rev=a9bfe956cf2a9eae41c10deed601ff2f465c9626#a9bfe956cf2a9eae41c10deed601ff2f465c9626"
+source = "git+https://github.com/luofang34/Sim3X?rev=4d7c6c4dc83e19bb16143f8733ca12f2c396c526#4d7c6c4dc83e19bb16143f8733ca12f2c396c526"
 dependencies = [
  "indicate-instrument-scene",
  "serde",
@@ -7756,7 +7593,7 @@ dependencies = [
 [[package]]
 name = "sim3x-aircraft"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/Sim3X?rev=a9bfe956cf2a9eae41c10deed601ff2f465c9626#a9bfe956cf2a9eae41c10deed601ff2f465c9626"
+source = "git+https://github.com/luofang34/Sim3X?rev=4d7c6c4dc83e19bb16143f8733ca12f2c396c526#4d7c6c4dc83e19bb16143f8733ca12f2c396c526"
 dependencies = [
  "avionics-base",
  "avionics-simulate",
@@ -7782,7 +7619,7 @@ dependencies = [
 [[package]]
 name = "sim3x-avionics"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/Sim3X?rev=a9bfe956cf2a9eae41c10deed601ff2f465c9626#a9bfe956cf2a9eae41c10deed601ff2f465c9626"
+source = "git+https://github.com/luofang34/Sim3X?rev=4d7c6c4dc83e19bb16143f8733ca12f2c396c526#4d7c6c4dc83e19bb16143f8733ca12f2c396c526"
 dependencies = [
  "avionics-afcs",
  "avionics-base",
@@ -7799,7 +7636,7 @@ dependencies = [
 [[package]]
 name = "sim3x-chart"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/Sim3X?rev=a9bfe956cf2a9eae41c10deed601ff2f465c9626#a9bfe956cf2a9eae41c10deed601ff2f465c9626"
+source = "git+https://github.com/luofang34/Sim3X?rev=4d7c6c4dc83e19bb16143f8733ca12f2c396c526#4d7c6c4dc83e19bb16143f8733ca12f2c396c526"
 dependencies = [
  "avionics-base",
  "sim-glass",
@@ -7808,7 +7645,7 @@ dependencies = [
 [[package]]
 name = "sim3x-flight-chart"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/Sim3X?rev=a9bfe956cf2a9eae41c10deed601ff2f465c9626#a9bfe956cf2a9eae41c10deed601ff2f465c9626"
+source = "git+https://github.com/luofang34/Sim3X?rev=4d7c6c4dc83e19bb16143f8733ca12f2c396c526#4d7c6c4dc83e19bb16143f8733ca12f2c396c526"
 dependencies = [
  "sim3x-avionics",
  "sim3x-chart",
@@ -7817,7 +7654,7 @@ dependencies = [
 [[package]]
 name = "sim3x-lines"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/Sim3X?rev=a9bfe956cf2a9eae41c10deed601ff2f465c9626#a9bfe956cf2a9eae41c10deed601ff2f465c9626"
+source = "git+https://github.com/luofang34/Sim3X?rev=4d7c6c4dc83e19bb16143f8733ca12f2c396c526#4d7c6c4dc83e19bb16143f8733ca12f2c396c526"
 dependencies = [
  "serde",
 ]
@@ -7825,7 +7662,7 @@ dependencies = [
 [[package]]
 name = "sim3x-navdata"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/Sim3X?rev=a9bfe956cf2a9eae41c10deed601ff2f465c9626#a9bfe956cf2a9eae41c10deed601ff2f465c9626"
+source = "git+https://github.com/luofang34/Sim3X?rev=4d7c6c4dc83e19bb16143f8733ca12f2c396c526#4d7c6c4dc83e19bb16143f8733ca12f2c396c526"
 dependencies = [
  "avionics-base",
  "avionics-navpacks",
@@ -7850,7 +7687,7 @@ dependencies = [
 [[package]]
 name = "sim3x-navigator"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/Sim3X?rev=a9bfe956cf2a9eae41c10deed601ff2f465c9626#a9bfe956cf2a9eae41c10deed601ff2f465c9626"
+source = "git+https://github.com/luofang34/Sim3X?rev=4d7c6c4dc83e19bb16143f8733ca12f2c396c526#4d7c6c4dc83e19bb16143f8733ca12f2c396c526"
 dependencies = [
  "libm",
  "serde",
@@ -7861,7 +7698,7 @@ dependencies = [
 [[package]]
 name = "sim3x-panel"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/Sim3X?rev=a9bfe956cf2a9eae41c10deed601ff2f465c9626#a9bfe956cf2a9eae41c10deed601ff2f465c9626"
+source = "git+https://github.com/luofang34/Sim3X?rev=4d7c6c4dc83e19bb16143f8733ca12f2c396c526#4d7c6c4dc83e19bb16143f8733ca12f2c396c526"
 dependencies = [
  "avionics-memory",
  "image",
@@ -7885,7 +7722,7 @@ dependencies = [
 [[package]]
 name = "sim3x-second-radio"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/Sim3X?rev=a9bfe956cf2a9eae41c10deed601ff2f465c9626#a9bfe956cf2a9eae41c10deed601ff2f465c9626"
+source = "git+https://github.com/luofang34/Sim3X?rev=4d7c6c4dc83e19bb16143f8733ca12f2c396c526#4d7c6c4dc83e19bb16143f8733ca12f2c396c526"
 dependencies = [
  "serde",
  "sim3x-lines",
@@ -7895,7 +7732,7 @@ dependencies = [
 [[package]]
 name = "sim3x-simulate"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/Sim3X?rev=a9bfe956cf2a9eae41c10deed601ff2f465c9626#a9bfe956cf2a9eae41c10deed601ff2f465c9626"
+source = "git+https://github.com/luofang34/Sim3X?rev=4d7c6c4dc83e19bb16143f8733ca12f2c396c526#4d7c6c4dc83e19bb16143f8733ca12f2c396c526"
 dependencies = [
  "avionics-memory",
  "avionics-screens",
@@ -7932,7 +7769,7 @@ dependencies = [
 [[package]]
 name = "sim3x-sound"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/Sim3X?rev=a9bfe956cf2a9eae41c10deed601ff2f465c9626#a9bfe956cf2a9eae41c10deed601ff2f465c9626"
+source = "git+https://github.com/luofang34/Sim3X?rev=4d7c6c4dc83e19bb16143f8733ca12f2c396c526#4d7c6c4dc83e19bb16143f8733ca12f2c396c526"
 dependencies = [
  "libm",
  "sim3x-avionics",
@@ -7941,7 +7778,7 @@ dependencies = [
 [[package]]
 name = "sim3x-speaker"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/Sim3X?rev=a9bfe956cf2a9eae41c10deed601ff2f465c9626#a9bfe956cf2a9eae41c10deed601ff2f465c9626"
+source = "git+https://github.com/luofang34/Sim3X?rev=4d7c6c4dc83e19bb16143f8733ca12f2c396c526#4d7c6c4dc83e19bb16143f8733ca12f2c396c526"
 dependencies = [
  "cpal",
  "dasp_sample",
@@ -7955,7 +7792,7 @@ dependencies = [
 [[package]]
 name = "sim3x-stack"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/Sim3X?rev=a9bfe956cf2a9eae41c10deed601ff2f465c9626#a9bfe956cf2a9eae41c10deed601ff2f465c9626"
+source = "git+https://github.com/luofang34/Sim3X?rev=4d7c6c4dc83e19bb16143f8733ca12f2c396c526#4d7c6c4dc83e19bb16143f8733ca12f2c396c526"
 dependencies = [
  "libm",
  "serde",
@@ -7971,7 +7808,7 @@ dependencies = [
 [[package]]
 name = "sim3x-standby"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/Sim3X?rev=a9bfe956cf2a9eae41c10deed601ff2f465c9626#a9bfe956cf2a9eae41c10deed601ff2f465c9626"
+source = "git+https://github.com/luofang34/Sim3X?rev=4d7c6c4dc83e19bb16143f8733ca12f2c396c526#4d7c6c4dc83e19bb16143f8733ca12f2c396c526"
 dependencies = [
  "avionics-base",
  "avionics-systems",
@@ -7982,7 +7819,7 @@ dependencies = [
 [[package]]
 name = "sim3x-stations"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/Sim3X?rev=a9bfe956cf2a9eae41c10deed601ff2f465c9626#a9bfe956cf2a9eae41c10deed601ff2f465c9626"
+source = "git+https://github.com/luofang34/Sim3X?rev=4d7c6c4dc83e19bb16143f8733ca12f2c396c526#4d7c6c4dc83e19bb16143f8733ca12f2c396c526"
 dependencies = [
  "sim3x-avionics",
 ]
@@ -7990,7 +7827,7 @@ dependencies = [
 [[package]]
 name = "sim3x-transponder"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/Sim3X?rev=a9bfe956cf2a9eae41c10deed601ff2f465c9626#a9bfe956cf2a9eae41c10deed601ff2f465c9626"
+source = "git+https://github.com/luofang34/Sim3X?rev=4d7c6c4dc83e19bb16143f8733ca12f2c396c526#4d7c6c4dc83e19bb16143f8733ca12f2c396c526"
 dependencies = [
  "serde",
  "sim3x-lines",
@@ -8000,7 +7837,7 @@ dependencies = [
 [[package]]
 name = "sim3x-tuning"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/Sim3X?rev=a9bfe956cf2a9eae41c10deed601ff2f465c9626#a9bfe956cf2a9eae41c10deed601ff2f465c9626"
+source = "git+https://github.com/luofang34/Sim3X?rev=4d7c6c4dc83e19bb16143f8733ca12f2c396c526#4d7c6c4dc83e19bb16143f8733ca12f2c396c526"
 dependencies = [
  "serde",
  "sim3x-lines",
@@ -8009,7 +7846,7 @@ dependencies = [
 [[package]]
 name = "sim3x-unit-faces"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/Sim3X?rev=a9bfe956cf2a9eae41c10deed601ff2f465c9626#a9bfe956cf2a9eae41c10deed601ff2f465c9626"
+source = "git+https://github.com/luofang34/Sim3X?rev=4d7c6c4dc83e19bb16143f8733ca12f2c396c526#4d7c6c4dc83e19bb16143f8733ca12f2c396c526"
 dependencies = [
  "avionics-base",
  "avionics-scales",
@@ -8026,7 +7863,7 @@ dependencies = [
 [[package]]
 name = "sim3x-units"
 version = "0.1.0"
-source = "git+https://github.com/luofang34/Sim3X?rev=a9bfe956cf2a9eae41c10deed601ff2f465c9626#a9bfe956cf2a9eae41c10deed601ff2f465c9626"
+source = "git+https://github.com/luofang34/Sim3X?rev=4d7c6c4dc83e19bb16143f8733ca12f2c396c526#4d7c6c4dc83e19bb16143f8733ca12f2c396c526"
 dependencies = [
  "sim3x-lines",
 ]
@@ -8315,16 +8152,6 @@ checksum = "d91ed6c858b01f942cd56b37a94b3e0a1798290327d1236e4d9cf4eaca44d29d"
 dependencies = [
  "base64ct",
  "der",
-]
-
-[[package]]
-name = "sqlite-wasm-rs"
-version = "0.6.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a6cd504cecbfe7eef649988840f9a6cb768d11085efec138f8e99f160632d867"
-dependencies = [
- "cc",
- "rsqlite-vfs",
 ]
 
 [[package]]
@@ -8636,7 +8463,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "abc840c238154d58f9e86b2792261edfde565a17696e1cda1a449de27979801a"
 dependencies = [
  "displaydoc",
- "serde_core",
  "zerovec",
 ]
 
@@ -8990,15 +8816,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "utf16_iter"
-version = "1.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1c7de35d9d8757dbc1f5125dc8b51438c68b4430546a735c3a9b91aaaaf9a18a"
-dependencies = [
- "utf_types",
-]
-
-[[package]]
 name = "utf8_iter"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9028,12 +8845,6 @@ name = "valuable"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ba73ea9cf16a25df0c8caa16c51acb937d5712a8429db78a3ee29d5dcacd3a65"
-
-[[package]]
-name = "vcpkg"
-version = "0.2.15"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "accd4ea62f7bb7a82fe23066fb0957d48ef677f6eeb8215f372f52e48bb32426"
 
 [[package]]
 name = "vec_map"
@@ -9886,12 +9697,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "write16"
-version = "1.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d1890f4022759daae28ed4fe62859b1236caebfc61ede2f63ed4e695f3f6d936"
-
-[[package]]
 name = "writeable"
 version = "0.6.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -10045,7 +9850,6 @@ dependencies = [
  "displaydoc",
  "yoke",
  "zerofrom",
- "zerovec",
 ]
 
 [[package]]
@@ -10054,7 +9858,6 @@ version = "0.11.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f58a2799cfe9a1670c7ea8edbd52ef8edb93cb37a7f83bf31ba9e35d9dae6a40"
 dependencies = [
- "serde",
  "yoke",
  "zerofrom",
  "zerovec-derive",

@@ -69,7 +69,8 @@ impl PropShaftNodes {
 #[derive(Debug, Clone, Copy)]
 pub(in crate::jsbsim_fdm) struct ArticulationNodes {
     engine_running: Option<NodeId>,
-    starter_norm: Option<NodeId>,
+    starter_cmd: Option<NodeId>,
+    dc_master: Option<NodeId>,
     engine_rpm: Option<NodeId>,
     shafts: [PropShaftNodes; MAX_ENGINES],
     gauges: [EngineGaugeNodes; MAX_ENGINES],
@@ -99,7 +100,9 @@ impl ArticulationNodes {
         };
         Ok(Self {
             engine_running: opt("propulsion/engine[0]/set-running")?,
-            starter_norm: opt("propulsion/engine[0]/starter-norm")?,
+            // The piston engine's starter-norm is a torque gain, even at rest.
+            starter_cmd: opt("propulsion/starter_cmd")?,
+            dc_master: opt("systems/dc-master")?,
             engine_rpm: opt("propulsion/engine[0]/engine-rpm")?,
             shafts: [
                 PropShaftNodes::resolve(fdm, 0)?,
@@ -170,10 +173,11 @@ impl ArticulationNodes {
         };
         let (running, starter) = (
             rd(self.engine_running, 0.0)? != 0.0,
-            rd(self.starter_norm, 0.0)? > 0.1,
+            rd(self.starter_cmd, 0.0)? > 0.5,
         );
         let [s0, s1, s2, s3] = self.sample_shafts(&mut rd, prev, step_dt)?;
         let eng_rpm = rd(self.engine_rpm, s0.rpm)?;
+        let powered = rd(self.dc_master, f64::from(u8::from(running || starter)))? > 0.5;
         let beacon_phase = (prev.lights.beacon_phase_rad + 1.2 * TAU * step_dt).rem_euclid(TAU);
         out.engine_running = running;
         out.starter_engaged = starter;
@@ -208,8 +212,8 @@ impl ArticulationNodes {
         };
         out.lights = AirframeLights {
             beacon_phase_rad: beacon_phase,
-            beacon_flash_norm: beacon_pulse(beacon_phase, running || starter),
-            landing_light_norm: if controls.landing_light && (running || starter) {
+            beacon_flash_norm: beacon_pulse(beacon_phase, powered),
+            landing_light_norm: if controls.landing_light && powered {
                 out.gear_pos_norm.clamp(0.0, 1.0)
             } else {
                 0.0

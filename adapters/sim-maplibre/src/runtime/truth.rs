@@ -476,6 +476,7 @@ impl TruthSceneMap {
             shutter_s: self.shutter_s,
             hide_cockpit_controls: self.hide_cockpit_controls,
             wipers_on_glass: self.weather.windshield.wiper_sweeping(),
+            rain: crate::usd_pass::rain::retained(&self.weather),
         };
         SlotScene {
             draws: pack_slot_draws(&library, frame.aircraft, polar_skiway, &view),

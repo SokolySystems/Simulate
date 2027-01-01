@@ -15,7 +15,7 @@ use std::io::Read;
 use flate2::read::ZlibDecoder;
 use glam::{Mat3, Vec3};
 
-use super::{PartRole, UsdAircraftAsset, UsdMeshPart, UsdMeshVertex, WindowLight};
+use super::{PartRole, UsdAircraftAsset, UsdMeshPart, WindowLight};
 
 use super::probe_map::ProbeMap;
 
@@ -36,7 +36,7 @@ const RAYS: u32 = 32;
 /// Occlusion radius as a fraction of the airframe's bounding radius.
 const RADIUS_FRACTION: f32 = 0.12;
 /// Origin lift along the normal, above the thin overlay skins (access panels, decals).
-const ORIGIN_LIFT_M: f32 = 0.01;
+pub(super) const ORIGIN_LIFT_M: f32 = 0.01;
 
 /// What the airframe keeps from one vertex.
 #[derive(Clone, Copy)]
@@ -188,32 +188,52 @@ fn apply_compact(parts: &mut [UsdMeshPart], payload: &[u8]) -> bool {
     true
 }
 
-/// Copies baked occlusion from `donor` onto matching-path, matching-vertex-count parts
-/// of `dst`. Returns `true` when at least 80% of `dst`'s receiving vertices matched so
-/// livery variants skip ray-tracing the full airframe mesh.
+/// Require the same installed triangles and receiver order. Paint and
+/// texture coordinates may change independently of occlusion.
+pub(super) fn same_surface(a: &UsdMeshPart, b: &UsdMeshPart) -> bool {
+    a.role == b.role
+        && a.rest_to_aircraft == b.rest_to_aircraft
+        && a.detail.omit_cabin_light == b.detail.omit_cabin_light
+        && a.vertices.len() == b.vertices.len()
+        && a.indices == b.indices
+        && a.vertices
+            .iter()
+            .zip(&b.vertices)
+            .all(|(p, q)| p.position == q.position && p.normal == q.normal)
+}
+
+/// Transfer lighting by path for repaints. Check the 80% coverage floor
+/// before any write, so a failed attempt cannot leave window light on a
+/// subset of the parts when the caller bakes the airframe again.
 pub(super) fn reuse_baked_by_path(dst: &mut [UsdMeshPart], donor: &UsdAircraftAsset) -> bool {
-    let by_path: HashMap<&str, &[UsdMeshVertex]> = donor
+    let by_path: HashMap<_, _> = donor
         .parts()
         .iter()
         .filter(|part| receives(part))
-        .map(|part| (part.prim_path.as_str(), part.vertices.as_slice()))
+        .map(|part| (part.prim_path.as_str(), part))
         .collect();
     let (mut matched, mut total) = (0_usize, 0_usize);
+    let mut transfers = Vec::new();
     for part in dst.iter_mut().filter(|part| receives(part)) {
         total = total.saturating_add(part.vertices.len());
         let Some(&src) = by_path.get(part.prim_path.as_str()) else {
             continue;
         };
-        if src.len() != part.vertices.len() {
-            continue;
+        if same_surface(src, part) {
+            matched = matched.saturating_add(part.vertices.len());
+            transfers.push((part, src));
         }
-        for (dst_v, src_v) in part.vertices.iter_mut().zip(src) {
+    }
+    if total == 0 || matched.saturating_mul(5) < total.saturating_mul(4) {
+        return false;
+    }
+    for (dst_part, src_part) in transfers {
+        for (dst_v, src_v) in dst_part.vertices.iter_mut().zip(&src_part.vertices) {
             dst_v.occlusion = src_v.occlusion;
             dst_v.window = src_v.window;
         }
-        matched = matched.saturating_add(part.vertices.len());
     }
-    total > 0 && matched.saturating_mul(5) >= total.saturating_mul(4)
+    true
 }
 
 /// The table [`apply_baked`] reads, from `parts` whose occlusion is already baked.
@@ -427,8 +447,19 @@ pub(super) fn hemisphere(
     seed: usize,
     rays: u32,
 ) -> impl Iterator<Item = (Vec3, Vec3)> {
+    hemisphere_above(position, normal, seed, rays, ORIGIN_LIFT_M)
+}
+
+/// Use a shorter lift only when searching for lighting between close-set parts.
+pub(super) fn hemisphere_above(
+    position: Vec3,
+    normal: Vec3,
+    seed: usize,
+    rays: u32,
+    lift: f32,
+) -> impl Iterator<Item = (Vec3, Vec3)> {
     let (tangent, bitangent) = normal.any_orthonormal_pair();
-    let origin = position + normal * ORIGIN_LIFT_M;
+    let origin = position + normal * lift;
     // A per-vertex rotation of the shared pattern turns banding into fine noise that the
     // vertex interpolation averages out.
     let spin = hash_unit(seed) * std::f32::consts::TAU;
