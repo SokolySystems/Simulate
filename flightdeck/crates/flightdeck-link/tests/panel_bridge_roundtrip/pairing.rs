@@ -72,6 +72,20 @@ fn the_page_takes_a_flight_plan_only_with_the_code() -> Result<(), Box<dyn Error
 }
 
 #[test]
+fn a_device_can_ask_whether_it_is_paired() -> Result<(), Box<dyn Error>> {
+    let mut server = server()?;
+    let question = "GET /api/pair HTTP/1.1\r\nHost: localhost\r\n\r\n";
+    let (answer, _) = ask(&mut server, question)?;
+    assert!(answer.ends_with("{\"paired\":false}"), "{answer}");
+    assert!(server.take_code_wanted(), "the crew is shown the code");
+    pair(&mut server)?;
+    let (answer, _) = ask(&mut server, question)?;
+    assert!(answer.ends_with("{\"paired\":true}"), "{answer}");
+    assert!(!server.take_code_wanted());
+    Ok(())
+}
+
+#[test]
 fn the_link_takes_a_flight_plan_only_from_a_paired_device() -> Result<(), Box<dyn Error>> {
     let mut server = server()?;
     let frame = sample_telemetry_frame();

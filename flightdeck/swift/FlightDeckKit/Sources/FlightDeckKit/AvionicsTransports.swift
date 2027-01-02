@@ -277,6 +277,8 @@ public struct DiscoveredSimulatorPanel: Identifiable, Hashable, Sendable, Decoda
     public let vehicle: String
     public let connextPort: UInt16
     public let gdl90Port: UInt16
+    /// Where the simulator takes its pairing code, or 0 if it asks for none.
+    public let pairingPort: UInt16
     public let clients: Int
     public let lastSeenMs: UInt64
 
@@ -289,6 +291,7 @@ public struct DiscoveredSimulatorPanel: Identifiable, Hashable, Sendable, Decoda
         vehicle: String = "Aircraft",
         connextPort: UInt16,
         gdl90Port: UInt16 = 4000,
+        pairingPort: UInt16 = 0,
         clients: Int = 0,
         lastSeenMs: UInt64 = 0
     ) {
@@ -300,6 +303,7 @@ public struct DiscoveredSimulatorPanel: Identifiable, Hashable, Sendable, Decoda
         self.vehicle = vehicle
         self.connextPort = connextPort
         self.gdl90Port = gdl90Port
+        self.pairingPort = pairingPort
         self.clients = clients
         self.lastSeenMs = lastSeenMs
     }
@@ -313,6 +317,7 @@ public struct DiscoveredSimulatorPanel: Identifiable, Hashable, Sendable, Decoda
         case vehicle
         case connextPort = "connext_port"
         case gdl90Port = "gdl90_port"
+        case pairingPort = "pairing_port"
         case clients
         case lastSeenMs = "last_seen_ms"
     }

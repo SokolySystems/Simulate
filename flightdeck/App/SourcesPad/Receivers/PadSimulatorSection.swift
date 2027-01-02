@@ -23,6 +23,7 @@ struct PadSimulatorSection: View {
             ForEach(Array(controller.discoveredSimulators.enumerated()), id: \.element.id) { index, simulator in
                 if index > 0 { PadDivider() }
                 row(for: simulator)
+                if isConnected(to: simulator) { PadSimulatorCodeRows(controller: controller) }
             }
         }
     }

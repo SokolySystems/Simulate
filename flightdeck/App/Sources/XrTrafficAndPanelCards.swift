@@ -179,6 +179,7 @@ struct XrMultiSourceSurveillanceCard: View {
                     }
                     .padding(8)
                     .background(xrSwiftColor(AvionicsColorSystem.background).opacity(0.45), in: RoundedRectangle(cornerRadius: 8))
+                    if isConnected(to: sim) { XrSimulatorCodeRow(controller: controller) }
                 }
             }
 

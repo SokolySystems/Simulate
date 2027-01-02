@@ -34,6 +34,8 @@ pub struct DiscoveredPanelBeacon {
     pub connext_port: u16,
     /// Expected GDL-90 UDP target port.
     pub gdl90_port: u16,
+    /// TCP port where a device gives the pairing code, or 0 where no code is asked for.
+    pub pairing_port: u16,
     /// Number of currently attached EFB TCP clients.
     pub clients: usize,
 }
@@ -57,6 +59,8 @@ pub struct DiscoveredPanelEndpoint {
     pub connext_port: u16,
     /// Expected GDL-90 UDP target port.
     pub gdl90_port: u16,
+    /// TCP port where a device gives the pairing code, or 0 where no code is asked for.
+    pub pairing_port: u16,
     /// Number of currently attached EFB TCP clients.
     pub clients: usize,
     /// Monotonic last-seen timestamp in milliseconds.
@@ -70,12 +74,13 @@ pub fn encode_discovery_beacon(
     vehicle: &str,
     connext_port: u16,
     gdl90_port: u16,
+    pairing_port: u16,
     clients: usize,
 ) -> Vec<u8> {
     let clean_host = sanitize_json_field(host, "Simulate");
     let clean_vehicle = sanitize_json_field(vehicle, "Aircraft");
     format!(
-        "{{\"App\":\"Simulate\",\"Protocol\":\"{PANEL_DISCOVERY_PROTOCOL}\",\"Host\":\"{clean_host}\",\"Vehicle\":\"{clean_vehicle}\",\"Connext\":{{\"port\":{connext_port}}},\"GDL90\":{{\"port\":{gdl90_port}}},\"Clients\":{clients}}}"
+        "{{\"App\":\"Simulate\",\"Protocol\":\"{PANEL_DISCOVERY_PROTOCOL}\",\"Host\":\"{clean_host}\",\"Vehicle\":\"{clean_vehicle}\",\"Connext\":{{\"port\":{connext_port}}},\"GDL90\":{{\"port\":{gdl90_port}}},\"Pairing\":{{\"port\":{pairing_port}}},\"Clients\":{clients}}}"
     )
     .into_bytes()
 }
@@ -138,6 +143,7 @@ pub fn parse_discovery_beacon(bytes: &[u8]) -> Option<DiscoveredPanelBeacon> {
     let vehicle =
         extract_json_str(text, "\"Vehicle\":\"").unwrap_or_else(|| default_vehicle.to_owned());
     let gdl90_port = gdl90_port_opt.unwrap_or(DEFAULT_GDL90_PORT);
+    let pairing_port = extract_section_port(text, "\"Pairing\":").unwrap_or(0);
     let clients = extract_uint(text, "\"Clients\":").unwrap_or(0) as usize;
     Some(DiscoveredPanelBeacon {
         app,
@@ -146,6 +152,7 @@ pub fn parse_discovery_beacon(bytes: &[u8]) -> Option<DiscoveredPanelBeacon> {
         vehicle,
         connext_port,
         gdl90_port,
+        pairing_port,
         clients,
     })
 }
@@ -223,6 +230,7 @@ impl PanelDiscoveryRegistry {
             vehicle: beacon.vehicle,
             connext_port: beacon.connext_port,
             gdl90_port: beacon.gdl90_port,
+            pairing_port: beacon.pairing_port,
             clients: beacon.clients,
             last_seen_ms: now_ms,
         };
@@ -263,7 +271,7 @@ impl PanelDiscoveryRegistry {
                 out.push(',');
             }
             out.push_str(&format!(
-                "{{\"id\":\"{}\",\"address\":\"{}\",\"app\":\"{}\",\"protocol\":\"{}\",\"host\":\"{}\",\"vehicle\":\"{}\",\"connext_port\":{},\"gdl90_port\":{},\"clients\":{},\"last_seen_ms\":{}}}",
+                "{{\"id\":\"{}\",\"address\":\"{}\",\"app\":\"{}\",\"protocol\":\"{}\",\"host\":\"{}\",\"vehicle\":\"{}\",\"connext_port\":{},\"gdl90_port\":{},\"pairing_port\":{},\"clients\":{},\"last_seen_ms\":{}}}",
                 json_escape(&ep.id),
                 json_escape(&ep.address),
                 json_escape(&ep.app),
@@ -272,6 +280,7 @@ impl PanelDiscoveryRegistry {
                 json_escape(&ep.vehicle),
                 ep.connext_port,
                 ep.gdl90_port,
+                ep.pairing_port,
                 ep.clients,
                 ep.last_seen_ms,
             ));

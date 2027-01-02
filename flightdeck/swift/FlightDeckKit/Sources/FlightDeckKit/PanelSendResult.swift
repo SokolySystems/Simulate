@@ -10,6 +10,9 @@ extension FlightDeckController {
     public func attemptPanelSend(
         mode: PanelFlightPlanTransferMode? = nil, deviceName: String, confirming: Bool = false
     ) -> PanelSendResult {
+        if isSimulatorWaitingForCode {
+            return .failed("Not sent. Give the simulator its code first, in Connection details.")
+        }
         let delivery = [
             "connected": isGarminAccessoryConnected || isConnextConnected,
             "accepted": panelStatus.panelAuthenticated,

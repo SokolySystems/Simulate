@@ -245,9 +245,7 @@ fn build_http_response(
     let shown = asked.shown;
     match (request.method, request.path) {
         ("GET", "/" | "/index.html") => {
-            if !asked.pairing.is_paired(device) {
-                asked.pairing.want_code();
-            }
+            paired_or_shown_code(device, asked);
             let html = render_panel_bridge_html(shown.route, shown.vehicle_label);
             http_response("200 OK", "text/html; charset=utf-8", html.as_bytes(), None)
         }
@@ -265,6 +263,10 @@ fn build_http_response(
                 Some("attachment; filename=\"simulate-panel.fpl\""),
             )
         }
+        ("GET", "/api/pair") => {
+            let paired = paired_or_shown_code(device, asked);
+            json_response("200 OK", &format!("{{\"paired\":{paired}}}"))
+        }
         ("POST", "/api/pair") => match admit(request, device, asked) {
             Ok(()) => json_response("200 OK", "{\"ok\":true}"),
             Err(refusal) => refusal,
@@ -280,6 +282,15 @@ fn build_http_response(
             None,
         ),
     }
+}
+
+/// Whether `device` is paired. For one that is not, the simulator shows the code.
+fn paired_or_shown_code(device: IpAddr, asked: &mut Asked<'_>) -> bool {
+    let paired = asked.pairing.is_paired(device);
+    if !paired {
+        asked.pairing.want_code();
+    }
+    paired
 }
 
 /// Looks at the code that comes with every request that changes something, also of a paired

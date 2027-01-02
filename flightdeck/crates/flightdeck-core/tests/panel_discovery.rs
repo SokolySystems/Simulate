@@ -10,7 +10,7 @@ use std::net::UdpSocket;
 
 #[test]
 fn discovery_beacon_parsing_and_address_normalization_handle_variants() {
-    let bytes = encode_discovery_beacon("Mac-Studio", "C172SP", 4500, 4000, 2);
+    let bytes = encode_discovery_beacon("Mac-Studio", "C172SP", 4500, 4000, 4501, 2);
     let parsed = parse_discovery_beacon(&bytes).expect("valid simulate beacon");
     assert_eq!(parsed.app, "Simulate");
     assert_eq!(parsed.protocol, PANEL_DISCOVERY_PROTOCOL);
@@ -18,7 +18,12 @@ fn discovery_beacon_parsing_and_address_normalization_handle_variants() {
     assert_eq!(parsed.vehicle, "C172SP");
     assert_eq!(parsed.connext_port, 4500);
     assert_eq!(parsed.gdl90_port, DEFAULT_GDL90_PORT);
+    assert_eq!(parsed.pairing_port, 4501);
     assert_eq!(parsed.clients, 2);
+
+    let older = br#"{"App":"Simulate","Connext":{"port":4500},"GDL90":{"port":4000},"Clients":1}"#;
+    let older = parse_discovery_beacon(older).expect("beacon of a simulator without pairing");
+    assert_eq!(older.pairing_port, 0);
 
     assert!(parse_discovery_beacon(br#"{"App":"ForeFlight","Connext":{"port":4500}}"#).is_none());
     assert!(parse_discovery_beacon(b"not-json").is_none());
@@ -42,8 +47,8 @@ fn discovery_beacon_parsing_and_address_normalization_handle_variants() {
 #[test]
 fn discovery_registry_and_session_sort_dedup_and_prune_by_ttl() -> Result<(), Box<dyn Error>> {
     let mut session = FlightDeckSession::new_on(PlanetaryReference::earth_wgs84_egm96())?;
-    let b1 = encode_discovery_beacon("Sim-Beta", "DA40", 4500, 4000, 0);
-    let b2 = encode_discovery_beacon("Sim-Alpha", "C172", 4501, 4000, 1);
+    let b1 = encode_discovery_beacon("Sim-Beta", "DA40", 4500, 4000, 0, 0);
+    let b2 = encode_discovery_beacon("Sim-Alpha", "C172", 4501, 4000, 4511, 1);
     assert!(session.ingest_discovery_beacon(&b1, "::ffff:192.168.1.24%en0", 1_000));
     assert!(session.ingest_discovery_beacon(&b2, "192.168.1.30", 5_000));
     assert!(!session.ingest_discovery_beacon(br#"{"App":"Other"}"#, "192.168.1.99", 5_000));
@@ -59,6 +64,7 @@ fn discovery_registry_and_session_sort_dedup_and_prune_by_ttl() -> Result<(), Bo
     let json = session.discovered_panels_json(6_000);
     assert!(json.contains("\"address\":\"192.168.1.24\""));
     assert!(json.contains("\"connext_port\":4501"));
+    assert!(json.contains("\"pairing_port\":4511"));
 
     let after_ttl = session.discovered_panels(15_000);
     assert_eq!(after_ttl.len(), 1);
@@ -77,7 +83,7 @@ fn native_discovery_listener_receives_loopback_udp_beacon() -> Result<(), Box<dy
     let listener = PanelDiscoveryListener::bind("127.0.0.1:0".parse()?)?;
     let listen_addr = listener.local_addr()?;
     let sender = UdpSocket::bind("127.0.0.1:0")?;
-    let beacon = encode_discovery_beacon("Loopback-Mac", "SR22", 4500, 4000, 0);
+    let beacon = encode_discovery_beacon("Loopback-Mac", "SR22", 4500, 4000, 4501, 0);
     sender.send_to(&beacon, listen_addr)?;
 
     let mut registry = PanelDiscoveryRegistry::new();

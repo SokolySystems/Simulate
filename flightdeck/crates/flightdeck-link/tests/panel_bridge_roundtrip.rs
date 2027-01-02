@@ -420,6 +420,7 @@ fn discovery_beacon_and_multi_ipad_route_fanout() -> Result<(), Box<dyn Error>> 
 
     let mut server = PanelBridgeServer::bind(cfg)?;
     let tcp_addr = server.local_tcp_addr().ok_or("missing bound tcp addr")?;
+    let http_port = server.local_http_addr().ok_or("missing page")?.port();
     pairing::pair(&mut server)?;
     let mut ipad1 = TcpStream::connect(tcp_addr)?;
     ipad1.set_nonblocking(true)?;
@@ -467,9 +468,10 @@ fn discovery_beacon_and_multi_ipad_route_fanout() -> Result<(), Box<dyn Error>> 
         (
             beacon.host.as_str(),
             beacon.vehicle.as_str(),
-            beacon.connext_port
+            beacon.connext_port,
+            beacon.pairing_port
         ),
-        ("TestSimMac", "C-172P", tcp_addr.port())
+        ("TestSimMac", "C-172P", tcp_addr.port(), http_port)
     );
     Ok(())
 }

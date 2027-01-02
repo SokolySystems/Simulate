@@ -418,6 +418,7 @@ impl PanelBridgeServer {
             &self.config.vehicle_label,
             connext_port,
             gdl90_port,
+            self.local_http_addr().map_or(0, |addr| addr.port()),
             self.clients.len(),
         );
         for target in &self.config.discovery_targets {
